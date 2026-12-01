@@ -4,7 +4,9 @@ User-facing history for **Encode FFS** (stable edition, `master`, `Encode FFS.ex
 
 Create Slideshow is part of this stable build (the old **Slideshow** branch is archived as `archive/slideshow`). The **Codecs** edition (optional HEVC / AV1 video and AC3 audio, H.264 + AAC remaining the default) is now also merged into this stable app. The `codecs` branch is kept for history and is tagged `archive/codecs`. The retired **Experimental UI** branch (`ui-experimental`) remains separate.
 
-## Unreleased
+## 1.2.0 (2026-12-01)
+
+The naming cleanup, the app updater, crash logs, and a few fixes since 1.1.0.
 
 - **Product name:** the program is **Encode FFS** everywhere you see it (window title, Start menu, Add/Remove Programs, portable settings files). Older portable files named `FFmpegEncoder.settings.json` (and the matching presets, layout and log files) are renamed on first run. An existing installed copy is upgraded in place; the old Add/Remove Programs entry is replaced so there is not a duplicate.
 - **Check for updates:** Help › **Check for updates…** looks on GitHub for a newer Encode FFS (the latest release, not a draft or pre-release). **Automatically check for updates** in File › Settings… › Updates is on by default (at most once a day). A bar offers **Update now**, **Skip this version** and **Later**, with a link to the release notes. Installed copies download the setup and run it into the same folder (you may see a Windows prompt if the app was installed for everyone). Portable copies download the zip, keep your settings, and restart. Updating is disabled while jobs are running. This is separate from **Automatically check for FFmpeg updates**.

@@ -1,6 +1,6 @@
 [package]
 name = "encode-ffs"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 authors = ["PrimeCrew Software"]
 description = "Windows GUI for common FFmpeg encoding jobs"
