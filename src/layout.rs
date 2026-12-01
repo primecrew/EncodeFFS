@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// Layout file next to the portable settings file.
-pub const PORTABLE_FILE: &str = "FFmpegEncoder.layout.json";
+pub const PORTABLE_FILE: &str = "Encode FFS.layout.json";
+/// Pre-1.1 portable layout file, renamed on first run.
+pub const LEGACY_PORTABLE_FILE: &str = "FFmpegEncoder.layout.json";
 /// Layout file in the %APPDATA% folder (installed copies).
 pub const ROAMING_FILE: &str = "layout.json";
 
@@ -144,7 +146,7 @@ pub struct DialogRect {
 impl DialogRect {
     pub fn is_sane(&self) -> bool {
         let side = |v: f32| v.is_finite() && (60.0..=16_000.0).contains(&v);
-        side(self.w) && side(self.h) && self.pos.map_or(true, |[x, y]| x.is_finite() && y.is_finite() && x.abs() < 100_000.0 && y.abs() < 100_000.0)
+        side(self.w) && side(self.h) && self.pos.is_none_or(|[x, y]| x.is_finite() && y.is_finite() && x.abs() < 100_000.0 && y.abs() < 100_000.0)
     }
 }
 
@@ -219,7 +221,7 @@ impl Layout {
 /// The layout file that belongs to a settings file (same folder; portable or %APPDATA% name).
 pub fn layout_path_for(settings_path: &Path) -> PathBuf {
     let dir = settings_path.parent().map(Path::to_path_buf).unwrap_or_default();
-    if settings_path.file_name().and_then(|n| n.to_str()) == Some(crate::settings::PORTABLE_FILE) {
+    if settings_path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n == crate::settings::PORTABLE_FILE || n == crate::settings::LEGACY_PORTABLE_FILE) {
         dir.join(PORTABLE_FILE)
     } else {
         dir.join(ROAMING_FILE)

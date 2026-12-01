@@ -1,4 +1,4 @@
-; FFmpeg Encoder Windows installer (NSIS 3, cross-built on Linux with makensis).
+; Encode FFS Windows installer (NSIS 3, cross-built on Linux with makensis).
 ; All identity values come from scripts/build-release.sh (-D...), so the same script can build the
 ; stable edition (master) and the experimental one side by side (different APP_ID / folders).
 ;
@@ -78,7 +78,14 @@ VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 ${PUBLISHER}"
   Delete "$INSTDIR\docs\*.html"
   RMDir "$INSTDIR\docs"
 !macroend
+!ifndef LEGACY_APP_ID
+  !define LEGACY_APP_ID "FFmpegEncoder"
+!endif
+!ifndef LEGACY_MARKER
+  !define LEGACY_MARKER "FFmpegEncoder.installed"
+!endif
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
+!define LEGACY_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${LEGACY_APP_ID}"
 
 Var AllUsers        ; 1 = for everyone (HKLM, Program Files)
 Var RadioMe
@@ -138,41 +145,65 @@ Function TrimDir
   Pop $1
 FunctionEnd
 
-Function DetectExistingInstall
-  ; When no /D= was given: HKCU first (unless /ALLUSERS was already requested), then HKLM.
-  ; The folder must still contain ${APP_EXE} or leftover ${OLD_APP_EXE}. Sets $INSTDIR, $AllUsers, $InstalledVersion, $Upgrade.
-  ${If} $AllUsers != 1
+Function TryDetectKey
+  ; In: $R7 = hive "HKCU" or "HKLM", $R8 = uninstall key, $R9 = AllUsers value (0/1) if this hits.
+  ; Out: $Upgrade=1 and Return from DetectExistingInstall when the recorded folder still has the exe.
+  ${If} $R7 == "HKCU"
     ClearErrors
-    ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
-    ${If} $0 != ""
-      Call TrimDir
-      ${If} ${FileExists} "$0\${APP_EXE}"
-      ${OrIf} ${FileExists} "$0\${OLD_APP_EXE}"
-        ClearErrors
-        ReadRegStr $1 HKCU "${UNINST_KEY}" "DisplayVersion"
-        StrCpy $INSTDIR $0
-        StrCpy $InstalledVersion $1
-        StrCpy $AllUsers 0
-        StrCpy $Upgrade 1
-        Return
-      ${EndIf}
-    ${EndIf}
+    ReadRegStr $0 HKCU "$R8" "InstallLocation"
+  ${Else}
+    ClearErrors
+    ReadRegStr $0 HKLM "$R8" "InstallLocation"
   ${EndIf}
-  ClearErrors
-  ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
   ${If} $0 != ""
     Call TrimDir
     ${If} ${FileExists} "$0\${APP_EXE}"
     ${OrIf} ${FileExists} "$0\${OLD_APP_EXE}"
       ClearErrors
-      ReadRegStr $1 HKLM "${UNINST_KEY}" "DisplayVersion"
+      ${If} $R7 == "HKCU"
+        ReadRegStr $1 HKCU "$R8" "DisplayVersion"
+      ${Else}
+        ReadRegStr $1 HKLM "$R8" "DisplayVersion"
+      ${EndIf}
       StrCpy $INSTDIR $0
       StrCpy $InstalledVersion $1
-      StrCpy $AllUsers 1
+      StrCpy $AllUsers $R9
       StrCpy $Upgrade 1
+      ; pop and leave DetectExistingInstall
+      StrCpy $0 1
       Return
     ${EndIf}
   ${EndIf}
+  StrCpy $0 0
+FunctionEnd
+
+Function DetectExistingInstall
+  ; When no /D= was given: HKCU first (unless /ALLUSERS was already requested), then HKLM.
+  ; Looks at the current EncodeFFS key, then the pre-1.1 FFmpegEncoder key, so an upgrade
+  ; stays in the same folder. The folder must still contain ${APP_EXE} or leftover ${OLD_APP_EXE}.
+  ${If} $AllUsers != 1
+    StrCpy $R7 "HKCU"
+    StrCpy $R9 0
+    StrCpy $R8 "${UNINST_KEY}"
+    Call TryDetectKey
+    ${If} $Upgrade == 1
+      Return
+    ${EndIf}
+    StrCpy $R8 "${LEGACY_UNINST_KEY}"
+    Call TryDetectKey
+    ${If} $Upgrade == 1
+      Return
+    ${EndIf}
+  ${EndIf}
+  StrCpy $R7 "HKLM"
+  StrCpy $R9 1
+  StrCpy $R8 "${UNINST_KEY}"
+  Call TryDetectKey
+  ${If} $Upgrade == 1
+    Return
+  ${EndIf}
+  StrCpy $R8 "${LEGACY_UNINST_KEY}"
+  Call TryDetectKey
 FunctionEnd
 
 Function SplitVer
@@ -492,6 +523,8 @@ Section "${APP_NAME} (required)" SecApp
   FileOpen $0 "$INSTDIR\${MARKER}" w
   FileWrite $0 "Installed by setup. Settings and presets are kept in %APPDATA%\${DATA_PUBLISHER}\${DATA_DIR}.$\r$\n"
   FileClose $0
+  ; drop the pre-1.1 marker so there is only one
+  Delete "$INSTDIR\${LEGACY_MARKER}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   ${If} $AllUsers == 1
@@ -526,6 +559,9 @@ Section "${APP_NAME} (required)" SecApp
     WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
     WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" $3
   ${EndIf}
+  ; replace a pre-1.1 Add/Remove Programs entry so it is not listed twice
+  DeleteRegKey HKCU "${LEGACY_UNINST_KEY}"
+  DeleteRegKey HKLM "${LEGACY_UNINST_KEY}"
 SectionEnd
 
 Section "Start Menu shortcut" SecStart
@@ -634,12 +670,15 @@ Section "un.${APP_NAME}" UnSecApp
   Delete "$INSTDIR\COPYRIGHT"
   !insertmacro RemoveGuide
   Delete "$INSTDIR\${MARKER}"
+  Delete "$INSTDIR\${LEGACY_MARKER}"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR" ; only if empty: files you put there (e.g. splash.png) stay
   ${If} $AllUsers == 1
     DeleteRegKey HKLM "${UNINST_KEY}"
+    DeleteRegKey HKLM "${LEGACY_UNINST_KEY}"
   ${Else}
     DeleteRegKey HKCU "${UNINST_KEY}"
+    DeleteRegKey HKCU "${LEGACY_UNINST_KEY}"
   ${EndIf}
 SectionEnd
 

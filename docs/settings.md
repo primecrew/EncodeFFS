@@ -49,11 +49,13 @@ With no folder chosen at all, the app looks for an `ffmpeg` folder next to the a
 
 By default the app-managed copy lives in `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. To keep it elsewhere (another drive or a network share), type or **Browse…** to a folder under **New location** and press **Change…**. If a copy is already there, the app offers to move it. **Reset to default** goes back. This applies straight away.
 
+If a previous version left a copy in `%LOCALAPPDATA%\FFmpegEncoder\ffmpeg` after moving to the current folder, a **Remove leftover FFmpeg from the old folder…** button appears. That leftover is not the copy in use. The button deletes only that old folder (and its rollback backup). The FFmpeg in use and your own FFmpeg folder are not touched. One rollback backup (`bin.previous`) of the copy in use is kept for **Help › Roll back FFmpeg**.
+
 ### FFmpeg updates
 
 - **Help › Check for FFmpeg updates…** shows the installed and newest versions and can download a build. Downloads are checked before they are used.
 - **Source**: BtbN (default) or gyan.dev. **Channel**: Stable or Latest.
-- When you use the app-managed copy, the app checks for a newer build at most once a day and shows a notice. Nothing installs without a click. **Don't automatically check for FFmpeg updates** turns this off.
+- When you use the app-managed copy, the app checks for a newer build at most once a day and shows a notice. Nothing installs without a click. **Automatically check for FFmpeg updates** (on by default) turns this off if you untick it.
 - **Help › Roll back FFmpeg to previous version…** swaps the app's copy back to the build it had before the last update. It doesn't switch to your own FFmpeg: use **FFmpeg to use › My FFmpeg** for that.
 - Installing an update while you use your own FFmpeg switches to **App's FFmpeg**. Your folder is remembered and left as it is, so you can switch back.
 - If your own FFmpeg lacks an encoder a job needs (for example AV1) but the app-managed copy has it, that job uses the app-managed copy and the **Using:** line says so.
@@ -62,7 +64,9 @@ By default the app-managed copy lives in `%LOCALAPPDATA%\PrimeCrew Software\Enco
 
 GPU encoding is **off by default**. The app tests your FFmpeg for NVIDIA (NVENC), Intel (Quick Sync) and AMD (AMF) encoders with a short test encode, and shows what it found.
 
-- **Use my GPU**: much faster encodes, slightly bigger files. Every preset that re-encodes H.264, HEVC or AV1 uses the GPU encoder that passed the test. The run preview and the **GPU:** line under **Using:** show it.
+- **Use my GPU**: much faster encodes, slightly bigger files. Every preset that re-encodes H.264, HEVC or AV1 uses the GPU encoder that passed the test. The Video heading names that encoder (for example **Video (h264_nvenc)**), and the run preview and the **GPU:** line under **Using:** show it.
+
+![The Re-encode video form with GPU encoding on. The heading is Video (h264_nvenc), and under Using it says GPU: NVIDIA (h264_nvenc). Faster, slightly bigger files.](images/gpu-heading.png)
 - **CPU only (best quality per size)**: the default.
 - **Re-check** runs the test again, for example after a driver or FFmpeg update.
 
@@ -76,6 +80,12 @@ The values used by default presets you haven't changed and by new blank presets:
 
 **Show Encoding Finished popup** (on by default).
 
+## Updates
+
+**Automatically check for updates** (on by default). When the app starts it looks on GitHub for a newer Encode FFS, at most once a day, and only shows a notice; nothing installs without asking. **Help › Check for updates…** always works. A bar offers **Update now**, **Skip this version** and **Later**, with a link to the release notes. Updating is disabled while jobs are running.
+
+![The Settings window scrolled to Updates, with Automatically check for updates ticked, and FFmpeg updates & logs below with Automatically check for FFmpeg updates.](images/settings-updates.png)
+
 ## FFmpeg updates & logs
 
 - **Keep ffmpeg_error\*.log files when a job succeeds**: FFmpeg's detailed log for each job is normally deleted after a successful job and kept when it fails.
@@ -84,8 +94,10 @@ The values used by default presets you haven't changed and by new blank presets:
 
 ## Where things are stored
 
-- Portable: `FFmpegEncoder.settings.json` and `FFmpegEncoder.presets.json` next to the program.
+- Portable: `Encode FFS.settings.json` and `Encode FFS.presets.json` next to the program (older `FFmpegEncoder.*` names are renamed on first run).
 - Installed (or a portable folder that isn't writable): `%APPDATA%\PrimeCrew Software\Encode FFS`.
-- Logs are in the `logs` folder next to the settings file. **Help › Open logs folder** and **Help › Open settings file** take you there.
+- Logs are in the `logs` folder next to the settings file (portable: next to the program; installed: `%APPDATA%\PrimeCrew Software\Encode FFS\logs`). If the app hits an unexpected error, a timestamped crash log is written there (the message, location, backtrace, app version and OS). Nothing is sent anywhere. A message tells you where the log is. **Help › Open logs folder** and **Help › Open settings file** take you there.
+
+![A Windows message box titled Encode FFS: the app hit an error and has to close, a crash log was saved to the logs folder, and nothing was sent anywhere.](images/crash-message.png)
 
 Next: [Job history](history.md)

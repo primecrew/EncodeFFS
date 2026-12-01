@@ -25,6 +25,11 @@ mod icon_tests {
 }
 
 fn main() -> eframe::Result<()> {
+    ffenc::crash::install_hook();
+    if std::env::var("FFENC_SHOW_CRASH_BOX").ok().filter(|v| v == "1").is_some() {
+        ffenc::crash::show_sample("Screenshot of the crash message box.");
+        return Ok(());
+    }
     if let Ok(kind) = std::env::var("FFENC_SCREENSHOT") {
         if !kind.is_empty() {
             let out = std::env::var("FFENC_SCREENSHOT_OUT").unwrap_or_else(|_| format!("/tmp/ffenc-shot-{kind}.png"));

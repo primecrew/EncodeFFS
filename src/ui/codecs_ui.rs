@@ -81,6 +81,35 @@ impl FfCodecStatus<'_> {
     }
 }
 
+/// Section title such as "Video (h264_nvenc)" when GPU encoding is on for this codec,
+/// otherwise "Video (libx264)" (the CPU encoder).
+pub fn video_heading(prefix: &str, v: &VideoEncode, ff: &FfCodecStatus<'_>) -> String {
+    format!("{prefix} ({})", encoder_heading(v, ff))
+}
+
+fn encoder_heading(v: &VideoEncode, ff: &FfCodecStatus<'_>) -> String {
+    if let Some(name) = gpu_encoder_name(ff, v) {
+        name
+    } else {
+        v.codec.encoder().to_string()
+    }
+}
+
+/// The GPU encoder that will actually run, when GPU encoding is on and the test passed.
+pub fn gpu_encoder_name(ff: &FfCodecStatus<'_>, v: &VideoEncode) -> Option<String> {
+    let hw = ff.gpu.filter(|h| h.use_gpu)?;
+    let runtime = ff.runtime(&[v.codec.encoder()]);
+    let program = match runtime {
+        EncoderRuntime::Current => ff.paths.map(|p| p.ffmpeg.clone()),
+        EncoderRuntime::UseManaged { .. } => Some(crate::ui::fallback::FallbackPrompt::managed_program()),
+        _ => None,
+    }?;
+    let det = hw.active_for(&program.to_string_lossy())?;
+    let ten_bit = v.ten_bit && v.codec != VideoCodec::H264;
+    let vendor = det.pick(v.codec, ten_bit)?;
+    Some(ffenc::cmd::hwenc::encoder_name(v.codec, vendor))
+}
+
 /// “GPU: NVIDIA (hevc_nvenc)” under the Using line when GPU encoding is on and the test encode
 /// passed for the FFmpeg that will run (1.1).
 fn gpu_line_ui(ui: &mut Ui, ff: &FfCodecStatus<'_>, v: &VideoEncode, runtime: &EncoderRuntime) {

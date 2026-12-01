@@ -204,7 +204,7 @@ impl Mode for BatchMode {
             ui.end_row();
         });
         if bs.passthrough.encodes_video() {
-            section(ui, &format!("Video ({})", bs.video.codec.encoder()));
+            section(ui, &crate::ui::codecs_ui::video_heading("Video", &bs.video, &cx.ff_status()));
             egui::Grid::new("m7v").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 crate::ui::codecs_ui::video_codec_ui(ui, "m7", &mut bs.video, None, &cx.ff_status());
                 range_ui(ui, &mut bs.range_convert, probed_range);

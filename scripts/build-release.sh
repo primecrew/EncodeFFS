@@ -7,11 +7,13 @@ cd "$(dirname "$0")/.."
 
 # ---- edition identity (stable edition, master)
 APP_NAME="Encode FFS"
-APP_ID="FFmpegEncoder"                        # Add/Remove Programs key; the experimental edition uses FFmpegEncoderExperimental
+APP_ID="EncodeFFS"                            # Add/Remove Programs key; upgrades still find the old FFmpegEncoder key
 APP_DIRNAME="Encode FFS"                    # fresh-install folder; upgrades keep the existing InstallLocation
 ARTIFACT_STEM="EncodeFFS"                    # zip / setup names (no spaces): EncodeFFS-v<version>-...
-MARKER="FFmpegEncoder.installed"             # keep the old marker so existing installs are still recognised
-FILE_STEM="FFmpegEncoder"                    # crate bin / portable settings prefix (unchanged)
+MARKER="Encode FFS.installed"
+LEGACY_MARKER="FFmpegEncoder.installed"       # still recognised / removed on upgrade
+LEGACY_APP_ID="FFmpegEncoder"                 # pre-1.1 ARP key, detected then removed so there is no duplicate
+FILE_STEM="Encode FFS"                       # portable settings prefix
 DATA_PUBLISHER="PrimeCrew Software"
 DATA_DIR="Encode FFS"                       # leaf under %APPDATA%/%LOCALAPPDATA%\$DATA_PUBLISHER (src/lib.rs DATA_DIR_NAME)
 LEGACY_DATA_DIR="FFmpegEncoder"              # pre-0.6.0-rc.3 data folder
@@ -25,8 +27,8 @@ TARGET=x86_64-pc-windows-gnu
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 # 0.6.0-dev.1 -> 0.6.0.1 (Windows needs four numbers)
 VERSION4=$(python3 -c "import re,sys; v=sys.argv[1]; m=re.match(r'(\d+)\.(\d+)\.(\d+)(?:-[a-z]+\.(\d+))?',v); print('.'.join(x or '0' for x in m.groups()))" "$VERSION")
-# Cargo still emits FFmpegEncoder.exe (the crate bin name is unchanged so Linux cargo test keeps a simple name).
-CARGO_EXE="$FILE_STEM.exe"
+# Cargo emits encode-ffs.exe (no spaces); official artifacts rename it to Encode FFS.exe.
+CARGO_EXE="encode-ffs.exe"
 APP_EXE="Encode FFS.exe"
 OLD_APP_EXE="FFmpegEncoder.exe"
 
@@ -85,9 +87,9 @@ fi
 command -v makensis >/dev/null || { echo "makensis not found (apt install nsis)" >&2; exit 1; }
 SETUP="$OUT_DIR/$ARTIFACT_STEM-v$VERSION-setup.exe"
 makensis -V2 -INPUTCHARSET UTF8 \
-  -DAPP_NAME="$APP_NAME" -DAPP_ID="$APP_ID" -DAPP_DIRNAME="$APP_DIRNAME" -DAPP_EXE="$APP_EXE" -DOLD_APP_EXE="$OLD_APP_EXE" \
+  -DAPP_NAME="$APP_NAME" -DAPP_ID="$APP_ID" -DLEGACY_APP_ID="$LEGACY_APP_ID" -DAPP_DIRNAME="$APP_DIRNAME" -DAPP_EXE="$APP_EXE" -DOLD_APP_EXE="$OLD_APP_EXE" \
   -DAPP_VERSION="$VERSION" -DVERSION4="$VERSION4" -DPUBLISHER="$PUBLISHER" -DPREV_APP_NAME="$PREV_APP_NAME" -DPREV_BRAND_APP_NAME="$PREV_BRAND_APP_NAME" -DDATA_PUBLISHER="$DATA_PUBLISHER" -DDATA_DIR="$DATA_DIR" -DLEGACY_DATA_DIR="$LEGACY_DATA_DIR" \
-  -DMARKER="$MARKER" -DICON="$PWD/assets/app.ico" -DEXE_PATH="$OUT_DIR/$APP_EXE" -DSRC_DIR="$PWD" -DDOCS_DIR="$DOCS_HTML" \
+  -DMARKER="$MARKER" -DLEGACY_MARKER="$LEGACY_MARKER" -DICON="$PWD/assets/app.ico" -DEXE_PATH="$OUT_DIR/$APP_EXE" -DSRC_DIR="$PWD" -DDOCS_DIR="$DOCS_HTML" \
   -DOUTFILE="$SETUP" installer/installer.nsi
 
 ( cd "$OUT_DIR" && sha256sum "$(basename "$ZIP")" "$(basename "$SETUP")" > "$ARTIFACT_STEM-v$VERSION-SHA256SUMS.txt" )

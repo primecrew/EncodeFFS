@@ -170,7 +170,7 @@ impl Mode for ReencodeMode {
         });
 
         if st.passthrough.encodes_video() {
-            section(ui, &format!("Video ({})", st.video.codec.encoder()));
+            section(ui, &crate::ui::codecs_ui::video_heading("Video", &st.video, &cx.ff_status()));
             let pix = crate::ui::codecs_ui::source_pix_fmt(self.probe.info());
             egui::Grid::new("m1v").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 crate::ui::codecs_ui::video_codec_ui(ui, "m1", &mut st.video, pix.as_deref(), &cx.ff_status().with_height(crate::ui::codecs_ui::source_height(self.probe.info())));

@@ -616,7 +616,9 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_VIEW=settings|history|preview|time-popup|about|help   open that window too
 //   FFENC_GUIDE_SIZE=<w>x<h>          window size in points (default 1280x800)
 //   FFENC_GUIDE_WAIT=<seconds>        time for probes and checks before the picture (default 5)
-//   FFENC_GUIDE_GPU=1                 show a working (sample) NVIDIA detection in Encoding hardware
+//   FFENC_GUIDE_GPU=1                 show a working (sample) NVIDIA detection (GPU encoding off)
+//   FFENC_GUIDE_GPU=on                same, with GPU encoding on (for the Video heading)
+//   FFENC_GUIDE_APP_UPDATE=1          show the “a new Encode FFS is available” bar (sample, no network)
 //   FFENC_GUIDE_USER_PRESETS=1        add two sample user presets (one pinned)
 //   FFENC_GUIDE_CLICK=<x>,<y>[;<x>,<y>] click there (points) one after another, e.g. to open a menu;
 //                                     the pointer then rests on the last point
@@ -661,8 +663,11 @@ impl GuideShot {
         let app = &mut self.app;
         // a neutral, empty log (the real one names this machine's folders)
         app.queue.shared.lock().unwrap().log.clear();
-        if env("FFENC_GUIDE_GPU") == "1" {
-            let mut hw = fake_hw("settings-hw-off");
+        if env("FFENC_GUIDE_APP_UPDATE") == "1" {
+            app.app_update.available = Some(super::app_update::sample_available("1.2.0"));
+        }
+        if matches!(env("FFENC_GUIDE_GPU").as_str(), "1" | "on") {
+            let mut hw = fake_hw(if env("FFENC_GUIDE_GPU") == "on" { "settings-hw-on" } else { "settings-hw-off" });
             if let Some(f) = &app.ff {
                 hw.detect[0].program = f.ffmpeg.to_string_lossy().into_owned();
             }
@@ -740,7 +745,7 @@ impl eframe::App for GuideShot {
             raw.events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: none() });
             return;
         }
-        let due = self.set_up && self.last_click.map_or(true, |t| t.elapsed() > Duration::from_millis(700));
+        let due = self.set_up && self.last_click.is_none_or(|t| t.elapsed() > Duration::from_millis(700));
         if due {
             if let Some(p) = self.clicks.as_mut().filter(|c| !c.is_empty()).map(|c| c.remove(0)) {
                 raw.events.push(egui::Event::PointerMoved(p));
@@ -769,7 +774,7 @@ impl eframe::App for GuideShot {
             let e = ffenc::timeparse::parse_time("1:75").unwrap_err();
             common::time_popup(ctx, format!("{e}\n\nThe box goes back to 2:15."));
         }
-        if env("FFENC_GUIDE_GPU") == "1" {
+        if matches!(env("FFENC_GUIDE_GPU").as_str(), "1" | "on") {
             self.app.hw_ui.nudge = false;
         }
         self.app.update(ctx, frame);

@@ -11,9 +11,9 @@ use crate::cmd::common::CompressorParams;
 use crate::ffmpeg::locate::exe_dir;
 use crate::updater::{UpdateChannel, UpdateSource};
 
-pub const PORTABLE_FILE: &str = "FFmpegEncoder.settings.json";
-/// The stable version's portable settings file (read only, for importing).
-
+pub const PORTABLE_FILE: &str = "Encode FFS.settings.json";
+/// Pre-1.1 portable settings file, renamed on first run.
+pub const LEGACY_PORTABLE_FILE: &str = "FFmpegEncoder.settings.json";
 /// Colour theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ThemeChoice {
@@ -334,8 +334,16 @@ pub struct Settings {
     /// Off for new users (checks stay on); files from older versions get `!auto_check_updates`,
     /// so their behaviour doesn't change. Help › Check for FFmpeg updates still works.
     pub never_check_updates: bool,
-    /// Unix seconds of the last automatic update check.
+    /// Unix seconds of the last automatic FFmpeg update check.
     pub last_update_check: u64,
+    /// Automatically check for Encode FFS updates (once a day). On by default.
+    /// Help › Check for updates… still works when this is off.
+    pub auto_check_app_updates: bool,
+    /// Unix seconds of the last automatic Encode FFS update check.
+    pub last_app_update_check: u64,
+    /// Version the user skipped ("Skip this version"), e.g. "1.2.0". Empty = none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub skipped_app_version: String,
     /// Keep ffmpeg_error*.log even when the job succeeds.
     pub keep_logs_on_success: bool,
     /// Unsaved form state per preset id (edited values and/or the files of the current run).
@@ -414,6 +422,9 @@ impl Default for Settings {
             auto_check_updates: true,
             never_check_updates: false,
             last_update_check: 0,
+            auto_check_app_updates: true,
+            last_app_update_check: 0,
+            skipped_app_version: String::new(),
             keep_logs_on_success: false,
             drafts: BTreeMap::new(),
             last_preset: String::new(),
@@ -489,7 +500,9 @@ pub fn legacy_roaming_dir() -> PathBuf {
 
 /// Marker file the installer puts next to the exe (0.5.3): an installed copy keeps its settings in
 /// %APPDATA%, never next to the exe.
-pub const INSTALLED_MARKER: &str = "FFmpegEncoder.installed";
+pub const INSTALLED_MARKER: &str = "Encode FFS.installed";
+/// Pre-1.1 installer marker, still recognised so an upgrade keeps using %APPDATA%.
+pub const LEGACY_INSTALLED_MARKER: &str = "FFmpegEncoder.installed";
 
 /// Where settings live: next to the exe if that folder is writable (portable),
 /// otherwise %APPDATA%\PrimeCrew Software\Encode FFS\settings.json. Installed copies (marker file next to the
@@ -498,20 +511,67 @@ pub fn settings_path() -> PathBuf {
     settings_path_in(&exe_dir(), &roaming_dir())
 }
 
+/// True when the installer left a marker next to the exe (current or pre-1.1 name).
+pub fn has_installed_marker(exe_dir: &Path) -> bool {
+    exe_dir.join(INSTALLED_MARKER).is_file() || exe_dir.join(LEGACY_INSTALLED_MARKER).is_file()
+}
+
 pub fn settings_path_in(exe_dir: &Path, roaming: &Path) -> PathBuf {
-    if exe_dir.join(INSTALLED_MARKER).exists() {
+    if has_installed_marker(exe_dir) {
         return roaming.join("settings.json");
     }
     let portable = exe_dir.join(PORTABLE_FILE);
-    if (portable.exists() && std::fs::OpenOptions::new().append(true).open(&portable).is_ok()) || dir_writable(exe_dir) {
-        return portable;
+    let legacy = exe_dir.join(LEGACY_PORTABLE_FILE);
+    let chosen = if portable.is_file() || !legacy.is_file() { portable } else { legacy };
+    if (chosen.exists() && std::fs::OpenOptions::new().append(true).open(&chosen).is_ok()) || dir_writable(exe_dir) {
+        return chosen;
     }
     roaming.join("settings.json")
 }
 
+/// Rename leftover pre-1.1 portable files next to the exe to the current names.
+/// Never overwrites a file that already exists under the new name, and never runs
+/// on an installed copy (settings stay in %APPDATA%). Returns log lines.
+pub fn migrate_portable_names(exe_dir: &Path) -> Vec<String> {
+    if has_installed_marker(exe_dir) {
+        return Vec::new();
+    }
+    let mut lines = Vec::new();
+    let pairs = [
+        (LEGACY_PORTABLE_FILE, PORTABLE_FILE),
+        (crate::presets::LEGACY_PORTABLE_PRESETS_FILE, crate::presets::PORTABLE_PRESETS_FILE),
+        (crate::layout::LEGACY_PORTABLE_FILE, crate::layout::PORTABLE_FILE),
+    ];
+    for (old_name, new_name) in pairs {
+        let old = exe_dir.join(old_name);
+        let newp = exe_dir.join(new_name);
+        if !old.is_file() {
+            continue;
+        }
+        if newp.is_file() {
+            lines.push(format!("Kept {new_name}; left the older {old_name} as it was."));
+            continue;
+        }
+        match std::fs::rename(&old, &newp) {
+            Ok(()) => lines.push(format!("Renamed {old_name} to {new_name}.")),
+            Err(e) => lines.push(format!("Could not rename {old_name} to {new_name}: {e}")),
+        }
+    }
+    let logs = exe_dir.join("logs");
+    let old_log = logs.join(format!("{}.log", crate::LEGACY_FILE_STEM));
+    let new_log = logs.join(format!("{}.log", crate::FILE_STEM));
+    if old_log.is_file() && !new_log.is_file() {
+        match std::fs::rename(&old_log, &new_log) {
+            Ok(()) => lines.push(format!("Renamed the log file to {}.", new_log.file_name().unwrap_or_default().to_string_lossy())),
+            Err(_) => {}
+        }
+    }
+    lines
+}
+
 /// An installed copy (marker next to the exe) that has no settings in %APPDATA% yet.
 pub fn installed_settings_missing(exe_dir: &Path, roaming: &Path) -> bool {
-    exe_dir.join(INSTALLED_MARKER).exists() && !roaming.join("settings.json").exists()
+    has_installed_marker(exe_dir) && !roaming.join("settings.json").exists()
 }
 
 /// Portable files that can be copied into an installed %APPDATA% folder.
@@ -563,9 +623,9 @@ fn portable_history_src(dir: &Path) -> PathBuf {
 pub fn scan_portable_dir(dir: &Path) -> PortableBundle {
     PortableBundle {
         dir: dir.to_path_buf(),
-        has_settings: dir.join(PORTABLE_FILE).is_file(),
-        has_presets: dir.join(crate::presets::PORTABLE_PRESETS_FILE).is_file(),
-        has_layout: dir.join(crate::layout::PORTABLE_FILE).is_file(),
+        has_settings: dir.join(PORTABLE_FILE).is_file() || dir.join(LEGACY_PORTABLE_FILE).is_file(),
+        has_presets: dir.join(crate::presets::PORTABLE_PRESETS_FILE).is_file() || dir.join(crate::presets::LEGACY_PORTABLE_PRESETS_FILE).is_file(),
+        has_layout: dir.join(crate::layout::PORTABLE_FILE).is_file() || dir.join(crate::layout::LEGACY_PORTABLE_FILE).is_file(),
         has_slideshow_ui: dir.join("slideshow-ui.json").is_file(),
         has_history: portable_history_src(dir).is_file(),
     }
@@ -596,9 +656,10 @@ pub fn import_portable(from: &Path, roaming: &Path) -> Result<Vec<String>, Strin
         notes.push(format!("Imported {label} from {}.", src.display()));
         Ok(())
     };
-    copy(from.join(PORTABLE_FILE), roaming.join("settings.json"), "settings")?;
-    copy(from.join(crate::presets::PORTABLE_PRESETS_FILE), roaming.join("presets.json"), "presets")?;
-    copy(from.join(crate::layout::PORTABLE_FILE), roaming.join("layout.json"), "window layout")?;
+    let first = |names: &[&str]| names.iter().map(|n| from.join(n)).find(|p| p.is_file()).unwrap_or_else(|| from.join(names[0]));
+    copy(first(&[PORTABLE_FILE, LEGACY_PORTABLE_FILE]), roaming.join("settings.json"), "settings")?;
+    copy(first(&[crate::presets::PORTABLE_PRESETS_FILE, crate::presets::LEGACY_PORTABLE_PRESETS_FILE]), roaming.join("presets.json"), "presets")?;
+    copy(first(&[crate::layout::PORTABLE_FILE, crate::layout::LEGACY_PORTABLE_FILE]), roaming.join("layout.json"), "window layout")?;
     copy(from.join("slideshow-ui.json"), roaming.join("slideshow-ui.json"), "slideshow list options")?;
     copy(portable_history_src(from), logs.join(crate::job_history::FILE_NAME), "job history")?;
     Ok(notes)
@@ -743,6 +804,14 @@ impl Settings {
     /// May an update check run now? Manual checks always may. Automatic ones only when the
     /// app-managed FFmpeg is in use (never for the user's own folder), "Turn off Update Check for
     /// FFMPEG" is unchecked and the last check is a day old.
+    /// Automatic Encode FFS update check (GitHub), once a day when the box is ticked.
+    pub fn may_check_app_updates(&self, trigger: CheckTrigger, now_unix: u64) -> bool {
+        match trigger {
+            CheckTrigger::Manual => true,
+            CheckTrigger::Automatic => self.auto_check_app_updates && now_unix.saturating_sub(self.last_app_update_check) > AUTO_CHECK_INTERVAL_S,
+        }
+    }
+
     pub fn may_check_updates(&self, trigger: CheckTrigger, now_unix: u64, ffmpeg: FfmpegInUse) -> bool {
         match trigger {
             CheckTrigger::Manual => true,
@@ -969,6 +1038,12 @@ mod tests {
         let s = Settings::default();
         assert!(!s.never_check_updates, "'Turn off Update Check for FFMPEG' is unchecked by default");
         assert!(s.auto_check_updates);
+        assert!(s.auto_check_app_updates, "Automatically check for updates is on by default");
+        assert!(s.may_check_app_updates(CheckTrigger::Automatic, 10 * AUTO_CHECK_INTERVAL_S));
+        let mut off = s.clone();
+        off.auto_check_app_updates = false;
+        assert!(!off.may_check_app_updates(CheckTrigger::Automatic, 10 * AUTO_CHECK_INTERVAL_S));
+        assert!(off.may_check_app_updates(CheckTrigger::Manual, 0));
         assert!(s.may_check_updates(CheckTrigger::Automatic, 10 * AUTO_CHECK_INTERVAL_S, FfmpegInUse::AppManaged));
         // no settings file at all = first run
         let missing = std::env::temp_dir().join(format!("ffenc_nofile_{}", crate::util::unique_id())).join("s.json");
@@ -1114,27 +1189,53 @@ mod tests {
         assert_eq!(settings_path_in(&exe, &roam), roam.join("settings.json"), "installed: %APPDATA%");
         assert!(INSTALLED_MARKER.starts_with(crate::FILE_STEM));
         assert_ne!(INSTALLED_MARKER, "FFmpegEncoder-Experimental.installed");
+        std::fs::remove_file(exe.join(INSTALLED_MARKER)).unwrap();
+        std::fs::write(exe.join(LEGACY_INSTALLED_MARKER), "installed").unwrap();
+        assert_eq!(settings_path_in(&exe, &roam), roam.join("settings.json"), "pre-1.1 marker still means installed");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
-    fn portable_settings_keep_the_ffmpegencoder_filename_next_to_the_renamed_exe() {
-        // The program file is now Encode FFS.exe, but portable files keep the FFmpegEncoder.* names
-        // so an existing portable folder is still found after the rename.
+    fn portable_settings_use_the_product_name_and_old_files_are_renamed() {
+        // Deliberate change in 1.1: portable files are Encode FFS.settings.json (and .presets / .layout),
+        // not the old FFmpegEncoder.* names. Existing folders are renamed on first run.
         assert_eq!(crate::EXE_FILE, "Encode FFS.exe");
         assert_eq!(crate::LEGACY_EXE_FILE, "FFmpegEncoder.exe");
-        assert_ne!(PORTABLE_FILE, "Encode FFS.settings.json");
-        assert_eq!(PORTABLE_FILE, "FFmpegEncoder.settings.json");
+        assert_eq!(PORTABLE_FILE, "Encode FFS.settings.json");
         assert_eq!(PORTABLE_FILE, format!("{}.settings.json", crate::FILE_STEM));
-        assert_eq!(INSTALLED_MARKER, "FFmpegEncoder.installed");
+        assert_eq!(INSTALLED_MARKER, "Encode FFS.installed");
         assert_eq!(INSTALLED_MARKER, format!("{}.installed", crate::FILE_STEM));
+        assert_eq!(LEGACY_PORTABLE_FILE, "FFmpegEncoder.settings.json");
+        assert_eq!(LEGACY_INSTALLED_MARKER, "FFmpegEncoder.installed");
         let root = std::env::temp_dir().join(format!("ffenc_exe_{}", crate::util::unique_id()));
         let (exe, roam) = (root.join("portable"), root.join("roaming"));
         std::fs::create_dir_all(&exe).unwrap();
         std::fs::write(exe.join(PORTABLE_FILE), r#"{"crf": 20}"#).unwrap();
-        // settings are found next to Encode FFS.exe in the same folder
-        assert_eq!(settings_path_in(&exe, &roam), exe.join("FFmpegEncoder.settings.json"));
+        assert_eq!(settings_path_in(&exe, &roam), exe.join("Encode FFS.settings.json"));
         assert!(exe.join(PORTABLE_FILE).is_file());
+
+        // leftover FFmpegEncoder.settings.json is found until it is renamed, then the new name is used
+        std::fs::remove_file(exe.join(PORTABLE_FILE)).unwrap();
+        std::fs::write(exe.join(LEGACY_PORTABLE_FILE), r#"{"crf": 18}"#).unwrap();
+        std::fs::write(exe.join(crate::presets::LEGACY_PORTABLE_PRESETS_FILE), "[]").unwrap();
+        std::fs::write(exe.join(crate::layout::LEGACY_PORTABLE_FILE), r#"{}"#).unwrap();
+        assert_eq!(settings_path_in(&exe, &roam), exe.join(LEGACY_PORTABLE_FILE));
+        let notes = migrate_portable_names(&exe);
+        assert!(notes.iter().any(|n| n.contains("Renamed") && n.contains("settings")), "{notes:?}");
+        assert!(exe.join(PORTABLE_FILE).is_file());
+        assert!(!exe.join(LEGACY_PORTABLE_FILE).is_file());
+        assert!(exe.join(crate::presets::PORTABLE_PRESETS_FILE).is_file());
+        assert!(exe.join(crate::layout::PORTABLE_FILE).is_file());
+        assert_eq!(settings_path_in(&exe, &roam), exe.join(PORTABLE_FILE));
+        // a new file already in place is not overwritten
+        std::fs::write(exe.join(LEGACY_PORTABLE_FILE), r#"{"crf": 1}"#).unwrap();
+        let notes = migrate_portable_names(&exe);
+        assert!(notes.iter().any(|n| n.contains("Kept") && n.contains("left the older")), "{notes:?}");
+        assert_eq!(std::fs::read_to_string(exe.join(PORTABLE_FILE)).unwrap(), r#"{"crf": 18}"#);
+        // installed copies (either marker) are not renamed
+        std::fs::write(exe.join(LEGACY_INSTALLED_MARKER), "installed").unwrap();
+        assert!(has_installed_marker(&exe));
+        assert!(migrate_portable_names(&exe).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

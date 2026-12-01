@@ -3,6 +3,7 @@
 pub mod chapter_creator;
 pub mod codecs_ui;
 pub mod common;
+pub mod app_update;
 pub mod fallback;
 pub mod ffchoice;
 pub mod shot;
@@ -324,6 +325,7 @@ pub struct App {
     show_help: bool,
     settings_edit: Option<Settings>,
     updater: UpdaterUi,
+    app_update: app_update::AppUpdateUi,
     fallback_prompt: Option<FallbackPrompt>,
     show_about: bool,
     header: header::Header,
@@ -454,10 +456,12 @@ const REMEMBER_LAYOUT_HELP: &str = "On (the default): the window's position, siz
 const RESET_LAYOUT_HELP: &str = "Puts the window back to the default size, centered on its screen, and the panels and sections back to their defaults. Applies immediately.";
 const REMEMBER_RECENT_FOLDERS_HELP: &str = "How many recently used folders to offer on Remux, Batch re-encode, and Custom (folder mode). The Settings default folder is always first in the list. 0 means don't remember any. Maximum 20. Default 4.";
 const OWN_FOLDER_NOTE: &str = "Doesn't apply: you're using your own FFmpeg folder, so the app never checks for FFmpeg updates by itself. This option only matters for the copy the app downloads. Help › Check for FFmpeg updates… still works and can download an app-managed copy.";
-const NEVER_CHECK_HELP: &str = "Unchecked (the default): when the app starts it looks online for a newer FFmpeg, at most once a day, and only shows a notice; it never installs anything without asking. Checked: the app never looks for FFmpeg updates by itself and never shows an update notice. You can still check any time with Help › Check for FFmpeg updates….";
+const AUTO_APP_UPDATE_HELP: &str = "On (the default): when the app starts it looks on GitHub for a newer Encode FFS, at most once a day, and only shows a notice; it never installs anything without asking. Off: the app never looks by itself. Help › Check for updates… always works.";
+const FFMPEG_AUTO_CHECK_HELP: &str = "On (the default): when the app starts it looks online for a newer FFmpeg, at most once a day, and only shows a notice; it never installs anything without asking. Only applies to the copy the app downloads. Help › Check for FFmpeg updates… always works.";
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, startup: Option<layout::Startup>) -> Self {
+        let portable_renames = settings::migrate_portable_names(&locate::exe_dir());
         let data_migration = ffenc::data_migrate::migrate_if_needed();
         let first_run = !settings::settings_path().exists();
         let mut settings = Settings::load();
@@ -475,6 +479,12 @@ impl App {
             Ok(Some(r)) => queue.log(&r.line),
             Ok(None) => {}
             Err(e) => queue.log(format!("Could not copy settings from the previous data folder: {e}")),
+        }
+        for n in &portable_renames {
+            queue.log(n);
+        }
+        if let Some(old) = ffenc::ffmpeg::managed::leftover_legacy_root() {
+            queue.log(format!("A leftover FFmpeg copy is still in {} (from an older location). It is not the one in use. File › Settings… › App-managed FFmpeg location can remove it.", old.display()));
         }
         queue.set_keep_temp(settings.keep_temp_files);
         let registry = settings::logs_dir().join("partial-outputs.txt");
@@ -577,6 +587,7 @@ impl App {
             show_help: false,
             settings_edit: None,
             updater: UpdaterUi::default(),
+            app_update: app_update::AppUpdateUi::default(),
             fallback_prompt: None,
             mloc: managed_loc::ManagedLocUi::default(),
             finished: finished::FinishedUi::default(),
@@ -615,10 +626,17 @@ impl App {
         } else if first_run || app.ff.is_none() {
             app.open_locate(first_run);
         }
-        // Non-intrusive daily update check (never when "Turn off Update Check for FFMPEG" is checked).
+        // Non-intrusive daily FFmpeg update check (never when that box is off, or with your own FFmpeg).
         if app.settings.may_check_updates(CheckTrigger::Automatic, now_unix(), app.ffmpeg_in_use()) {
             let (s, c) = (app.settings.update_source, app.settings.update_channel);
             app.startup_check = Some(Bg::spawn(&cc.egui_ctx, move || ffenc::updater::check(s, c)));
+        }
+        if std::env::var("FFENC_SCREENSHOT").is_err()
+            && app.settings.may_check_app_updates(CheckTrigger::Automatic, now_unix())
+        {
+            app.app_update.start_auto(&cc.egui_ctx);
+            app.settings.last_app_update_check = now_unix();
+            let _ = app.settings.save();
         }
         app
     }
@@ -839,7 +857,7 @@ impl App {
             if dlg.bundle.any() {
                 hint(ui, format!("Found in {}: {}.", dlg.source.display(), dlg.bundle.summary()));
             } else if dlg.source.as_os_str().is_empty() {
-                hint(ui, "Choose the folder that contains the portable program (or FFmpegEncoder.settings.json).");
+                hint(ui, "Choose the folder that contains the portable program (or Encode FFS.settings.json).");
             } else {
                 hint(ui, format!("No portable settings were found in {}.", dlg.source.display()));
             }
@@ -852,7 +870,7 @@ impl App {
                 if ui.add_enabled(can, egui::Button::new(RichText::new("Import").strong())).on_hover_text("Copy the portable files into this installed copy. The originals are not deleted.").clicked() {
                     do_import = true;
                 }
-                if ui.button("Choose folder…").on_hover_text("Look for FFmpegEncoder.settings.json and related files in another folder.").clicked() {
+                if ui.button("Choose folder…").on_hover_text("Look for Encode FFS.settings.json (or the older FFmpegEncoder.settings.json) and related files in another folder.").clicked() {
                     let mut d = rfd::FileDialog::new();
                     if dlg.source.is_dir() {
                         d = d.set_directory(&dlg.source);
@@ -1321,6 +1339,10 @@ impl App {
                     self.open_locate(false);
                     ui.close_menu();
                 }
+                if ui.button("Check for updates…").on_hover_text("Look on GitHub for a newer Encode FFS. Settings stay as they are; nothing installs without asking.").clicked() {
+                    self.app_update.open_and_check(ctx);
+                    ui.close_menu();
+                }
                 if ui.button("Check for FFmpeg updates…").clicked() {
                     self.updater.open_and_check(ctx, &self.settings);
                     ui.close_menu();
@@ -1375,6 +1397,11 @@ if ui.button("About").clicked() {
     }
 
     fn banners(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let skipped = self.settings.skipped_app_version.clone();
+        if let Some(app_update::BannerAction::Skip(v)) = self.app_update.banner(ui, &skipped, self.queue.is_busy(), ctx) {
+            self.settings.skipped_app_version = v;
+            self.save_settings();
+        }
         if let Some(Ok(c)) = &self.ff_check {
             if !c.has_libx264 || !c.has_aac {
                 ui.colored_label(crate::ui::theme::c().err, "⚠ This FFmpeg build lacks libx264 and/or aac. Re-encode modes won't work. Use Help › Check for FFmpeg updates to install a GPL build.");
@@ -1815,6 +1842,11 @@ if ui.button("About").clicked() {
         // updater
         let qb = self.queue.is_busy();
         let ver = self.ff_version().map(|s| s.to_string());
+        self.app_update.poll();
+        self.app_update.window(ctx, qb);
+        if self.app_update.quit {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if let UpdaterEvent::Installed { bin, managed } = self.updater.show(ctx, &mut self.settings, self.ff.as_ref(), ver.as_deref(), qb) {
             if managed && Path::new(self.settings.ffmpeg_bin_path.trim()) != bin {
                 let from = self.settings.ffmpeg_bin_path.clone();
@@ -2145,6 +2177,7 @@ if ui.button("About").clicked() {
         let mut err = None;
         let mut reset_layout = false;
         let mut mloc_out = None;
+        let mut drop_legacy = false;
         let mut hw_recheck = false;
         let mut ff_act = None;
         common::fit(egui::Window::new("Settings").collapsible(false).resizable(true).default_width(640.0), ctx, false).remember("settings", true).show(ctx, |ui| {
@@ -2189,6 +2222,17 @@ if ui.button("About").clicked() {
                     None
                 };
                 mloc_out = self.mloc.settings_ui(ui, blocked);
+                if let Some(old) = ffenc::ffmpeg::managed::leftover_legacy_root() {
+                    ui.add_space(6.0);
+                    ui.label(format!("A leftover FFmpeg copy is still in {} (from an older location). It is not the one in use, and it is not your own FFmpeg folder.", old.display()));
+                    if ui.add_enabled(blocked.is_none(), egui::Button::new("Remove leftover FFmpeg from the old folder…"))
+                        .on_hover_text("Deletes only that leftover copy (and its rollback backup). The FFmpeg in use and your own FFmpeg folder are not touched.")
+                        .on_disabled_hover_text(blocked.unwrap_or("Can't change it right now."))
+                        .clicked()
+                    {
+                        drop_legacy = true;
+                    }
+                }
                 common::section(ui, "Encoding hardware");
                 {
                     let managed = locate::bin_dir_ok(&locate::managed_bin()).then(FallbackPrompt::managed_program);
@@ -2265,6 +2309,12 @@ if ui.button("About").clicked() {
                 common::section(ui, "When encoding finishes");
                 ui.checkbox(&mut ed.show_finished_popup, "Show Encoding Finished popup").on_hover_text(FINISHED_POPUP_HELP);
                 hint(ui, FINISHED_POPUP_HELP);
+                common::section(ui, "Updates");
+                if std::env::var("FFENC_GUIDE_SETTINGS_SCROLL").ok().as_deref() == Some("updates") {
+                    ui.scroll_to_cursor(Some(egui::Align::TOP));
+                }
+                ui.checkbox(&mut ed.auto_check_app_updates, "Automatically check for updates").on_hover_text(AUTO_APP_UPDATE_HELP);
+                hint(ui, AUTO_APP_UPDATE_HELP);
                 common::section(ui, "FFmpeg updates & logs");
                 egui::Grid::new("set_u").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     crate::ui::common::row_label(ui, "Source");
@@ -2283,13 +2333,15 @@ if ui.button("About").clicked() {
                     ui.end_row();
                     ui.label("");
                     ui.vertical(|ui| {
+                        let mut ffmpeg_auto = !ed.never_check_updates;
                         if Settings::update_check_option_applies(in_use) {
-                            ui.checkbox(&mut ed.never_check_updates, "Don't automatically check for FFmpeg updates").on_hover_text(NEVER_CHECK_HELP);
-                            hint(ui, NEVER_CHECK_HELP);
+                            if ui.checkbox(&mut ffmpeg_auto, "Automatically check for FFmpeg updates").on_hover_text(FFMPEG_AUTO_CHECK_HELP).changed() {
+                                ed.never_check_updates = !ffmpeg_auto;
+                                ed.auto_check_updates = ffmpeg_auto;
+                            }
+                            hint(ui, FFMPEG_AUTO_CHECK_HELP);
                         } else {
-                            // greyed out but still focusable/readable; the note says why
-                            let mut v = ed.never_check_updates;
-                            ui.add_enabled(false, egui::Checkbox::new(&mut v, "Don't automatically check for FFmpeg updates"))
+                            ui.add_enabled(false, egui::Checkbox::new(&mut ffmpeg_auto, "Automatically check for FFmpeg updates"))
                                 .on_disabled_hover_text(OWN_FOLDER_NOTE);
                             hint(ui, OWN_FOLDER_NOTE);
                         }
@@ -2382,6 +2434,12 @@ if ui.button("About").clicked() {
         }
         if let Some(o) = mloc_out {
             self.apply_managed_location(ctx, o);
+        }
+        if drop_legacy {
+            match ffenc::ffmpeg::managed::remove_leftover_legacy() {
+                Ok(p) => self.queue.log(format!("Removed the leftover FFmpeg copy in {}.", p.display())),
+                Err(e) => self.error = Some(e),
+            }
         }
         if let Some(a) = ff_act {
             self.apply_ffmpeg_choice(ctx, a);

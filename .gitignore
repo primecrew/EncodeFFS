@@ -1,6 +1,5 @@
 /target
-/dist/logs
-/dist/*.settings.json
+/dist/
 
 # secrets / local environment (never commit)
 .env

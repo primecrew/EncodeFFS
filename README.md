@@ -6,7 +6,7 @@ This is the **stable** edition (`Encode FFS.exe`). Create Slideshow is included 
 
 **Requirements:** Windows 10 or 11 (64-bit). You need `ffmpeg.exe` and `ffprobe.exe` — use a copy you already have (for example `C:\ffmpeg\bin`), or let the app download a build for you. No extra runtime.
 
-**Install:** run the installer (`EncodeFFS-v<version>-setup.exe`) or unzip the portable package and run `Encode FFS.exe` from any folder (for example `C:\Apps\EncodeFFS\`). Portable settings stay in `FFmpegEncoder.settings.json` next to the exe (the name is not taken from the exe) when that folder is writable; otherwise they go in `%APPDATA%\PrimeCrew Software\Encode FFS`.
+**Install:** run the installer (`EncodeFFS-v<version>-setup.exe`) or unzip the portable package and run `Encode FFS.exe` from any folder (for example `C:\Apps\EncodeFFS\`). Portable settings stay in `Encode FFS.settings.json` next to the exe when that folder is writable; otherwise they go in `%APPDATA%\PrimeCrew Software\Encode FFS`. Older `FFmpegEncoder.settings.json` files (and the matching presets, layout and log files) are renamed on first run.
 
 **Other branches:** the old standalone **Slideshow** and **Codecs** editions are archived (`archive/slideshow`, and `archive/codecs`). Use this stable build instead. The retired **Experimental UI** branch (`ui-experimental`) is not developed further.
 
@@ -17,7 +17,7 @@ This is the **stable** edition (`Encode FFS.exe`). Create Slideshow is included 
 Version history is in [CHANGELOG.md](CHANGELOG.md). Developer-facing notes are in [NOTES.md](NOTES.md). See **Create Slideshow** below for that preset.
 
 ## Run
-1. Copy the exe anywhere (for example `C:\Apps\FFmpegEncoder\`) and run it.
+1. Copy the exe anywhere (for example `C:\Apps\EncodeFFS\`) and run it.
 2. First start (and whenever no working ffmpeg/ffprobe is found) asks for the folder holding `ffmpeg.exe` and
    `ffprobe.exe` (Browse… and live validation; the parent of a `bin` folder is accepted too). It is not
    pre-filled with a machine-specific path. Secondary buttons: **Download newest FFmpeg** and **Skip for now**.
@@ -254,7 +254,7 @@ Everything in the preset panel is a **preset**: a named, saved set of options fo
 - **Favorites** (`"pinned": true`) and **folders** (`"category"`) are stored with the preset and survive export/import.
 - **Import / export** (panel buttons or Presets menu): JSON files with one or many presets. Imports get new ids and unique names;
   unknown types are skipped. Imported copies of built-ins become your own presets.
-- Stored in `FFmpegEncoder.presets.json` next to the settings file (or `%APPDATA%\PrimeCrew Software\Encode FFS\presets.json`).
+- Stored in `Encode FFS.presets.json` next to the settings file (or `%APPDATA%\PrimeCrew Software\Encode FFS\presets.json`).
   For built-ins only the order, pin, folder and hidden flag are stored (`"values": null`); their values come from the app.
 - Every run shows the exact ffmpeg command(s) first.
 
@@ -477,7 +477,7 @@ the exact FFmpeg command. It is kept across restarts in `logs\job-history.log` n
 - Turn it off in File › Settings › When encoding finishes › **Show Encoding Finished popup** (on by default).
 
 ## Portable or installed (0.5.3)
-- **Portable zip** (`EncodeFFS-v<version>-win64.zip`): unzip anywhere and run `Encode FFS.exe`; settings stay in `FFmpegEncoder.settings.json` next to the exe
+- **Portable zip** (`EncodeFFS-v<version>-win64.zip`): unzip anywhere and run `Encode FFS.exe`; settings stay in `Encode FFS.settings.json` next to the exe
   (or in `%APPDATA%\PrimeCrew Software\Encode FFS` if that folder isn't writable).
 - **Installer** (`EncodeFFS-v<version>-setup.exe`, NSIS, 64-bit):
   - **Just for me** by default (no administrator rights, `%LOCALAPPDATA%\Programs\Encode FFS`), or
@@ -486,16 +486,15 @@ the exact FFmpeg command. It is kept across restarts in `logs\job-history.log` n
     with a desktop shortcut optional. An upgrade from an older install removes leftover Start Menu shortcuts
     from earlier names (the previous shortcut in the PrimeCrew Software folder, and old names at the Start Menu
     root and on the desktop) so they are not left next to the new one. An Add/Remove Programs entry uses
-    display name **Encode FFS** and publisher **PrimeCrew Software**; the install key stays `FFmpegEncoder` so
-    an existing install upgrades in place (same folder). The program file is `Encode FFS.exe`; an upgrade removes a leftover `FFmpegEncoder.exe` from the install folder and repoints the shortcuts. A newer setup looks up that key (current-user first, then all-users), uses the recorded folder if `Encode FFS.exe` or a leftover `FFmpegEncoder.exe` is still there, keeps the same just-for-me or for-everyone mode, skips the who/where pages, and shows a banner on the welcome and Ready to Install pages (for example “Updating existing installation: Encode FFS v0.6.0-rc.2 → v0.6.0-rc.3”) with a read-only “Installed in:” path. If DisplayVersion is missing, the banner uses v(unknown). A fresh install is titled “New installation” and has the usual folder page, labelled “Install to:”. The last page says “Updated to v<new> in <path>” or “Installed v<new> to <path>”. The same version or an older setup can reinstall the same way. A command-line /D= path is ignored when an existing install is found, so the folder does not change. If the app is running, setup asks you to close it before replacing the file. Settings, presets and leftover portable files are not removed. It installs side by side with the experimental edition
-    (different id, folder and data folders). A new install goes in `%LOCALAPPDATA%\Programs\Encode FFS`. An upgrade of an existing copy stays in its current folder (often the older `FFmpeg Encoder` folder); the Add/Remove Programs key stays `FFmpegEncoder`.
+    display name **Encode FFS** and publisher **PrimeCrew Software**; the install key is `EncodeFFS`. A newer setup looks up `EncodeFFS` first, then the older `FFmpegEncoder` key (current-user first, then all-users), so an existing install upgrades in place (same folder). After writing the new key it removes the old `FFmpegEncoder` entry so Add/Remove Programs does not show a duplicate. The program file is `Encode FFS.exe`; an upgrade removes a leftover `FFmpegEncoder.exe` from the install folder and repoints the shortcuts. It uses the recorded folder if `Encode FFS.exe` or a leftover `FFmpegEncoder.exe` is still there, keeps the same just-for-me or for-everyone mode, skips the who/where pages, and shows a banner on the welcome and Ready to Install pages (for example “Updating existing installation: Encode FFS v0.6.0-rc.2 → v0.6.0-rc.3”) with a read-only “Installed in:” path. If DisplayVersion is missing, the banner uses v(unknown). A fresh install is titled “New installation” and has the usual folder page, labelled “Install to:”. The last page says “Updated to v<new> in <path>” or “Installed v<new> to <path>”. The same version or an older setup can reinstall the same way. A command-line /D= path is ignored when an existing install is found, so the folder does not change. If the app is running, setup asks you to close it before replacing the file. Settings, presets and leftover portable files are not removed. It installs side by side with the experimental edition
+    (different id, folder and data folders). A new install goes in `%LOCALAPPDATA%\Programs\Encode FFS`. An upgrade of an existing copy stays in its current folder (often the older `FFmpeg Encoder` folder).
     Uninstall removes the Start Menu shortcut and the **PrimeCrew Software** folder if it is then empty.
-  - An installed copy keeps its settings in `%APPDATA%\PrimeCrew Software\Encode FFS`. A marker file `FFmpegEncoder.installed`
+  - An installed copy keeps its settings in `%APPDATA%\PrimeCrew Software\Encode FFS`. A marker file `Encode FFS.installed` (an older `FFmpegEncoder.installed` is still recognised)
     next to the exe tells the app it was installed. On first run, if that new folder has no settings and a previous
     `%APPDATA%\FFmpegEncoder` folder does, the app copies settings, presets, layout, history and (when it still lives
     in the old default folder) the app-managed FFmpeg into the new location, then leaves the old folder as a backup.
     If you installed over a portable copy and have no installed settings yet, the app offers to import
-    `FFmpegEncoder.settings.json` and related files from next to the exe or from a folder you choose (the portable
+    `Encode FFS.settings.json` (or the older `FFmpegEncoder.settings.json`) and related files from next to the exe or from a folder you choose (the portable
     files are never deleted).
   - Uninstalling keeps your settings unless you tick **Remove my settings and presets** (that also deletes the
     downloaded FFmpeg in `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS` (and, if still present, the previous `%LOCALAPPDATA%\FFmpegEncoder` folder), never a folder you chose as App-managed FFmpeg location).
@@ -506,9 +505,9 @@ the exact FFmpeg command. It is kept across restarts in `logs\job-history.log` n
   SHA256SUMS).
 
 ## Settings
-Stored as JSON. Portable first: `FFmpegEncoder.settings.json` next to the exe if that folder is writable,
+Stored as JSON. Portable first: `Encode FFS.settings.json` next to the exe if that folder is writable,
 otherwise `%APPDATA%\PrimeCrew Software\Encode FFS\settings.json`. Logs go to `logs\` next to the settings file
-(app log rotates at 5 MB). **Help › Open settings file / Open logs folder** jump there.
+(app log rotates at 5 MB). If the app hits an unexpected error, a timestamped crash log is written there too (nothing is sent anywhere) and a message tells you where it is. **Help › Open settings file / Open logs folder** jump there.
 File › Settings… edits the defaults (script values: CRF 22, preset slow, AAC 192k, chapters 5 min, compressor
 -18 dB / 2:1 / knee 4 / +2 dB / 20 ms / 250 ms, added audio track name, fallback 48000 Hz). Input and output folders are
 app-level (not stored in presets): on first run they are the Windows Videos folder; whatever you pick is remembered
@@ -536,13 +535,13 @@ File › Settings › Window layout › **Remember window layout** (on by defaul
   default size; a window partly off the screen, or bigger than it, is moved/shrunk onto it (minimum 820 × 600).
 - **Reset window layout** puts the window back to the default size centered on its screen and the panels, dialogs
   and sections back to their defaults, immediately. Turning the option off stops saving and deletes the saved layout.
-- Stored in its own file next to the settings: `FFmpegEncoder.layout.json` (portable) or
+- Stored in its own file next to the settings: `Encode FFS.layout.json` (portable) or
   `%APPDATA%\PrimeCrew Software\Encode FFS\layout.json`. If it is missing, old or damaged, the defaults are used; settings are not affected.
 
 ## App-managed FFmpeg location (0.5.2)
 File › Settings › **App-managed FFmpeg location**: where the FFmpeg the app downloads and updates lives (with its
 `bin.previous` backup for Roll back). Your own FFmpeg folder (Settings › FFmpeg to use › My FFmpeg) is a separate thing.
-- Default `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. If you already had a copy in the previous `%LOCALAPPDATA%\FFmpegEncoder\ffmpeg` folder, it is copied there on first run (the old folder is left as a backup). A custom location you chose is left where it is.
+- Default `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. If you already had a copy in the previous `%LOCALAPPDATA%\FFmpegEncoder\ffmpeg` folder, it is copied there on first run (the old folder is left as a backup). **Remove leftover FFmpeg from the old folder…** in that Settings section deletes only that leftover copy; the FFmpeg in use and your own FFmpeg folder are not touched. A custom location you chose is left where it is.
 - Shows the current folder. Type or **Browse…** for a folder, then **Change…**; **Reset to default** goes back.
   Applies immediately (not with Save) and is stored as `managed_ffmpeg_dir` in the settings file.
 - If there is a downloaded copy, it asks: **Move it there** (copy, start the copied ffmpeg once to check it, then
@@ -555,6 +554,9 @@ File › Settings › **App-managed FFmpeg location**: where the FFmpeg the app 
 - Not possible while jobs or an FFmpeg update are running. Your FFmpeg folder setting follows the move if it
   pointed at the managed copy. Updates, Roll back, the automatic check and the "managed vs your own folder"
   distinction all use the chosen location.
+
+## Encode FFS updates (Help › Check for updates…)
+Looks on GitHub (`primecrew/EncodeFFS`) for the latest release (drafts and pre-releases are skipped). **Automatically check for updates** in File › Settings… › Updates is on by default, at most once a day; you can turn it off. A bar offers **Update now**, **Skip this version** and **Later**, with a link to the release notes. Installed copies download `EncodeFFS-vX.Y.Z-setup.exe`, check it against `EncodeFFS-vX.Y.Z-SHA256SUMS.txt`, quit, and run the setup into the same folder (a Windows prompt appears if the app was installed for everyone). Portable copies download the zip, keep settings, layout, presets and logs, and restart. Updating is disabled while jobs are running. This is separate from FFmpeg updates below.
 
 ## FFmpeg updates (Help › Check for FFmpeg updates…)
 - **Sources:** BtbN (GitHub, win64 GPL, default) or gyan.dev (essentials). **Channels:** Stable (latest release branch,

@@ -96,7 +96,7 @@ impl CropSettings {
         }
         // Top / Left move the picture, so they must be even. Right / Bottom only matter for the
         // final size (an odd-sized source needs one odd value there to end up even).
-        let odd: Vec<String> = [("Top", self.top, true), ("Right", self.right, w % 2 == 0), ("Bottom", self.bottom, h % 2 == 0), ("Left", self.left, true)]
+        let odd: Vec<String> = [("Top", self.top, true), ("Right", self.right, w.is_multiple_of(2)), ("Bottom", self.bottom, h.is_multiple_of(2)), ("Left", self.left, true)]
             .iter()
             .filter(|(_, n, matters)| *matters && n % 2 == 1)
             .map(|(s, n, _)| (s, n))

@@ -1326,11 +1326,11 @@ mod time_field_tests {
         assert!(msg.starts_with("“1:75” isn't a valid time. Seconds must be below 60."), "{msg}");
         // Escape on a later frame closes it
         for _ in 0..3 {
-            let _ = ctx.run(Default::default(), |ctx| time_popup_ui(ctx));
+            let _ = ctx.run(Default::default(), time_popup_ui);
         }
         let mut input = egui::RawInput::default();
         input.events.push(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });
-        let _ = ctx.run(input, |ctx| time_popup_ui(ctx));
+        let _ = ctx.run(input, time_popup_ui);
         assert!(!time_popup_open(&ctx));
     }
 }

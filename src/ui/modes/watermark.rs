@@ -223,7 +223,7 @@ impl Mode for WatermarkMode {
             Probe::Done(Ok(i)) => Some(i),
             _ => None,
         });
-        section(ui, &format!("3. Video ({})", st.video.codec.encoder()));
+        section(ui, &crate::ui::codecs_ui::video_heading("3. Video", &st.video, &cx.ff_status()));
         let pix = crate::ui::codecs_ui::source_pix_fmt(first);
         egui::Grid::new("wm_v").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             crate::ui::codecs_ui::video_codec_ui(ui, "wmv", &mut st.video, pix.as_deref(), &cx.ff_status().with_height(crate::ui::codecs_ui::source_height(first)));

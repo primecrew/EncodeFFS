@@ -362,12 +362,12 @@ pub fn resize_dims(width: u32, height: u32, target_height: u32) -> Result<(u32, 
         return Err(format!("Invalid vertical resolution: {} (1..4320)", target_height));
     }
     let mut h = target_height;
-    if h % 2 != 0 {
+    if !h.is_multiple_of(2) {
         h += 1;
     }
     let aspect = width as f64 / height as f64;
     let mut w = (h as f64 * aspect).round_ties_even() as u32;
-    if w % 2 != 0 {
+    if !w.is_multiple_of(2) {
         w += 1;
     }
     if w == 0 {

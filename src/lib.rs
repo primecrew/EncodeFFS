@@ -1,4 +1,4 @@
-//! Core (GUI-independent) logic for FFmpeg Encoder.
+//! Core (GUI-independent) logic for Encode FFS.
 //!
 //! * `cmd`      – pure functions that turn settings into ffmpeg argument vectors (one module per mode)
 //! * `ffmpeg`   – locating ffmpeg/ffprobe, probing media, running jobs with progress
@@ -9,6 +9,7 @@
 //! Everything here is unit-testable on Linux; the egui front end lives in the binary crate.
 
 pub mod cmd;
+pub mod crash;
 pub mod cmdline;
 pub mod ffmpeg;
 pub mod finished;
@@ -44,8 +45,9 @@ pub const DATA_DIR_NAME: &str = "Encode FFS";
 /// Pre-0.6.0-rc.3 data folder name, directly under %APPDATA% / %LOCALAPPDATA%.
 pub const LEGACY_DATA_DIR_NAME: &str = "FFmpegEncoder";
 /// Prefix of the portable files next to the exe (settings, presets, layout, logs, installed marker).
-/// Kept as FFmpegEncoder so a portable folder with an older exe name still finds its files.
-pub const FILE_STEM: &str = "FFmpegEncoder";
+pub const FILE_STEM: &str = "Encode FFS";
+/// Pre-1.1 portable / installed-marker prefix, still recognised and renamed on first run.
+pub const LEGACY_FILE_STEM: &str = "FFmpegEncoder";
 /// File name of the Windows program (installer, portable zip, version resource).
 pub const EXE_FILE: &str = "Encode FFS.exe";
 /// Pre-rename program file, deleted on upgrade and still recognised by the uninstaller / “already running” check.

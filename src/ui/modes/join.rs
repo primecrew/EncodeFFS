@@ -333,7 +333,7 @@ impl Mode for JoinMode {
             if ready.iter().any(|f| f.audio_tracks > 1) {
                 warn(ui, "Some files have more than one audio track. Only the first track of each file will be in the joined file.");
             }
-            section(ui, &format!("Video ({})", self.st.video.codec.encoder()));
+            section(ui, &crate::ui::codecs_ui::video_heading("Video", &self.st.video, &cx.ff_status()));
             let pic_srcs: Vec<crate::ui::picture::PicSource> = ready
                 .iter()
                 .filter_map(|f| f.video.as_ref().map(|v| crate::ui::picture::PicSource { path: f.path.clone(), width: v.width, height: v.height, duration: f.duration_s }))

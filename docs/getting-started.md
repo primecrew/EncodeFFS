@@ -12,7 +12,7 @@
 Choose one:
 
 - **Installer** (`EncodeFFS-v<version>-setup.exe`). "Just for me" is the default and needs no administrator rights. "For everyone" installs to Program Files. You get a Start Menu shortcut under **PrimeCrew Software**, and a desktop shortcut if you want one. An update installs over the existing copy and keeps your settings and presets.
-- **Portable zip** (`EncodeFFS-v<version>-win64.zip`). Unzip it anywhere, for example `C:\Apps\EncodeFFS`, and run `Encode FFS.exe`. Settings are kept in `FFmpegEncoder.settings.json` next to the program (or in `%APPDATA%\PrimeCrew Software\Encode FFS` if that folder isn't writable).
+- **Portable zip** (`EncodeFFS-v<version>-win64.zip`). Unzip it anywhere, for example `C:\Apps\EncodeFFS`, and run `Encode FFS.exe`. Settings are kept in `Encode FFS.settings.json` next to the program (or in `%APPDATA%\PrimeCrew Software\Encode FFS` if that folder isn't writable). Older `FFmpegEncoder.settings.json` files are renamed on first run.
 
 ## First start: finding FFmpeg
 
@@ -70,5 +70,13 @@ Before anything runs, the confirmation lists any file that already exists. For e
 | F1 | List of keyboard shortcuts |
 
 Tab moves between controls and Esc closes dialogs.
+
+## Keeping the app up to date
+
+**Help › Check for updates…** looks on GitHub for a newer Encode FFS. **Automatically check for updates** in File › Settings… is on by default (at most once a day). A bar offers **Update now**, **Skip this version** and **Later**. This is separate from FFmpeg updates (**Help › Check for FFmpeg updates…**).
+
+![A bar under the header: Encode FFS 1.2.0 is available (you have 1.1.0), with Update now, Skip this version, Later, and a Release notes link.](images/update-bar.png)
+
+If the app hits an unexpected error, it writes a crash log in the logs folder and tells you where it is. **Help › Open logs folder** opens that folder. Nothing is sent anywhere.
 
 Next: [Single-file presets](single-file-presets.md)

@@ -15,7 +15,7 @@ pub fn file_version_quad(pkg: &str) -> [u16; 4] {
     let minor = parse_u16(parts.next());
     let patch = parse_u16(parts.next());
     let build = pre
-        .and_then(|p| p.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).next_back())
+        .and_then(|p| p.split(|c: char| !c.is_ascii_digit()).rfind(|s| !s.is_empty()))
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
     [major, minor, patch, build]

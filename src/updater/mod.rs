@@ -3,6 +3,7 @@
 //! * `sources` – pure parsing of the GitHub API JSON / gyan version files
 //! * `install` – download, SHA-256 verify, extract, swap-in with backup, roll back
 
+pub mod app;
 pub mod install;
 pub mod sources;
 

@@ -5,6 +5,27 @@ The Codecs edition (HEVC/AV1/AC3, hover help, one-click conflict fixes, PC.709 F
 
 Detailed implementation notes. The user-facing history is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased — product name, app updater, crash log
+
+- Crate/bin `encode-ffs` (Cargo emits `encode-ffs.exe`); `scripts/build-release.sh` still copies it to `Encode FFS.exe`.
+  `FILE_STEM` / portable files / marker are `Encode FFS.*`. `LEGACY_*` constants keep the old `FFmpegEncoder*` names
+  for first-run rename (`settings::migrate_portable_names`) and installer detection. ARP id is `EncodeFFS`; setup
+  detects `FFmpegEncoder` then writes the new key and deletes the old one. Test
+  `portable_settings_use_the_product_name_and_old_files_are_renamed` now asserts the new portable filename on purpose.
+- App self-updater: `updater::app` + `ui::app_update`. GitHub `releases/latest` for `primecrew/EncodeFFS` (that
+  endpoint already skips drafts/prereleases). Asset names match v1.1.0: `EncodeFFS-vX.Y.Z-setup.exe`,
+  `-win64.zip`, `-SHA256SUMS.txt`. Settings `auto_check_app_updates` (default true), `last_app_update_check`,
+  `skipped_app_version` — JSON only. Installed: download setup, verify, PowerShell helper waits for PID then
+  `Start-Process /S` with `-Verb RunAs` when HKLM all-users. Portable: extract to `updates/new`, helper copies
+  everything except settings/presets/layout/logs/updates/ffmpeg, then relaunches. Disabled while jobs run.
+- Crash hook: `crash::install_hook` in `main`, `panic = "abort"` kept (the hook still runs first). Logs go through
+  `logs_dir()` so Help › Open logs folder finds them (portable: `logs` next to the exe; installed:
+  `%APPDATA%\PrimeCrew Software\Encode FFS\logs`). MessageBoxW on Windows. `FFENC_SHOW_CRASH_BOX=1` shows a
+  sample box for screenshots.
+- Leftover pre-rebrand FFmpeg: `ffmpeg::managed::leftover_legacy_root` / `remove_leftover_legacy` (refuses if that
+  folder is the live managed root). Settings button + startup log; one `bin.previous` is kept; staging already
+  cleaned at startup.
+
 ## 1.1.0-rc.1 — Crop and watermark
 
 - `cmd::picture`: `PictureSettings { crop, watermark }` (saved with the preset, all fractions/pixels) resolves per file

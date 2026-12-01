@@ -19,7 +19,9 @@ use serde_json::Value;
 
 use crate::settings::{settings_path, PORTABLE_FILE};
 
-pub const PORTABLE_PRESETS_FILE: &str = "FFmpegEncoder.presets.json";
+pub const PORTABLE_PRESETS_FILE: &str = "Encode FFS.presets.json";
+/// Pre-1.1 portable presets file, renamed on first run.
+pub const LEGACY_PORTABLE_PRESETS_FILE: &str = "FFmpegEncoder.presets.json";
 pub const FORMAT_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -145,7 +147,7 @@ pub fn presets_path() -> PathBuf {
 
 pub fn presets_path_for(settings: &Path) -> PathBuf {
     let dir = settings.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-    if settings.file_name().map(|n| n == PORTABLE_FILE).unwrap_or(false) {
+    if settings.file_name().map(|n| n == PORTABLE_FILE || n == crate::settings::LEGACY_PORTABLE_FILE).unwrap_or(false) {
         dir.join(PORTABLE_PRESETS_FILE)
     } else {
         dir.join("presets.json")
@@ -284,9 +286,6 @@ pub fn enforce_builtins(list: &mut Vec<Preset>, known: &[String], differs: &dyn 
     *list = out;
     notes
 }
-
-/// Load presets; a missing file gives the factory list. A corrupt file is
-/// renamed to `*.bad` (so it is never silently overwritten) and the factory list is used.
 
 /// Rename the old “Experimental codecs” folder on load (built-ins and user presets).
 pub fn migrate_experimental_group(list: &mut [Preset]) -> Vec<String> {

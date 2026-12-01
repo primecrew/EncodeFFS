@@ -450,10 +450,10 @@ impl Mode for FrameserveMode {
                     };
                     ui.label(RichText::new(format!("{mark} {t}")).color(level_color(*l)));
                 }
-                if advice.iter().any(|(l, _)| *l == Level::Error) {
-                    if ui.small_button("How to install…").on_hover_text(INSTALL_HELP).clicked() {
-                        crate::ui::open_guide_page("frameserver", "installing-the-frameserving-tools");
-                    }
+                if advice.iter().any(|(l, _)| *l == Level::Error)
+                    && ui.small_button("How to install…").on_hover_text(INSTALL_HELP).clicked()
+                {
+                    crate::ui::open_guide_page("frameserver", "installing-the-frameserving-tools");
                 }
             }
         }
@@ -483,7 +483,7 @@ impl Mode for FrameserveMode {
             }
             ui.label("");
             ui.vertical(|ui| {
-                self.probe.status_ui(ui, |i| describe_script(i));
+                self.probe.status_ui(ui, describe_script);
                 if self.probe.result.as_ref().map(|r| r.is_err()).unwrap_or(false) {
                     hint(ui, "ffprobe can't always read a signpost directly – that's fine; use “Test the script” below.");
                 }
@@ -658,7 +658,7 @@ impl Mode for FrameserveMode {
             }
         }
 
-        section(ui, &format!("Video ({})", st.video.codec.encoder()));
+        section(ui, &crate::ui::codecs_ui::video_heading("Video", &st.video, &cx.ff_status()));
         egui::Grid::new("fs_v").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             crate::ui::codecs_ui::video_codec_ui_ex(ui, "fs", &mut st.video, None, Some("Also sets the AviSynth script to 10-bit."), true, &cx.ff_status());
             st.bits = conflicts::script_bit_depth(&st.video);
