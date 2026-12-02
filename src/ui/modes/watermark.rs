@@ -19,7 +19,7 @@ use ffenc::cmd::reencode::{self, ReencodeParams};
 use ffenc::ffmpeg::probe::{self, MediaInfo};
 use ffenc::ffmpeg::runner::JobSpec;
 use ffenc::settings::Settings;
-use ffenc::util::{has_ext, stem, ANY_VIDEO_EXTS};
+use ffenc::util::{has_ext, is_video_accept, stem, ANY_VIDEO_EXTS};
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -83,7 +83,7 @@ impl WatermarkMode {
     fn add(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
         for p in paths {
             let sp = s(&p);
-            if p.is_file() && has_ext(&p, ANY_VIDEO_EXTS) && !self.st.files.contains(&sp) {
+            if p.is_file() && is_video_accept(&p) && !self.st.files.contains(&sp) {
                 self.st.files.push(sp);
             }
         }
@@ -150,7 +150,7 @@ impl Mode for WatermarkMode {
         section(ui, "1. Videos");
         ui.horizontal_wrapped(|ui| {
             if ui.button("Add files…").clicked() {
-                let mut d = rfd::FileDialog::new().add_filter("Video", ANY_VIDEO_EXTS).add_filter("All files", &["*"]);
+                let mut d = rfd::FileDialog::new().add_filter(ffenc::util::VIDEO_FILTER_NAME, ANY_VIDEO_EXTS).add_filter("All files", &["*"]);
                 if !cx.settings.input_folder.is_empty() {
                     d = d.set_directory(&cx.settings.input_folder);
                 }
@@ -327,7 +327,7 @@ impl Mode for WatermarkMode {
     }
 
     fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {
-        let mut v: Vec<PathBuf> = paths.iter().filter(|p| has_ext(p, ANY_VIDEO_EXTS)).cloned().collect();
+        let mut v: Vec<PathBuf> = paths.iter().filter(|p| is_video_accept(p)).cloned().collect();
         ffenc::util::natural_sort_paths(&mut v);
         self.add(v);
         if let Some(img) = paths.iter().find(|p| has_ext(p, picture::WM_IMAGE_EXTS)) {

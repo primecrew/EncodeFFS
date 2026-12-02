@@ -652,7 +652,7 @@ impl Mode for TracksMode {
         let in_dir = cx.settings.input_folder.clone();
 
         egui::Grid::new("tracks_video").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if path_row(ui, "Video", &mut self.st.video, Pick::File("Video", ANY_VIDEO_EXTS), &in_dir) {
+            if path_row(ui, "Video", &mut self.st.video, Pick::File(ffenc::util::VIDEO_FILTER_NAME, ANY_VIDEO_EXTS), &in_dir) {
                 let p = PathBuf::from(self.st.video.trim());
                 set_video(&mut self.st, &p);
             }
@@ -887,7 +887,7 @@ impl Mode for TracksMode {
             return Err("Still reading the added files – try again in a moment (still probing).".into());
         }
         let st = &self.st;
-        let video = check_input(&st.video, ANY_VIDEO_EXTS, "video")?;
+        let video = check_video_input(&st.video, "video")?;
         let info = self.probe.require("Video")?.clone();
         if st.tracks_of != st.video.trim() {
             return Err("Video: still probing, try again in a moment".into());
@@ -962,7 +962,7 @@ impl Mode for TracksMode {
     }
 
     fn on_drop(&mut self, paths: &[PathBuf], cx: &Ctx) {
-        let videos: Vec<&PathBuf> = paths.iter().filter(|p| ffenc::util::has_ext(p, ANY_VIDEO_EXTS)).collect();
+        let videos: Vec<&PathBuf> = paths.iter().filter(|p| ffenc::util::is_video_accept(p)).collect();
         let audio: Vec<PathBuf> = paths.iter().filter(|p| ffenc::util::has_ext(p, ANY_AUDIO_EXTS) || ffenc::util::has_ext(p, AUDIO_FILE_EXTS)).cloned().collect();
         let subs: Vec<PathBuf> = paths.iter().filter(|p| ffenc::util::has_ext(p, SUB_EXTS) || ffenc::util::has_ext(p, SUB_FILE_EXTS)).cloned().collect();
         if let Some(v) = videos.first() {

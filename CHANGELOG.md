@@ -4,6 +4,13 @@ User-facing history for **Encode FFS** (stable edition, `master`, `Encode FFS.ex
 
 Create Slideshow is part of this stable build (the old **Slideshow** branch is archived as `archive/slideshow`). The **Codecs** edition (optional HEVC / AV1 video and AC3 audio, H.264 + AAC remaining the default) is now also merged into this stable app. The `codecs` branch is kept for history and is tagged `archive/codecs`. The retired **Experimental UI** branch (`ui-experimental`) remains separate.
 
+## 1.2.1 (2026-12-02)
+
+A broader set of video files, and a small Settings cleanup.
+
+- **Video files:** dragging, opening, or adding a video now accepts the usual containers FFmpeg can read, including FLV, F4V, WebM, MPEG/TS (TS, M2TS, MTS), WMV, VOB, 3GP, OGV, RM, MXF and others, as well as AviSynth and VapourSynth scripts. The file picker lists them under **Video files**, with **All files (*.*)** as well. If you drop a file whose extension isn't in that list (and isn't a known audio, image or subtitle type), it is still added, with a note that FFmpeg will check the file. Folder scans still look for the usual video extensions, so a folder of mixed files does not pick up every .txt. Remux still does not take AviSynth or VapourSynth scripts.
+- **Settings:** the **Remove leftover FFmpeg from the old folder…** button is gone. Stale `.ffmpeg-update-*` staging folders are still cleaned automatically. Your own FFmpeg folder is not touched.
+
 ## 1.2.0 (2026-12-01)
 
 The naming cleanup, the app updater, crash logs, and a few fixes since 1.1.0.

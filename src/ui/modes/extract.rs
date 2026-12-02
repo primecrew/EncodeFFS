@@ -111,7 +111,7 @@ impl Mode for ExtractMode {
         let st = &mut self.st;
         self.probe.update(cx.egui, cx.ffprobe, &st.input);
         egui::Grid::new("m4").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if path_row(ui, "Input video", &mut st.input, Pick::File("Video", VIDEO_EXTS), &cx.settings.input_folder) {
+            if path_row(ui, "Input video", &mut st.input, Pick::File(ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS), &cx.settings.input_folder) {
                 let p = PathBuf::from(st.input.trim());
                 set_input(st, &p);
             }
@@ -167,7 +167,7 @@ impl Mode for ExtractMode {
     }
     fn build(&mut self, cx: &Ctx) -> Result<Plan, String> {
         let st = &self.st;
-        let input = check_input(&st.input, VIDEO_EXTS, "input video")?;
+        let input = check_video_input(&st.input, "input video")?;
         let info = self.probe.require("Input video")?;
         if info.audio_count() == 0 {
             return Err(format!("No audio stream found in the input video: {}", input.display()));
@@ -205,7 +205,7 @@ impl Mode for ExtractMode {
         })
     }
     fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {
-        if let Some(p) = first_with_ext(paths, VIDEO_EXTS) {
+        if let Some(p) = first_video(paths) {
             set_input(&mut self.st, p);
         }
     }

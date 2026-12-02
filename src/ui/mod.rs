@@ -483,9 +483,6 @@ impl App {
         for n in &portable_renames {
             queue.log(n);
         }
-        if let Some(old) = ffenc::ffmpeg::managed::leftover_legacy_root() {
-            queue.log(format!("A leftover FFmpeg copy is still in {} (from an older location). It is not the one in use. File › Settings… › App-managed FFmpeg location can remove it.", old.display()));
-        }
         queue.set_keep_temp(settings.keep_temp_files);
         let registry = settings::logs_dir().join("partial-outputs.txt");
         queue.set_partials_registry(Some(registry.clone()));
@@ -2065,8 +2062,11 @@ if ui.button("About").clicked() {
             self.remember_used_folders();
         }
         let name = self.pre.cur().name.clone();
+        let unusual = paths.iter().any(|p| ffenc::util::unusual_video_ext(p));
         self.drop_note = Some((
-            if accepted {
+            if accepted && unusual {
+                format!("Added to “{name}”. This isn't a usual video extension; FFmpeg will check the file.")
+            } else if accepted {
                 format!("Added to “{name}”")
             } else {
                 format!("Nothing in the selection fits “{name}” – check the file type")
@@ -2177,7 +2177,6 @@ if ui.button("About").clicked() {
         let mut err = None;
         let mut reset_layout = false;
         let mut mloc_out = None;
-        let mut drop_legacy = false;
         let mut hw_recheck = false;
         let mut ff_act = None;
         common::fit(egui::Window::new("Settings").collapsible(false).resizable(true).default_width(640.0), ctx, false).remember("settings", true).show(ctx, |ui| {
@@ -2222,17 +2221,6 @@ if ui.button("About").clicked() {
                     None
                 };
                 mloc_out = self.mloc.settings_ui(ui, blocked);
-                if let Some(old) = ffenc::ffmpeg::managed::leftover_legacy_root() {
-                    ui.add_space(6.0);
-                    ui.label(format!("A leftover FFmpeg copy is still in {} (from an older location). It is not the one in use, and it is not your own FFmpeg folder.", old.display()));
-                    if ui.add_enabled(blocked.is_none(), egui::Button::new("Remove leftover FFmpeg from the old folder…"))
-                        .on_hover_text("Deletes only that leftover copy (and its rollback backup). The FFmpeg in use and your own FFmpeg folder are not touched.")
-                        .on_disabled_hover_text(blocked.unwrap_or("Can't change it right now."))
-                        .clicked()
-                    {
-                        drop_legacy = true;
-                    }
-                }
                 common::section(ui, "Encoding hardware");
                 {
                     let managed = locate::bin_dir_ok(&locate::managed_bin()).then(FallbackPrompt::managed_program);
@@ -2434,12 +2422,6 @@ if ui.button("About").clicked() {
         }
         if let Some(o) = mloc_out {
             self.apply_managed_location(ctx, o);
-        }
-        if drop_legacy {
-            match ffenc::ffmpeg::managed::remove_leftover_legacy() {
-                Ok(p) => self.queue.log(format!("Removed the leftover FFmpeg copy in {}.", p.display())),
-                Err(e) => self.error = Some(e),
-            }
         }
         if let Some(a) = ff_act {
             self.apply_ffmpeg_choice(ctx, a);

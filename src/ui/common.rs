@@ -870,6 +870,24 @@ pub fn check_input(path: &str, exts: &[&str], what: &str) -> Result<PathBuf, Str
     Ok(p)
 }
 
+/// A video input: the file must exist. Unusual extensions are allowed (ffprobe
+/// checks the file); this does not block on the extension list.
+pub fn check_video_input(path: &str, what: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(path.trim());
+    if path.trim().is_empty() {
+        return Err(format!("Choose the {what}."));
+    }
+    if !p.is_file() {
+        return Err(format!("File not found: {}", p.display()));
+    }
+    Ok(p)
+}
+
+/// First usual video among dropped paths, otherwise the first accepted unknown file.
+pub fn first_video(paths: &[PathBuf]) -> Option<&PathBuf> {
+    ffenc::util::first_video(paths)
+}
+
 /// Resolve output folder + name; creates nothing (the runner creates the folder).
 pub fn check_output(dir: &str, name: &str) -> Result<PathBuf, String> {
     if dir.trim().is_empty() {

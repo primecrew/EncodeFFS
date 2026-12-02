@@ -41,7 +41,7 @@ fn list_videos(dir: &Path) -> Result<Vec<PathBuf>, String> {
         .map_err(|e| format!("Cannot read {}: {e}", dir.display()))?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .filter(|p| p.is_file() && remux::is_remux_input(p))
+        .filter(|p| p.is_file() && ffenc::util::is_remux_container(p))
         .collect();
     v.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
     Ok(v)
@@ -177,7 +177,7 @@ impl Mode for RemuxMode {
             }
             if ui.button("Add files…").clicked() {
                 let (label, exts) = remux::INPUT_FILTER;
-                if let Some(v) = rfd::FileDialog::new().add_filter(label, exts).pick_files() {
+                if let Some(v) = rfd::FileDialog::new().add_filter(label, exts).add_filter("All files", &["*"]).pick_files() {
                     self.add_files(v);
                 }
             }

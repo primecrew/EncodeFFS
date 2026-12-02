@@ -22,9 +22,8 @@ Detailed implementation notes. The user-facing history is in [CHANGELOG.md](CHAN
   `logs_dir()` so Help › Open logs folder finds them (portable: `logs` next to the exe; installed:
   `%APPDATA%\PrimeCrew Software\Encode FFS\logs`). MessageBoxW on Windows. `FFENC_SHOW_CRASH_BOX=1` shows a
   sample box for screenshots.
-- Leftover pre-rebrand FFmpeg: `ffmpeg::managed::leftover_legacy_root` / `remove_leftover_legacy` (refuses if that
-  folder is the live managed root). Settings button + startup log; one `bin.previous` is kept; staging already
-  cleaned at startup.
+- Stale `.ffmpeg-update-*` staging folders next to the app-managed copy are cleaned at startup (older than 1 hour).
+  One `bin.previous` rollback is kept.
 
 ## 1.1.0-rc.1 — Crop and watermark
 

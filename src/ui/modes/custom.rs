@@ -466,7 +466,7 @@ impl Mode for CustomMode {
                 self.st.sub_file = s(p);
             } else if has_ext(p, ANY_AUDIO_EXTS) && self.st.o.audio.needs_file() && !self.st.input.trim().is_empty() {
                 self.st.audio_file = s(p);
-            } else if has_ext(p, &input_exts()) {
+            } else if has_ext(p, &input_exts()) || ffenc::util::is_video_accept(p) {
                 self.st.input = s(p);
                 self.st.regen_name();
             }

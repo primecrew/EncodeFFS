@@ -3,14 +3,25 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Supported video input extensions (same list as the script).
-pub const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "avi", "mov", "avs"];
+/// Video container extensions offered in file pickers and used in folder scans.
+/// Comparison is case-insensitive. Other extensions can still be opened or dropped;
+/// ffprobe checks those when a job runs.
+pub const VIDEO_EXTS: &[&str] = &[
+    "mp4", "m4v", "mov", "qt", "mkv", "webm", "avi", "divx", "flv", "f4v", "wmv", "asf",
+    "ts", "m2ts", "mts", "m2t", "mpg", "mpeg", "mpe", "m2v", "vob", "3gp", "3g2",
+    "ogv", "ogm", "rm", "rmvb", "dv", "mxf", "nut", "y4m", "avs", "vpy",
+    "ivf", "tod", "mod", "wtv", "dvr-ms",
+];
+/// Same list as [`VIDEO_EXTS`] (kept so existing call sites stay clear).
+pub const ANY_VIDEO_EXTS: &[&str] = VIDEO_EXTS;
+/// File-dialog filter label for [`VIDEO_EXTS`].
+pub const VIDEO_FILTER_NAME: &str = "Video files";
+/// AviSynth / VapourSynth scripts: FFmpeg can open them, but they are not remux containers.
+pub const VIDEO_SCRIPT_EXTS: &[&str] = &["avs", "vpy"];
 /// Supported audio inputs for still-image / commentary modes.
 pub const AUDIO_EXTS: &[&str] = &["wav", "mp3", "flac", "m4a"];
 /// Supported still images.
 pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg"];
-/// Video inputs accepted by custom presets.
-pub const ANY_VIDEO_EXTS: &[&str] = &["mp4", "mkv", "avi", "mov", "avs", "m4v", "webm", "ts", "mts", "m2ts", "flv", "wmv", "mpg", "mpeg"];
 /// Audio files accepted by custom presets (inputs and replace / add-track files).
 pub const ANY_AUDIO_EXTS: &[&str] = &["wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "mka", "ac3", "wma"];
 /// Subtitle files that can be imported.
@@ -41,6 +52,55 @@ pub fn ext_lower(p: &Path) -> String {
 pub fn has_ext(p: &Path, exts: &[&str]) -> bool {
     let e = ext_lower(p);
     exts.iter().any(|x| *x == e)
+}
+
+/// Common image types beyond [`IMAGE_EXTS`] (slideshow / watermark).
+const EXTRA_IMAGE_EXTS: &[&str] = &["bmp", "webp", "gif", "tif", "tiff"];
+
+/// True when the path has a known video-container extension (case-insensitive).
+pub fn is_usual_video(path: &Path) -> bool {
+    has_ext(path, VIDEO_EXTS)
+}
+
+/// True when the path is a known audio, image or subtitle type (not an “unknown video”).
+pub fn is_other_media(path: &Path) -> bool {
+    has_ext(path, AUDIO_EXTS)
+        || has_ext(path, ANY_AUDIO_EXTS)
+        || has_ext(path, IMAGE_EXTS)
+        || has_ext(path, EXTRA_IMAGE_EXTS)
+        || has_ext(path, SUB_EXTS)
+}
+
+/// Whether this path should be accepted as a video input: a usual container, or
+/// an unknown extension (not a known audio, image or subtitle). Directories and
+/// extension-less names that are not files are not accepted. ffprobe validates later.
+pub fn is_video_accept(path: &Path) -> bool {
+    if is_usual_video(path) {
+        return true;
+    }
+    if is_other_media(path) {
+        return false;
+    }
+    match path.metadata() {
+        Ok(m) => m.is_file(),
+        // synthetic paths in tests: allow an unknown extension, not a bare name
+        Err(_) => path.extension().is_some(),
+    }
+}
+
+/// A usual video that is not an AviSynth/VapourSynth script (for remux folder scans).
+pub fn is_remux_container(path: &Path) -> bool {
+    is_usual_video(path) && !has_ext(path, VIDEO_SCRIPT_EXTS)
+}
+
+/// True when the file is accepted as video only because the extension is not in [`VIDEO_EXTS`].
+pub fn unusual_video_ext(path: &Path) -> bool {
+    is_video_accept(path) && !is_usual_video(path)
+}
+
+/// First usual video in `paths`, otherwise the first accepted unknown file.
+pub fn first_video(paths: &[PathBuf]) -> Option<&PathBuf> {
+    paths.iter().find(|p| is_usual_video(p)).or_else(|| paths.iter().find(|p| is_video_accept(p)))
 }
 
 /// File stem as a String (lossy).
@@ -253,5 +313,51 @@ mod tests {
         let names: Vec<String> = got.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names, ["z.mp4", "e1.mkv", "e2.mkv", "e10.mkv"], "files first as dropped; folder natural-sorted, not recursive");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn video_exts_cover_common_containers_and_are_case_insensitive() {
+        for ext in [
+            "flv", "f4v", "mkv", "mp4", "m4v", "mov", "avi", "wmv", "asf", "webm", "ts", "m2ts", "mts",
+            "mpg", "mpeg", "vob", "3gp", "3g2", "ogv", "rm", "rmvb", "divx", "dv", "mxf", "nut", "y4m",
+            "avs", "vpy",
+        ] {
+            assert!(VIDEO_EXTS.contains(&ext), "missing {ext}");
+            assert!(has_ext(Path::new(&format!("clip.{ext}")), VIDEO_EXTS));
+            assert!(has_ext(Path::new(&format!("clip.{}", ext.to_uppercase())), VIDEO_EXTS));
+            assert!(is_usual_video(Path::new(&format!("clip.{ext}"))));
+        }
+        assert_eq!(ANY_VIDEO_EXTS, VIDEO_EXTS);
+        assert_eq!(VIDEO_FILTER_NAME, "Video files");
+        let mut seen = std::collections::HashSet::new();
+        for e in VIDEO_EXTS {
+            assert!(seen.insert(*e), "duplicate {e}");
+        }
+    }
+
+    #[test]
+    fn unknown_extensions_are_accepted_on_drop_known_other_media_is_not() {
+        assert!(is_video_accept(Path::new("clip.FLV")));
+        assert!(is_video_accept(Path::new("clip.xyz")));
+        assert!(unusual_video_ext(Path::new("clip.xyz")));
+        assert!(!unusual_video_ext(Path::new("clip.flv")));
+        assert!(!is_video_accept(Path::new("clip.mp3")));
+        assert!(!is_video_accept(Path::new("clip.PNG")));
+        assert!(!is_video_accept(Path::new("clip.srt")));
+        assert!(!is_video_accept(Path::new("clip"))); // no extension, not a real file
+        assert!(!is_remux_container(Path::new("script.avs")));
+        assert!(!is_remux_container(Path::new("script.vpy")));
+        assert!(is_remux_container(Path::new("clip.flv")));
+        let paths = [
+            PathBuf::from("song.mp3"),
+            PathBuf::from("photo.png"),
+            PathBuf::from("movie.FLV"),
+            PathBuf::from("odd.xyz"),
+        ];
+        assert_eq!(first_video(&paths).unwrap(), &PathBuf::from("movie.FLV"));
+        let only_unknown = [PathBuf::from("song.mp3"), PathBuf::from("odd.xyz")];
+        assert_eq!(first_video(&only_unknown).unwrap(), &PathBuf::from("odd.xyz"));
+        let only_audio = [PathBuf::from("song.mp3")];
+        assert!(first_video(&only_audio).is_none());
     }
 }

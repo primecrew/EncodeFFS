@@ -254,37 +254,6 @@ pub fn legacy_default_root() -> PathBuf {
     super::locate::legacy_local_app_dir().join("ffmpeg")
 }
 
-/// That old default folder, if it still holds a copy and is not the live managed location.
-/// Safe to delete when this is `Some` (the live copy and the user's own FFmpeg are elsewhere).
-pub fn leftover_legacy_root() -> Option<PathBuf> {
-    let old = legacy_default_root();
-    if !has_copy(&old) {
-        return None;
-    }
-    let current = current_root();
-    if super::locate::is_managed_dir(&old, &current) {
-        return None;
-    }
-    Some(old)
-}
-
-/// Remove a leftover pre-rebrand managed copy (and its rollback backup). Refuses if that
-/// folder is the one in use. The user's own FFmpeg folder is never touched.
-pub fn remove_leftover_legacy() -> Result<PathBuf, String> {
-    let Some(root) = leftover_legacy_root() else {
-        return Err("There is no leftover FFmpeg in the old folder.".into());
-    };
-    // belt and braces: never delete the live location
-    if super::locate::is_managed_dir(&root, &current_root()) {
-        return Err("That folder is the FFmpeg the app is using, so it was left alone.".into());
-    }
-    std::fs::remove_dir_all(&root).map_err(|e| format!("Could not remove {}: {e}", root.display()))?;
-    // drop the now-empty FFmpegEncoder folder if it has nothing else in it
-    let parent = super::locate::legacy_local_app_dir();
-    let _ = std::fs::remove_dir(&parent);
-    Ok(root)
-}
-
 fn occupied(root: &Path) -> bool {
     PARTS.iter().any(|p| std::fs::read_dir(root.join(p)).map(|mut r| r.next().is_some()).unwrap_or(false))
 }

@@ -541,7 +541,7 @@ File › Settings › Window layout › **Remember window layout** (on by defaul
 ## App-managed FFmpeg location (0.5.2)
 File › Settings › **App-managed FFmpeg location**: where the FFmpeg the app downloads and updates lives (with its
 `bin.previous` backup for Roll back). Your own FFmpeg folder (Settings › FFmpeg to use › My FFmpeg) is a separate thing.
-- Default `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. If you already had a copy in the previous `%LOCALAPPDATA%\FFmpegEncoder\ffmpeg` folder, it is copied there on first run (the old folder is left as a backup). **Remove leftover FFmpeg from the old folder…** in that Settings section deletes only that leftover copy; the FFmpeg in use and your own FFmpeg folder are not touched. A custom location you chose is left where it is.
+- Default `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. If you already had a copy in the previous `%LOCALAPPDATA%\FFmpegEncoder\ffmpeg` folder, it is copied there on first run (the old folder is left as a backup). A custom location you chose is left where it is. The FFmpeg in use and your own FFmpeg folder are not touched.
 - Shows the current folder. Type or **Browse…** for a folder, then **Change…**; **Reset to default** goes back.
   Applies immediately (not with Save) and is stored as `managed_ffmpeg_dir` in the settings file.
 - If there is a downloaded copy, it asks: **Move it there** (copy, start the copied ffmpeg once to check it, then

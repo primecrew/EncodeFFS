@@ -56,16 +56,15 @@ impl Container {
     }
 }
 
-/// Input types the Remux list and file picker accept (not AviSynth scripts).
+/// Input types the Remux “Add files” / drop path accept (not AviSynth / VapourSynth scripts).
+/// Usual containers plus unknown extensions (ffprobe will check those). Folder scans use
+/// [`crate::util::is_remux_container`] so a folder is not filled with unrelated files.
 pub fn is_remux_input(path: &Path) -> bool {
-    matches!(
-        ext_lower(path).as_str(),
-        "mp4" | "mkv" | "avi" | "mov" | "m4v" | "webm" | "ts" | "mts" | "m2ts" | "flv" | "wmv" | "mpg" | "mpeg"
-    )
+    crate::util::is_remux_container(path) || crate::util::unusual_video_ext(path)
 }
 
 /// File-dialog filters: (label, extensions).
-pub const INPUT_FILTER: (&str, &[&str]) = ("Video", &["mkv", "mp4", "mov", "m4v", "webm", "ts", "mts", "m2ts", "avi", "flv", "wmv", "mpg", "mpeg"]);
+pub const INPUT_FILTER: (&str, &[&str]) = (crate::util::VIDEO_FILTER_NAME, crate::util::VIDEO_EXTS);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RemuxJob {
@@ -603,5 +602,14 @@ mod tests {
             w,
             ["Video track 1 (Theora) can't be copied into an MP4. Remux to MKV, or re-encode that video."]
         );
+    }
+    #[test]
+    fn remux_accepts_flv_and_unknown_but_not_scripts() {
+        assert!(is_remux_input(Path::new("clip.FLV")));
+        assert!(is_remux_input(Path::new("clip.mkv")));
+        assert!(is_remux_input(Path::new("clip.xyz")));
+        assert!(!is_remux_input(Path::new("script.avs")));
+        assert!(!is_remux_input(Path::new("script.vpy")));
+        assert!(!is_remux_input(Path::new("song.mp3")));
     }
 }

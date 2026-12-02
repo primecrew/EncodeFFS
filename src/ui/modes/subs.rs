@@ -100,7 +100,7 @@ impl Mode for SubsMode {
         }
         self.dprobe.update(cx.egui, cx.ffprobe, &st.dest);
         egui::Grid::new("m8").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            path_row(ui, "Subtitle source", &mut st.source, Pick::File("Video", VIDEO_EXTS), &cx.settings.input_folder);
+            path_row(ui, "Subtitle source", &mut st.source, Pick::File(ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS), &cx.settings.input_folder);
             crate::ui::common::row_label(ui, "Tracks to copy");
             ui.vertical(|ui| {
                 if self.sprobe.busy() {
@@ -125,7 +125,7 @@ impl Mode for SubsMode {
                 }
             });
             ui.end_row();
-            if path_row(ui, "Destination video", &mut st.dest, Pick::File("Video", VIDEO_EXTS), &cx.settings.input_folder) {
+            if path_row(ui, "Destination video", &mut st.dest, Pick::File(ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS), &cx.settings.input_folder) {
                 st.regen_name();
             }
             crate::ui::common::row_label(ui, "Existing subtitles");
@@ -202,8 +202,8 @@ impl Mode for SubsMode {
     }
     fn build(&mut self, _cx: &Ctx) -> Result<Plan, String> {
         let st = &self.st;
-        let source = check_input(&st.source, VIDEO_EXTS, "subtitle source video")?;
-        let dest = check_input(&st.dest, VIDEO_EXTS, "destination video")?;
+        let source = check_video_input(&st.source, "subtitle source video")?;
+        let dest = check_video_input(&st.dest, "destination video")?;
         let si = self.sprobe.require("Subtitle source")?;
         let di = self.dprobe.require("Destination video")?;
         let mut name = st.out_name.trim().to_string();
@@ -237,7 +237,7 @@ impl Mode for SubsMode {
         })
     }
     fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {
-        let vids: Vec<&PathBuf> = paths.iter().filter(|p| ffenc::util::has_ext(p, VIDEO_EXTS)).collect();
+        let vids: Vec<&PathBuf> = paths.iter().filter(|p| ffenc::util::is_video_accept(p)).collect();
         match vids.as_slice() {
             [a, b, ..] => {
                 self.st.source = s(a);

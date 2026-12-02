@@ -47,9 +47,7 @@ With no folder chosen at all, the app looks for an `ffmpeg` folder next to the a
 
 ### App-managed FFmpeg location
 
-By default the app-managed copy lives in `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. To keep it elsewhere (another drive or a network share), type or **Browse…** to a folder under **New location** and press **Change…**. If a copy is already there, the app offers to move it. **Reset to default** goes back. This applies straight away.
-
-If a previous version left a copy in `%LOCALAPPDATA%\FFmpegEncoder\ffmpeg` after moving to the current folder, a **Remove leftover FFmpeg from the old folder…** button appears. That leftover is not the copy in use. The button deletes only that old folder (and its rollback backup). The FFmpeg in use and your own FFmpeg folder are not touched. One rollback backup (`bin.previous`) of the copy in use is kept for **Help › Roll back FFmpeg**.
+By default the app-managed copy lives in `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. To keep it elsewhere (another drive or a network share), type or **Browse…** to a folder under **New location** and press **Change…**. If a copy is already there, the app offers to move it. **Reset to default** goes back. This applies straight away. One rollback backup (`bin.previous`) of the copy in use is kept for **Help › Roll back FFmpeg**.
 
 ### FFmpeg updates
 

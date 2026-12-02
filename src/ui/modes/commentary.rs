@@ -82,7 +82,7 @@ impl Mode for CommentaryMode {
         self.vprobe.update(cx.egui, cx.ffprobe, &st.video);
         self.aprobe.update(cx.egui, cx.ffprobe, &st.commentary);
         egui::Grid::new("m3").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if path_row(ui, "Video", &mut st.video, Pick::File("Video", VIDEO_EXTS), &cx.settings.input_folder) {
+            if path_row(ui, "Video", &mut st.video, Pick::File(ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS), &cx.settings.input_folder) {
                 let p = PathBuf::from(st.video.trim());
                 set_video(st, &p);
             }
@@ -106,7 +106,7 @@ impl Mode for CommentaryMode {
     }
     fn build(&mut self, _cx: &Ctx) -> Result<Plan, String> {
         let st = &self.st;
-        let video = check_input(&st.video, VIDEO_EXTS, "input video")?;
+        let video = check_video_input(&st.video, "input video")?;
         let commentary = check_input(&st.commentary, AUDIO_EXTS, "additional audio")?;
         let info = self.vprobe.require("Video")?;
         let output = check_output(&st.out_dir, &st.out_name)?;
@@ -129,7 +129,7 @@ impl Mode for CommentaryMode {
         })
     }
     fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {
-        if let Some(p) = first_with_ext(paths, VIDEO_EXTS) {
+        if let Some(p) = first_video(paths) {
             set_video(&mut self.st, p);
         }
         if let Some(p) = first_with_ext(paths, AUDIO_EXTS) {

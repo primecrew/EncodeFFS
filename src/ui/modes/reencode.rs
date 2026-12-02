@@ -133,7 +133,7 @@ impl Mode for ReencodeMode {
         let summary = self.probe.info().and_then(|i| i.video_summary().ok());
         let pic_srcs: Vec<crate::ui::picture::PicSource> = self.probe.info().and_then(|i| crate::ui::picture::PicSource::from_info(std::path::Path::new(st.input.trim()), i)).into_iter().collect();
         egui::Grid::new("m1").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if path_row(ui, "Input video", &mut st.input, Pick::File("Video", VIDEO_EXTS), &cx.settings.input_folder) {
+            if path_row(ui, "Input video", &mut st.input, Pick::File(ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS), &cx.settings.input_folder) {
                 st.regen_name();
             }
             ui.label("");
@@ -245,7 +245,7 @@ impl Mode for ReencodeMode {
 
     fn build(&mut self, cx: &Ctx) -> Result<Plan, String> {
         let st = &self.st;
-        let input = check_input(&st.input, VIDEO_EXTS, "input video")?;
+        let input = check_video_input(&st.input, "input video")?;
         if st.passthrough.encodes_video() {
             ffenc::cmd::common::parse_output_fps(&st.video.output_fps)?;
         }
@@ -310,7 +310,7 @@ impl Mode for ReencodeMode {
     }
 
     fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {
-        if let Some(p) = first_with_ext(paths, VIDEO_EXTS) {
+        if let Some(p) = first_video(paths) {
             self.st.input = s(p);
             self.st.regen_name();
         }
