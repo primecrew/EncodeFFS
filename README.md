@@ -87,6 +87,7 @@ note says "Added to …" or that nothing in the drop fits that preset.
 - **Folder presets** (Batch re-encode, Remux, Custom pipeline in batch mode) use the dropped folder (or the folder of a
   dropped file).
 - **Join / stitch files** takes every video in the drop (folders expanded), sorted naturally, duplicates ignored.
+- **Video files:** the usual containers FFmpeg can read are accepted, including MP4, MKV, MOV, AVI, FLV, WebM, MPEG/TS, WMV, VOB, 3GP, OGV, RM, MXF and others, plus AviSynth and VapourSynth scripts (`.avs`, `.vpy`). The file picker lists them under **Video files**, with **All files (*.*)** as well. If you drop or open a file whose extension isn't in that list (and isn't a known audio, image or subtitle type), it is still added, with a note that FFmpeg will check the file. Folder scans (and dropping a folder on a folder-based preset) only list the usual video extensions. Remux does not take AviSynth or VapourSynth scripts. The Frameserver preset still takes only the DebugMode signpost `.avi`.
 
 ## Join / stitch files
 Built-in preset (type "Join / stitch files", editable like any other) that joins several videos into one, top to bottom.
@@ -575,14 +576,11 @@ Looks on GitHub (`primecrew/EncodeFFS`) for the latest release (drafts and pre-r
   there is one. Nothing installs without a click.
   - It only runs for the **app-managed copy** (the FFmpeg the app downloaded). With **your own FFmpeg folder**
     (a folder you chose, an `ffmpeg` folder next to the app, or PATH) the app never checks by itself.
-  - **File › Settings › “Turn off Update Check for FFMPEG”** stops automatic checks and the notice completely. It is
-    **unchecked by default**, so checks stay on.
+  - **File › Settings › Automatically check for FFmpeg updates** is on by default. Untick it to stop automatic checks and the notice.
   - With your own folder the option is greyed out (screen readers still read it), with a note that it doesn't apply.
-  - Upgrading from an older version keeps what you had: if automatic checks were on they stay on; if you had turned
-    them off, the new option is checked.
-  - **Help › Check for FFmpeg updates…** always works when you choose it, even with the option checked or your own
+  - Upgrading from an older version keeps what you had.
+  - **Help › Check for FFmpeg updates…** always works when you choose it, even with the option off or your own
     folder, and can download an app-managed copy. The dialog then says automatic checks are off.
-- **Check for app updates…** is a stub for now.
 
 ## Build
 ```

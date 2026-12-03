@@ -20,6 +20,14 @@ To use the app's own FFmpeg for everything instead, pick **App's FFmpeg** in the
 
 Click the FFmpeg version at the top right of the window and pick **My FFmpeg** or **App's FFmpeg**. **Settings › FFmpeg to use** has the same choice with more detail. It switches straight away, and the app remembers your own folder, so switching back is one click. Your own FFmpeg folder is never changed. See [Settings](settings.md#ffmpeg-to-use).
 
+## A video I dropped was not added
+
+Known audio, image or subtitle files are not treated as video.
+
+**Scan folder** and dropping a folder only list the usual video extensions. Drop or open the file itself if its extension is unusual: it is still added, with a note that FFmpeg will check it. See [Which files you can open](getting-started.md#which-files-you-can-open).
+
+The Frameserver preset only takes a DebugMode signpost `.avi`. Remux does not take AviSynth or VapourSynth scripts.
+
 ## A job failed
 
 - The **Log** at the bottom says what went wrong.

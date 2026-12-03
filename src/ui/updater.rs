@@ -47,7 +47,7 @@ pub fn verdict_text(v: Verdict) -> (&'static str, Color32) {
 
 impl UpdaterUi {
     /// Open the dialog and start a check with the settings' source/channel.
-    /// Manual checks are always allowed, even with "Turn off Update Check for FFMPEG" checked.
+    /// Manual checks are always allowed, even with Automatically check for FFmpeg updates turned off.
     pub fn open_and_check(&mut self, ctx: &egui::Context, s: &Settings) {
         debug_assert!(s.may_check_updates(ffenc::settings::CheckTrigger::Manual, 0, ffenc::settings::FfmpegInUse::OwnFolder));
         self.open = true;
@@ -96,7 +96,7 @@ impl UpdaterUi {
             if ff.is_some_and(|f| !f.is_app_managed()) {
                 hint(ui, "You're using your own FFmpeg folder, so the app never checks for updates by itself. This check runs only because you asked; installing the newest build puts it in the app's own copy and leaves your folder as it is.");
             } else if settings.never_check_updates {
-                hint(ui, "Automatic update checks are off (File › Settings › “Turn off Update Check for FFMPEG”). This check runs only because you asked for it.");
+                hint(ui, "Automatic FFmpeg update checks are off (File › Settings… › Automatically check for FFmpeg updates is unticked). This check runs only because you asked for it.");
             }
             egui::Grid::new("upd").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 crate::ui::common::row_label(ui, "Installed");

@@ -47,6 +47,16 @@ The version of FFmpeg in use is shown at the top right of the window.
 
 **Copy** puts the command on the clipboard for PowerShell or Command Prompt (pick under **Command syntax**), so you can run it yourself.
 
+## Which files you can open
+
+Drop a video, use **Browse…**, or press **Ctrl+O**. The usual containers FFmpeg can read are accepted, including MP4, MKV, MOV, AVI, FLV, WebM, MPEG/TS (TS, M2TS, MTS), WMV, VOB, 3GP, OGV, RM, MXF and others, plus AviSynth and VapourSynth scripts (`.avs`, `.vpy`).
+
+The file picker lists them under **Video files**, and also has **All files (*.*)**.
+
+If you drop or open a file whose extension isn't in that list (and isn't a known audio, image or subtitle type), it is still added. A note says FFmpeg will check the file.
+
+**Scan folder** and dropping a folder only list the usual video extensions, so a mixed folder does not pick up every `.txt`. Remux also skips AviSynth and VapourSynth scripts. The Frameserver preset only takes a DebugMode signpost `.avi`.
+
 ## While it runs
 
 - The queue shows each job's progress. **Cancel** stops one job; **Cancel all** stops everything.
