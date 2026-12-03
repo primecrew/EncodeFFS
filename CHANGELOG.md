@@ -6,6 +6,10 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+## 1.3.0-test1 (2026-12-03)
+
+Private test build of the next version. Not a public release.
+
 Loudness normalisation, a peak limiter, better interlace detection for DVD rips, and anamorphic-aware resize.
 
 - **Loudness:** a **Normalise loudness** option in the Audio section, off by default. It uses a two-pass EBU R128 `loudnorm` so the finished level matches a target in LUFS. The **Target** drop-down has **-14 LUFS (streaming)**, **-16 LUFS (podcasts)**, **-23 LUFS (EBU R128)** and **-24 LUFS (ATSC)**, plus **Custom…** (a LUFS field appears beside the list). These are common targets, not rules; a louder custom value is fine (FFmpeg allows -70 to -5 LUFS). **True peak** (default -1 dBTP) and **Loudness range (LRA)** (default 7) sit on the same row. A **?** button next to the drop-down opens a short help popup, including a **Gain and limiter** section. When loudness is on, Gain is not applied. The job queue shows a **measuring loudness…** first pass, then the encode. Saved in presets (older presets stay off).

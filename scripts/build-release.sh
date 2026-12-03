@@ -25,8 +25,16 @@ INSTALLER="${INSTALLER:-1}"
 TARGET=x86_64-pc-windows-gnu
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-# 0.6.0-dev.1 -> 0.6.0.1 (Windows needs four numbers)
-VERSION4=$(python3 -c "import re,sys; v=sys.argv[1]; m=re.match(r'(\d+)\.(\d+)\.(\d+)(?:-[a-z]+\.(\d+))?',v); print('.'.join(x or '0' for x in m.groups()))" "$VERSION")
+# 0.6.0-dev.1 / 1.3.0-test1 -> 0.6.0.1 / 1.3.0.1 (Windows needs four numbers)
+VERSION4=$(python3 -c "
+import re, sys
+v = sys.argv[1]
+m = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z]+(?:\.(\d+)|(\d+)))?', v)
+if not m:
+    sys.exit('unrecognised version: ' + v)
+maj, mn, pat, dotted, glued = m.groups()
+print('.'.join((maj, mn, pat, dotted or glued or '0')))
+" "$VERSION")
 # Cargo emits encode-ffs.exe (no spaces); official artifacts rename it to Encode FFS.exe.
 CARGO_EXE="encode-ffs.exe"
 APP_EXE="Encode FFS.exe"
