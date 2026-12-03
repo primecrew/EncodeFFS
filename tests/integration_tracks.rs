@@ -94,6 +94,7 @@ fn base(env: &Env, out: &str, audio: Vec<AudioTrack>, subs: Vec<SubTrack>) -> Tr
         faststart: true,
         loudness: Default::default(),
         loudness_sample_rate: None,
+        limiter: Default::default(),
     }
 }
 

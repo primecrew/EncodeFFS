@@ -72,7 +72,7 @@ If a GPU encode fails, that file is encoded again on the CPU and a batch carries
 
 ## Encoding defaults
 
-The values used by default presets you haven't changed and by new blank presets: CRF, preset, audio bitrate, chapter interval, gain and compressor, the name for an added audio track, the fallback sample rate, and the **Length tolerance** for added audio tracks. Loudness normalisation is not a setting here: it is off by default, and you turn it on per preset in the Audio section.
+The values used by default presets you haven't changed and by new blank presets: CRF, preset, audio bitrate, chapter interval, gain and compressor, the name for an added audio track, the fallback sample rate, and the **Length tolerance** for added audio tracks. Loudness normalisation and the peak limiter are not settings here: they are off by default, and you turn them on per preset in the Audio section.
 
 ## When encoding finishes
 

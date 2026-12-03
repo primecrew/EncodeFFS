@@ -173,6 +173,8 @@ pub struct TracksParams {
     pub loudness: super::loudnorm::LoudnessNorm,
     /// Used for loudnorm aresample (first source rate, or 48 kHz).
     pub loudness_sample_rate: Option<u32>,
+    /// Shared peak limiter (alimiter), applied after loudness when both are on.
+    pub limiter: super::common::PeakLimiter,
 }
 
 // ---------------------------------------------------------------- codecs
@@ -500,6 +502,13 @@ pub fn build(pr: &TracksParams) -> Result<BuiltCommand, String> {
         if pr.loudness.is_on() {
             chain.push(super::loudnorm::LOUDNORM_APPLY_TOKEN.to_string());
         }
+        if pr.limiter.is_on() {
+            chain.push(pr.limiter.filter());
+        }
+        if pr.loudness.is_on() {
+            let rate = super::loudnorm::sample_rate_or_default(pr.loudness_sample_rate);
+            chain.push(format!("aresample={rate}"));
+        }
         let out_i = aouts.len();
         match &t.source {
             Source::Main => {
@@ -706,6 +715,7 @@ pub fn build(pr: &TracksParams) -> Result<BuiltCommand, String> {
     let mut audio = super::common::AudioEncode::default();
     audio.loudness = pr.loudness.clone();
     audio.source_sample_rate = pr.loudness_sample_rate;
+    audio.limiter = pr.limiter.clone();
     Ok(BuiltCommand { args: a, side_files: vec![], warnings, ..Default::default() }.with_loudnorm(&audio))
 }
 
@@ -875,6 +885,7 @@ mod tests {
             faststart: true,
             loudness: Default::default(),
             loudness_sample_rate: None,
+            limiter: Default::default(),
         }
     }
     fn j(b: &BuiltCommand) -> String {

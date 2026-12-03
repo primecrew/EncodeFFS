@@ -68,9 +68,15 @@ Open **File › Settings › Encoding hardware** and press **Re-check**. The GPU
 
 ## What is LUFS, and which loudness target should I use?
 
-LUFS measures how loud a programme sounds, not just its peak level. **Normalise loudness** (off by default) is in the Audio section, next to Gain and the Compressor. The quick picks are common targets, not rules: **-14** for streaming (YouTube, Spotify), **-16** for podcasts and Apple Podcasts, **-23** for EBU R128 (European broadcast), **-24** for ATSC A/85 (US broadcast). A louder custom value is fine. FFmpeg allows -70 to -5 LUFS. The **?** button next to the picks explains this, plus true peak and loudness range (LRA). When loudness is on, Gain is not applied. Copied audio cannot be normalised; you get a warning and the job still runs.
+LUFS measures how loud a programme sounds, not just its peak level. **Normalise loudness** (off by default) is in the Audio section. The **Target** drop-down lists common targets, not rules: **-14 LUFS (streaming)** (YouTube, Spotify), **-16 LUFS (podcasts)** (Apple Podcasts), **-23 LUFS (EBU R128)** (European broadcast), **-24 LUFS (ATSC)** (US broadcast). Choose **Custom…** to type another value. A louder custom value is fine. FFmpeg allows -70 to -5 LUFS. The **?** button next to the drop-down explains this, plus true peak, loudness range (LRA), and how Gain and the limiter work. When loudness is on, Gain is not applied. Copied audio cannot use loudness or the limiter; you get a warning and the job still runs.
 
 The job measures loudness first (**measuring loudness…** in the queue), then encodes.
+
+## What does the limiter do?
+
+**Limit peaks** (off by default) is a hard peak limiter at the end of the signal chain. It stops peaks going above the **Ceiling** (default -1 dB) and does not raise the rest of the level. Use it with Gain as a hard limit with boost: raise the level first, then cap the peaks. You can also use it alone, or after loudness, as a safety net. Release (how quickly it lets go) defaults to 50 ms and is under **Advanced…**. Copied audio cannot use the limiter; you get a warning and the job still runs.
+
+The Audio section lists Gain, Compressor, Loudness and Limiter in that order, with a **Signal chain** line of the steps that are on.
 
 ## A DVD rip still looks combed (interlaced)
 

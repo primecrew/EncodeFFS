@@ -39,13 +39,19 @@ pub const RESIZE: &str = "Changes the height of the picture; the width stays in 
 
 pub const DEINTERLACE_ANYWAY: &str = "Run the deinterlace filter even when the file is not detected as interlaced. Use this if a DVD rip still looks combed. Leave it off for normal progressive video.";
 
-pub const LOUDNESS: &str = "Matches the finished loudness to a target (LUFS) with FFmpeg loudnorm, in two passes (off by default). When this is on, Gain is not applied — loudness sets the finished level — and the compressor still runs first.";
+pub const LOUDNESS: &str = "Matches the finished loudness to a target (LUFS) with FFmpeg loudnorm, in two passes (off by default). When this is on, Gain is not applied — loudness sets the finished level. It sits after Gain and the Compressor in the signal chain; a limiter can follow it.";
 
-pub const LOUDNESS_TARGET: &str = "The integrated loudness target, in LUFS. Quick picks are common targets, not rules; a louder custom value is fine (FFmpeg allows -70 to -5 LUFS).";
+pub const LOUDNESS_TARGET: &str = "The integrated loudness target, in LUFS, chosen from the list or typed as Custom. These are common targets, not rules; a louder custom value is fine (FFmpeg allows -70 to -5 LUFS).";
 
 pub const TRUE_PEAK: &str = "The highest peak allowed after digital conversion, in dBTP. -1 dBTP leaves a little headroom so the sound does not clip on some players.";
 
 pub const LRA: &str = "How much the loudness is allowed to vary, in LU (loudness range). A lower number evens the level more. 7 is a typical setting.";
+
+pub const GAIN: &str = "Pre-gain in decibels, applied first in the chain, before the compressor (+6 dB is roughly twice as loud). 0 means unchanged (−30 to +30 dB). When loudness is on, Gain is not applied, because loudness sets the finished level.";
+
+pub const LIMITER: &str = "A hard peak limiter (FFmpeg alimiter) at the end of the chain, after loudness if loudness is on. It stops peaks going above the ceiling and does not add make-up gain. Use it with Gain as a hard limit with boost, or on its own as a safety net.";
+
+pub const LIMITER_CEILING: &str = "The highest peak allowed, in dB (0 is full scale). −1 dB leaves a little headroom. The allowed range is −24 to 0 dB.";
 
 /// Start/end trim in seconds (re-encode, batch, custom).
 pub const TRIM: &str = "How much to cut from the start and from the end, in seconds, mm:ss or hh:mm:ss (like 84.5, 1:24.5 or 1:02:03). The end box is an amount to remove, not an end time. Leave both at 0 to keep the whole clip.";
@@ -86,9 +92,12 @@ pub const LISTED_ROWS: &[(&str, &str)] = &[
     ("Deinterlace", DEINTERLACE),
     ("Deinterlace anyway", DEINTERLACE_ANYWAY),
     ("Resize", RESIZE),
+    ("Gain", GAIN),
     ("Loudness", LOUDNESS),
     ("True peak", TRUE_PEAK),
     ("Loudness range (LRA)", LRA),
+    ("Limiter", LIMITER),
+    ("Ceiling", LIMITER_CEILING),
     ("Trim", TRIM),
     ("Colour format", COLOUR_FORMAT),
     ("Colour matrix", COLOUR_MATRIX),
@@ -238,10 +247,13 @@ mod tests {
             "option_tips::DEINTERLACE",
             "option_tips::DEINTERLACE_ANYWAY",
             "option_tips::RESIZE",
+            "option_tips::GAIN",
             "option_tips::LOUDNESS",
             "option_tips::LOUDNESS_TARGET",
             "option_tips::TRUE_PEAK",
             "option_tips::LRA",
+            "option_tips::LIMITER",
+            "option_tips::LIMITER_CEILING",
             "option_tips::TRIM",
             "option_tips::TRIM_FRAMES",
             "option_tips::COLOUR_FORMAT",

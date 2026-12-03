@@ -48,6 +48,9 @@ impl BuiltCommand {
         if audio.loudness.is_on() {
             self.warnings.extend(audio.loudness.warnings());
         }
+        if audio.limiter.is_on() {
+            self.warnings.extend(audio.limiter.warnings());
+        }
         let token = loudnorm::LOUDNORM_APPLY_TOKEN;
         if audio.loudness.is_on() && self.args.iter().any(|a| a.contains(token)) {
             let (i, lra, tp) = audio.loudness.clamped();

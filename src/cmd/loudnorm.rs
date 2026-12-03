@@ -98,11 +98,11 @@ impl LoudnessNorm {
         format!("loudnorm=I={}:LRA={}:TP={}:print_format=json", fmt_num(i), fmt_num(lra), fmt_num(tp))
     }
 
-    /// Second-pass filter after measurements, including `aresample`.
-    pub fn apply_filter(&self, m: &LoudnormMeasured, sample_rate: u32) -> String {
+    /// Second-pass loudnorm filter after measurements (`aresample` is appended later in the chain).
+    pub fn apply_filter(&self, m: &LoudnormMeasured) -> String {
         let (i, lra, tp) = self.clamped();
         format!(
-            "loudnorm=I={}:LRA={}:TP={}:measured_I={}:measured_LRA={}:measured_TP={}:measured_thresh={}:offset={}:linear=true,aresample={}",
+            "loudnorm=I={}:LRA={}:TP={}:measured_I={}:measured_LRA={}:measured_TP={}:measured_thresh={}:offset={}:linear=true",
             fmt_num(i),
             fmt_num(lra),
             fmt_num(tp),
@@ -111,19 +111,17 @@ impl LoudnessNorm {
             fmt_num(m.measured_tp),
             fmt_num(m.measured_thresh),
             fmt_num(m.offset),
-            sample_rate
         )
     }
 
     /// What the preview shows in place of the token (measured values filled in at run time).
-    pub fn apply_filter_preview(&self, sample_rate: u32) -> String {
+    pub fn apply_filter_preview(&self) -> String {
         let (i, lra, tp) = self.clamped();
         format!(
-            "loudnorm=I={}:LRA={}:TP={}:measured_I=<measured>:measured_LRA=<measured>:measured_TP=<measured>:measured_thresh=<measured>:offset=<measured>:linear=true,aresample={}",
+            "loudnorm=I={}:LRA={}:TP={}:measured_I=<measured>:measured_LRA=<measured>:measured_TP=<measured>:measured_thresh=<measured>:offset=<measured>:linear=true",
             fmt_num(i),
             fmt_num(lra),
             fmt_num(tp),
-            sample_rate
         )
     }
 }
@@ -153,7 +151,7 @@ impl LoudnormMeasure {
     pub fn apply_filter(&self, m: &LoudnormMeasured) -> String {
         // Build from stored targets so substitution does not need the original AudioEncode.
         format!(
-            "loudnorm=I={}:LRA={}:TP={}:measured_I={}:measured_LRA={}:measured_TP={}:measured_thresh={}:offset={}:linear=true,aresample={}",
+            "loudnorm=I={}:LRA={}:TP={}:measured_I={}:measured_LRA={}:measured_TP={}:measured_thresh={}:offset={}:linear=true",
             fmt_num(self.target_i),
             fmt_num(self.target_lra),
             fmt_num(self.target_tp),
@@ -162,7 +160,6 @@ impl LoudnormMeasure {
             fmt_num(m.measured_tp),
             fmt_num(m.measured_thresh),
             fmt_num(m.offset),
-            self.sample_rate
         )
     }
 }
@@ -379,8 +376,12 @@ mod tests {
         assert_eq!(l.measure_filter(), "loudnorm=I=-14:LRA=7:TP=-1:print_format=json");
         let m = LoudnormMeasured { measured_i: -27.16, measured_lra: 18.3, measured_tp: -4.99, measured_thresh: -37.29, offset: 0.01 };
         assert_eq!(
-            l.apply_filter(&m, 48000),
-            "loudnorm=I=-14:LRA=7:TP=-1:measured_I=-27.16:measured_LRA=18.3:measured_TP=-4.99:measured_thresh=-37.29:offset=0.01:linear=true,aresample=48000"
+            l.apply_filter(&m),
+            "loudnorm=I=-14:LRA=7:TP=-1:measured_I=-27.16:measured_LRA=18.3:measured_TP=-4.99:measured_thresh=-37.29:offset=0.01:linear=true"
+        );
+        assert_eq!(
+            l.apply_filter_preview(),
+            "loudnorm=I=-14:LRA=7:TP=-1:measured_I=<measured>:measured_LRA=<measured>:measured_TP=<measured>:measured_thresh=<measured>:offset=<measured>:linear=true"
         );
     }
 
@@ -427,7 +428,8 @@ mod tests {
         let mut args = vec!["-filter:a".into(), format!("vol,{LOUDNORM_APPLY_TOKEN}"), "out.mp4".into()];
         apply_measurements(&mut args, &plan, &[m.clone()]).unwrap();
         assert_eq!(args[0], "-filter:a");
-        assert!(args[1].contains("measured_I=-20") && args[1].contains("aresample=48000"), "{}", args[1]);
+        assert!(args[1].contains("measured_I=-20") && args[1].contains("linear=true"), "{}", args[1]);
+        assert!(!args[1].contains("aresample="), "{}", args[1]);
         assert!(!args[1].contains(LOUDNORM_APPLY_TOKEN));
 
         let m2 = LoudnormMeasured { measured_i: -18.0, ..m.clone() };

@@ -66,6 +66,8 @@ struct State {
     extract_dir: String,
     #[serde(default)]
     loudness: ffenc::cmd::loudnorm::LoudnessNorm,
+    #[serde(default)]
+    limiter: ffenc::cmd::common::PeakLimiter,
 }
 
 impl State {
@@ -98,6 +100,7 @@ impl State {
             sub_format: SubFormat::Srt,
             extract_dir: String::new(),
             loudness: Default::default(),
+            limiter: Default::default(),
         }
     }
 }
@@ -520,9 +523,14 @@ impl TracksMode {
         ui.add_space(4.0);
         egui::Grid::new("tracks_loud").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             loudness_ui(ui, "tracks", &mut st.loudness);
+            limiter_ui(ui, "tracks", &mut st.limiter);
         });
+        ui.label(RichText::new(tracks_signal_chain_summary(st)).size(16.5));
         if st.loudness.is_on() {
             hint(ui, "Loudness is applied to every kept audio track that is re-encoded. Volume (gain) is not used while loudness is on.");
+        }
+        if st.limiter.is_on() {
+            hint(ui, "The limiter is applied to every kept audio track that is re-encoded, after loudness if loudness is on.");
         }
 
         // ---- subtitles
@@ -629,6 +637,7 @@ impl TracksMode {
             faststart: self.st.faststart,
             loudness: self.st.loudness.clone(),
             loudness_sample_rate: info.first_audio_sample_rate(),
+            limiter: self.st.limiter.clone(),
         }
     }
 
@@ -638,6 +647,30 @@ impl TracksMode {
             d = d.set_directory(dir);
         }
         d.add_filter(title, exts).add_filter("All files", &["*"]).pick_files().unwrap_or_default()
+    }
+}
+
+fn tracks_signal_chain_summary(st: &State) -> String {
+    use ffenc::util::fmt_num;
+    let mut steps: Vec<String> = Vec::new();
+    let any_gain = st.audio.iter().any(|t| t.gain_db != 0.0);
+    let any_comp = st.audio.iter().any(|t| t.compressor != CompressorPreset::None);
+    if any_gain && !st.loudness.is_on() {
+        steps.push("Gain (per track)".into());
+    }
+    if any_comp {
+        steps.push("Compressor (per track)".into());
+    }
+    if st.loudness.is_on() {
+        steps.push(format!("Loudness {} LUFS", fmt_num(st.loudness.target_lufs)));
+    }
+    if st.limiter.is_on() {
+        steps.push(format!("Limiter {} dB", fmt_num(st.limiter.clamped_ceiling())));
+    }
+    if steps.is_empty() {
+        "Signal chain: none".into()
+    } else {
+        format!("Signal chain: {}", steps.join(" -> "))
     }
 }
 

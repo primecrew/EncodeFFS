@@ -769,24 +769,18 @@ pub fn audio_encode_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
     audio_filters_ui(ui, id, a);
 }
 
-/// Gain / compressor / loudness rows (any re-encoded audio codec).
+/// Gain / compressor / loudness / limiter rows, in signal-chain order.
 pub fn audio_filters_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
-    let gain_tip = if a.loudness.is_on() {
-        "When loudness is on, Gain is not applied. Loudness sets the finished level. Use Gain only when loudness is off."
-    } else {
-        "Pre-gain in decibels, applied before the compressor (+6 dB is roughly twice as loud). 0 = unchanged."
-    };
-    row_label_tip(ui, "Gain", gain_tip);
+    row_label_tip(ui, "Gain", crate::ui::option_tips::GAIN);
     ui.horizontal(|ui| {
-        ui.add_enabled(!a.loudness.is_on(), egui::DragValue::new(&mut a.gain_db).range(-30.0..=30.0).speed(0.1).suffix(" dB"));
+        let r = ui.add_enabled(!a.loudness.is_on(), egui::DragValue::new(&mut a.gain_db).range(-30.0..=30.0).speed(0.1).suffix(" dB"));
+        r.on_hover_text(crate::ui::option_tips::GAIN);
         if a.loudness.is_on() {
             hint(ui, "Not used while loudness is on");
-        } else {
-            hint(ui, "-30..+30");
         }
     });
     ui.end_row();
-    row_label_tip(ui, "Compressor", "Evens out loud and quiet parts (FFmpeg acompressor). When loudness is on, the compressor still runs first.");
+    row_label_tip(ui, "Compressor", "Evens out loud and quiet parts (FFmpeg acompressor). It runs after Gain and before loudness or the limiter.");
     ui.vertical(|ui| {
         egui::ComboBox::from_id_salt(format!("{id}_comp"))
             .selected_text(a.compressor.label())
@@ -809,9 +803,13 @@ pub fn audio_filters_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
     });
     ui.end_row();
     loudness_ui(ui, id, &mut a.loudness);
+    limiter_ui(ui, id, &mut a.limiter);
+    ui.label("");
+    ui.label(RichText::new(a.signal_chain_summary()).size(16.5));
+    ui.end_row();
 }
 
-/// Loudness checkbox, quick picks, custom LUFS, advanced true peak / LRA, and the help popup.
+/// Loudness checkbox, target drop-down (or Custom LUFS field), advanced true peak / LRA, and the help popup.
 pub fn loudness_ui(ui: &mut Ui, id: &str, l: &mut ffenc::cmd::loudnorm::LoudnessNorm) {
     use ffenc::cmd::loudnorm::{LUFS_MAX, LUFS_MIN, LUFS_QUICK_PICKS};
     row_label_tip(ui, "Loudness", crate::ui::option_tips::LOUDNESS);
@@ -819,32 +817,52 @@ pub fn loudness_ui(ui: &mut Ui, id: &str, l: &mut ffenc::cmd::loudnorm::Loudness
         ui.checkbox(&mut l.enabled, "Normalise loudness");
         if l.enabled {
             ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal(|ui| {
                 row_label_tip(ui, "Target", crate::ui::option_tips::LOUDNESS_TARGET);
-                for &(val, label) in LUFS_QUICK_PICKS {
-                    let on = (l.target_lufs - val).abs() < 0.001;
-                    if ui.selectable_label(on, label).clicked() {
-                        l.target_lufs = val;
-                    }
-                }
-                let custom = LUFS_QUICK_PICKS.iter().all(|&(v, _)| (l.target_lufs - v).abs() >= 0.001);
-                if ui.selectable_label(custom, "Custom").clicked() && !custom {
-                    // Leave the last pick in the box so the user can edit it.
+                let custom_id = egui::Id::new((id, "lufs_custom"));
+                let mut custom_open = ui.memory(|m| m.data.get_temp::<bool>(custom_id).unwrap_or(false));
+                let matches_pick = LUFS_QUICK_PICKS.iter().any(|&(v, _)| (l.target_lufs - v).abs() < 0.001);
+                let custom = custom_open || !matches_pick;
+                let selected = if custom {
+                    "Custom…".to_string()
+                } else {
+                    LUFS_QUICK_PICKS
+                        .iter()
+                        .find(|&&(v, _)| (l.target_lufs - v).abs() < 0.001)
+                        .map(|(_, s)| (*s).to_string())
+                        .unwrap_or_else(|| "Custom…".into())
+                };
+                egui::ComboBox::from_id_salt(format!("{id}_lufs"))
+                    .selected_text(&selected)
+                    .width(240.0)
+                    .show_ui(ui, |ui| {
+                        for &(val, label) in LUFS_QUICK_PICKS {
+                            if ui.selectable_label((l.target_lufs - val).abs() < 0.001 && !custom, label).clicked() {
+                                l.target_lufs = val;
+                                custom_open = false;
+                            }
+                        }
+                        if ui.selectable_label(custom, "Custom…").clicked() {
+                            custom_open = true;
+                        }
+                    })
+                    .response
+                    .on_hover_text(crate::ui::option_tips::LOUDNESS_TARGET);
+                if custom {
+                    num_f64(ui, &mut l.target_lufs, LUFS_MIN..=LUFS_MAX, 0.1, " LUFS")
+                        .on_hover_text(crate::ui::option_tips::LOUDNESS_TARGET);
                 }
                 if ui.small_button("?").on_hover_text("What is LUFS?").clicked() {
                     ui.memory_mut(|m| m.data.insert_temp(egui::Id::new((id, "loudness_help")), true));
                 }
-            });
-            ui.horizontal(|ui| {
-                num_f64(ui, &mut l.target_lufs, LUFS_MIN..=LUFS_MAX, 0.1, " LUFS");
-                hint(ui, format!("{:.0}..{:.0}", LUFS_MIN, LUFS_MAX));
+                ui.memory_mut(|m| m.data.insert_temp(custom_id, custom_open));
             });
             ui.horizontal(|ui| {
                 row_label_tip(ui, "True peak", crate::ui::option_tips::TRUE_PEAK);
-                num_f64(ui, &mut l.true_peak, -9.0..=0.0, 0.1, " dBTP");
+                num_f64(ui, &mut l.true_peak, -9.0..=0.0, 0.1, " dBTP").on_hover_text(crate::ui::option_tips::TRUE_PEAK);
                 ui.add_space(12.0);
                 row_label_tip(ui, "Loudness range (LRA)", crate::ui::option_tips::LRA);
-                num_f64(ui, &mut l.lra, 1.0..=50.0, 0.1, " LU");
+                num_f64(ui, &mut l.lra, 1.0..=50.0, 0.1, " LU").on_hover_text(crate::ui::option_tips::LRA);
             });
             for w in l.warnings() {
                 ui.colored_label(crate::ui::theme::c().warn, w);
@@ -882,7 +900,38 @@ pub fn loudness_ui(ui: &mut Ui, id: &str, l: &mut ffenc::cmd::loudnorm::Loudness
     ui.memory_mut(|m| m.data.insert_temp(help_id, help_open));
 }
 
-/// Plain, large-text explanation of LUFS and the quick picks (also used in screenshots).
+/// Limiter checkbox, ceiling, and an advanced release field.
+pub fn limiter_ui(ui: &mut Ui, id: &str, l: &mut PeakLimiter) {
+    row_label_tip(ui, "Limiter", crate::ui::option_tips::LIMITER);
+    ui.vertical(|ui| {
+        ui.checkbox(&mut l.enabled, "Limit peaks");
+        if l.enabled {
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                row_label_tip(ui, "Ceiling", crate::ui::option_tips::LIMITER_CEILING);
+                num_f64(ui, &mut l.ceiling_db, LIMITER_CEILING_MIN..=LIMITER_CEILING_MAX, 0.1, " dB")
+                    .on_hover_text(crate::ui::option_tips::LIMITER_CEILING);
+                let adv_id = egui::Id::new((id, "limiter_adv"));
+                let mut adv = ui.memory(|m| m.data.get_temp::<bool>(adv_id).unwrap_or(false));
+                if ui.small_button(if adv { "Hide release" } else { "Advanced…" }).on_hover_text("Release is 50 ms by default. Open this to change how quickly the limiter lets go.").clicked() {
+                    adv = !adv;
+                }
+                if adv {
+                    ui.label("Release");
+                    num_f64(ui, &mut l.release_ms, LIMITER_RELEASE_MIN..=LIMITER_RELEASE_MAX, 1.0, " ms")
+                        .on_hover_text("How quickly the limiter lets go after the peak, in milliseconds (1 to 8000). The default is 50 ms.");
+                }
+                ui.memory_mut(|m| m.data.insert_temp(adv_id, adv));
+            });
+            for w in l.warnings() {
+                ui.colored_label(crate::ui::theme::c().warn, w);
+            }
+        }
+    });
+    ui.end_row();
+}
+
+/// Plain, large-text explanation of LUFS, the targets, and how gain and the limiter fit in.
 pub fn loudness_help_body(ui: &mut Ui) {
     let body = 18.0;
     let head = 20.0;
@@ -892,7 +941,7 @@ pub fn loudness_help_body(ui: &mut Ui) {
     };
     ui.label(RichText::new("What LUFS is").size(head).strong());
     p(ui, "LUFS is a measure of how loud a programme sounds, not just its peak level.");
-    ui.label(RichText::new("Quick picks").size(head).strong());
+    ui.label(RichText::new("Targets").size(head).strong());
     p(ui, "These are common targets, not rules. A louder custom value is fine. FFmpeg allows down to -5 LUFS.");
     p(ui, "-14 LUFS — streaming, like YouTube and Spotify.");
     p(ui, "-16 LUFS — podcasts and Apple Podcasts.");
@@ -901,6 +950,11 @@ pub fn loudness_help_body(ui: &mut Ui) {
     ui.label(RichText::new("True peak and loudness range").size(head).strong());
     p(ui, "True peak (dBTP) is the highest peak after digital conversion. -1 dBTP leaves a little headroom so the sound does not clip on some players.");
     p(ui, "Loudness range (LRA) is how much the loudness is allowed to vary, in LU. A lower number evens the level more. 7 is a typical setting.");
+    ui.label(RichText::new("Gain and limiter").size(head).strong());
+    p(ui, "Gain boosts (or cuts) the level at the start of the chain.");
+    p(ui, "The limiter catches peaks at the ceiling and does not add make-up gain.");
+    p(ui, "Together they are a hard limit with boost: raise the level with Gain, then cap the peaks.");
+    p(ui, "Loudness sets the finished level itself, so Gain is turned off while loudness is on. The limiter can still follow loudness as a safety net.");
 }
 
 /// Deinterlace checkbox (always enabled) plus a “Deinterlace anyway” override.

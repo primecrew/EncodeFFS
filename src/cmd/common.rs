@@ -282,7 +282,83 @@ pub fn db_to_linear(db: f64) -> f64 {
     10f64.powf(db / 20.0)
 }
 
-/// AAC settings plus optional gain/compressor/loudness.
+/// FFmpeg `alimiter` `limit` range is 0.0625..1, i.e. -24..0 dB.
+pub const LIMITER_CEILING_MIN: f64 = -24.0;
+pub const LIMITER_CEILING_MAX: f64 = 0.0;
+pub const LIMITER_RELEASE_MIN: f64 = 1.0;
+pub const LIMITER_RELEASE_MAX: f64 = 8000.0;
+/// Small lookahead attack (ms); FFmpeg allows 0.1..80, default 5.
+pub const LIMITER_ATTACK_MS: f64 = 1.0;
+pub const LIMITER_RELEASE_DEFAULT_MS: f64 = 50.0;
+
+/// Hard peak limiter (FFmpeg `alimiter`). Off by default. Missing in older presets = off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PeakLimiter {
+    pub enabled: bool,
+    /// Ceiling in dB (0 = full scale). Default -1.0.
+    pub ceiling_db: f64,
+    /// Release in milliseconds (advanced). Default 50.
+    pub release_ms: f64,
+}
+
+impl Default for PeakLimiter {
+    fn default() -> Self {
+        PeakLimiter { enabled: false, ceiling_db: -1.0, release_ms: LIMITER_RELEASE_DEFAULT_MS }
+    }
+}
+
+impl PeakLimiter {
+    pub fn is_on(&self) -> bool {
+        self.enabled
+    }
+
+    pub fn clamped_ceiling(&self) -> f64 {
+        self.ceiling_db.clamp(LIMITER_CEILING_MIN, LIMITER_CEILING_MAX)
+    }
+
+    pub fn clamped_release(&self) -> f64 {
+        self.release_ms.clamp(LIMITER_RELEASE_MIN, LIMITER_RELEASE_MAX)
+    }
+
+    pub fn warnings(&self) -> Vec<String> {
+        if !self.enabled {
+            return vec![];
+        }
+        let mut w = Vec::new();
+        if self.ceiling_db < LIMITER_CEILING_MIN || self.ceiling_db > LIMITER_CEILING_MAX {
+            w.push(format!(
+                "Limiter ceiling {} dB is outside the allowed range ({:.0}..{:.0}); using {} dB.",
+                fmt_num(self.ceiling_db),
+                LIMITER_CEILING_MIN,
+                LIMITER_CEILING_MAX,
+                fmt_num(self.clamped_ceiling())
+            ));
+        }
+        if self.release_ms < LIMITER_RELEASE_MIN || self.release_ms > LIMITER_RELEASE_MAX {
+            w.push(format!(
+                "Limiter release {} ms is outside the allowed range ({:.0}..{:.0}); using {} ms.",
+                fmt_num(self.release_ms),
+                LIMITER_RELEASE_MIN,
+                LIMITER_RELEASE_MAX,
+                fmt_num(self.clamped_release())
+            ));
+        }
+        w
+    }
+
+    /// `alimiter=limit=<linear>:attack=<small>:release=<ms>:level=disabled`
+    pub fn filter(&self) -> String {
+        format!(
+            "alimiter=limit={}:attack={}:release={}:level=disabled",
+            fmt_num(db_to_linear(self.clamped_ceiling())),
+            fmt_num(LIMITER_ATTACK_MS),
+            fmt_num(self.clamped_release()),
+        )
+    }
+}
+
+/// AAC settings plus optional gain/compressor/loudness/limiter.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioEncode {
@@ -293,6 +369,8 @@ pub struct AudioEncode {
     pub advanced: CompressorParams,
     /// Two-pass EBU R128 loudness (off by default; missing in older presets = off).
     pub loudness: super::loudnorm::LoudnessNorm,
+    /// Hard peak limiter (off by default; missing in older presets = off).
+    pub limiter: PeakLimiter,
     /// Codec (codecs branch). Missing in older presets = AAC.
     pub codec: super::codecs::AudioCodec,
     /// AC3 bitrate (kbps).
@@ -306,7 +384,7 @@ pub struct AudioEncode {
 }
 impl Default for AudioEncode {
     fn default() -> Self {
-        AudioEncode { bitrate_k: 192, gain_db: 0.0, compressor: CompressorPreset::None, advanced: CompressorParams::default(), loudness: Default::default(), codec: Default::default(), ac3_bitrate_k: 448, source_channels: None, source_sample_rate: None }
+        AudioEncode { bitrate_k: 192, gain_db: 0.0, compressor: CompressorPreset::None, advanced: CompressorParams::default(), loudness: Default::default(), limiter: Default::default(), codec: Default::default(), ac3_bitrate_k: 448, source_channels: None, source_sample_rate: None }
     }
 }
 
@@ -329,11 +407,10 @@ impl AudioEncode {
         super::loudnorm::sample_rate_or_default(self.source_sample_rate)
     }
 
-    /// `volume=XdB[,acompressor=...][,loudnorm placeholder]` or None when nothing to do.
+    /// `volume`, `acompressor`, loudnorm placeholder, `alimiter`, `aresample` — or None when nothing to do.
     ///
-    /// Order: compressor, then loudness, then aresample (the last two are a placeholder
-    /// until the measure pass fills in measured values). Gain is skipped when loudness is on,
-    /// because loudness sets the finished level.
+    /// Order: Gain (skipped when loudness is on), compressor, loudness, limiter, then aresample
+    /// (only when loudness is on; the loudnorm step is a placeholder until the measure pass).
     pub fn filter_chain(&self) -> Option<String> {
         let mut parts = Vec::new();
         if self.gain_db != 0.0 && !self.loudness.is_on() {
@@ -345,10 +422,48 @@ impl AudioEncode {
         if self.loudness.is_on() {
             parts.push(super::loudnorm::LOUDNORM_APPLY_TOKEN.to_string());
         }
+        if self.limiter.is_on() {
+            parts.push(self.limiter.filter());
+        }
+        if self.loudness.is_on() {
+            parts.push(format!("aresample={}", self.loudnorm_sample_rate()));
+        }
         if parts.is_empty() {
             None
         } else {
             Some(parts.join(","))
+        }
+    }
+
+    /// One-line summary of the active audio filters, in signal-chain order.
+    /// Returns `Signal chain: none` when nothing is applied.
+    pub fn signal_chain_summary(&self) -> String {
+        let mut steps = Vec::new();
+        if self.gain_db != 0.0 && !self.loudness.is_on() {
+            let g = fmt_num(self.gain_db);
+            let signed = if self.gain_db > 0.0 { format!("+{g}") } else { g };
+            steps.push(format!("Gain {signed} dB"));
+        }
+        if self.compressor != CompressorPreset::None {
+            let name = match self.compressor {
+                CompressorPreset::Light => "Light",
+                CompressorPreset::Medium => "Medium",
+                CompressorPreset::Strong => "Strong",
+                CompressorPreset::Advanced => "Advanced",
+                CompressorPreset::None => "none",
+            };
+            steps.push(format!("Compressor {name}"));
+        }
+        if self.loudness.is_on() {
+            steps.push(format!("Loudness {} LUFS", fmt_num(self.loudness.clamped().0)));
+        }
+        if self.limiter.is_on() {
+            steps.push(format!("Limiter {} dB", fmt_num(self.limiter.clamped_ceiling())));
+        }
+        if steps.is_empty() {
+            "Signal chain: none".into()
+        } else {
+            format!("Signal chain: {}", steps.join(" -> "))
         }
     }
 
@@ -466,7 +581,7 @@ pub fn display_aspect(width: u32, height: u32, sar: Option<(u32, u32)>, dar: Opt
 }
 
 /// Resize using the *display* aspect when the source is anamorphic (e.g. 720×480
-/// NTSC 4:3 → 1440×1080). Square-pixel or missing SAR matches [`resize_dims`].
+/// NTSC 4:3 -> 1440×1080). Square-pixel or missing SAR matches [`resize_dims`].
 pub fn resize_to(
     width: u32,
     height: u32,
@@ -613,17 +728,52 @@ mod tests {
         a.gain_db = -40.0;
         assert!(a.validate().is_err());
         assert_eq!(AudioEncode::default().aac_args(), vec!["-c:a", "aac", "-b:a", "192k"]);
-        // Loudness on: gain is skipped; chain ends with the apply placeholder.
+        // Loudness on: gain is skipped; apply placeholder then aresample at the end.
         let mut l = AudioEncode::default();
         l.gain_db = 3.5;
         l.loudness.enabled = true;
         l.loudness.target_lufs = -16.0;
-        assert_eq!(l.filter_chain().unwrap(), super::super::loudnorm::LOUDNORM_APPLY_TOKEN);
+        assert_eq!(l.filter_chain().unwrap(), format!("{},aresample=48000", super::super::loudnorm::LOUDNORM_APPLY_TOKEN));
         l.compressor = CompressorPreset::Strong;
         let chain = l.filter_chain().unwrap();
         assert!(chain.starts_with("acompressor="), "{chain}");
-        assert!(chain.ends_with(&format!(",{}", super::super::loudnorm::LOUDNORM_APPLY_TOKEN)), "{chain}");
+        assert!(chain.contains(&format!(",{},", super::super::loudnorm::LOUDNORM_APPLY_TOKEN)), "{chain}");
+        assert!(chain.ends_with(",aresample=48000"), "{chain}");
         assert!(!chain.contains("volume="), "{chain}");
+        assert_eq!(AudioEncode::default().signal_chain_summary(), "Signal chain: none");
+    }
+
+    #[test]
+    fn limiter_filter_and_chain_order() {
+        assert_eq!(fmt_num(db_to_linear(-1.0)), "0.891251");
+        assert_eq!(fmt_num(db_to_linear(0.0)), "1");
+        let mut a = AudioEncode::default();
+        a.limiter.enabled = true;
+        a.limiter.ceiling_db = -1.0;
+        assert_eq!(a.limiter.filter(), "alimiter=limit=0.891251:attack=1:release=50:level=disabled");
+        assert_eq!(a.filter_chain().unwrap(), "alimiter=limit=0.891251:attack=1:release=50:level=disabled");
+        assert_eq!(a.signal_chain_summary(), "Signal chain: Limiter -1 dB");
+        // Gain -> compressor -> loudness -> limiter -> aresample (gain skipped when loudness is on).
+        a.gain_db = 3.0;
+        a.compressor = CompressorPreset::Medium;
+        a.loudness.enabled = true;
+        a.loudness.target_lufs = -14.0;
+        let chain = a.filter_chain().unwrap();
+        assert!(!chain.contains("volume="), "{chain}");
+        assert!(chain.starts_with("acompressor="), "{chain}");
+        assert!(chain.contains(&format!(",{},alimiter=limit=0.891251:attack=1:release=50:level=disabled,aresample=48000", super::super::loudnorm::LOUDNORM_APPLY_TOKEN)), "{chain}");
+        assert_eq!(a.signal_chain_summary(), "Signal chain: Compressor Medium -> Loudness -14 LUFS -> Limiter -1 dB");
+        // Gain + limiter, no loudness: hard limit with boost.
+        let mut b = AudioEncode::default();
+        b.gain_db = 3.0;
+        b.limiter.enabled = true;
+        b.limiter.ceiling_db = -1.0;
+        assert_eq!(b.filter_chain().unwrap(), "volume=3dB,alimiter=limit=0.891251:attack=1:release=50:level=disabled");
+        assert_eq!(b.signal_chain_summary(), "Signal chain: Gain +3 dB -> Limiter -1 dB");
+        b.limiter.ceiling_db = 2.0;
+        let w = b.limiter.warnings();
+        assert!(w.iter().any(|s| s.contains("0 dB") || s.contains("0")), "{w:?}");
+        assert_eq!(b.limiter.clamped_ceiling(), 0.0);
     }
 
     #[test]
@@ -635,7 +785,7 @@ mod tests {
         // Square-pixel / missing SAR must match resize_dims (goldens).
         assert_eq!(resize_to(720, 480, None, None, 1080).unwrap(), ResizeSize::pixels(1620, 1080));
         assert_eq!(resize_to(1920, 1080, Some((1, 1)), Some((16, 9)), 720).unwrap(), ResizeSize::pixels(1280, 720));
-        // 720x480 NTSC 4:3 (SAR 8:9) → 1440x1080, anamorphic.
+        // 720x480 NTSC 4:3 (SAR 8:9) -> 1440x1080, anamorphic.
         let ntsc = resize_to(720, 480, Some((8, 9)), Some((4, 3)), 1080).unwrap();
         assert_eq!(ntsc, ResizeSize { width: 1440, height: 1080, anamorphic: true });
         assert_eq!(ntsc.filter(), "scale=1440:1080,setsar=1");

@@ -78,11 +78,10 @@ fn job_command(shell: Shell, program: &Path, j: &JobSpec) -> String {
     }
     let encode_args: Vec<String> = if let Some(m) = &j.loudnorm_measure {
         let stub = format!(
-            "loudnorm=I={}:LRA={}:TP={}:measured_I=<measured>:measured_LRA=<measured>:measured_TP=<measured>:measured_thresh=<measured>:offset=<measured>:linear=true,aresample={}",
+            "loudnorm=I={}:LRA={}:TP={}:measured_I=<measured>:measured_LRA=<measured>:measured_TP=<measured>:measured_thresh=<measured>:offset=<measured>:linear=true",
             ffenc::util::fmt_num(m.target_i),
             ffenc::util::fmt_num(m.target_lra),
             ffenc::util::fmt_num(m.target_tp),
-            m.sample_rate
         );
         j.args.iter().map(|a| a.replace(ffenc::cmd::loudnorm::LOUDNORM_APPLY_TOKEN, &stub)).collect()
     } else {
