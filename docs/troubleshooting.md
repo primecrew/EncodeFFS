@@ -68,9 +68,21 @@ Open **File › Settings › Encoding hardware** and press **Re-check**. The GPU
 
 ## What is LUFS, and which loudness target should I use?
 
-LUFS measures how loud a programme sounds, not just its peak level. **Normalise loudness** (off by default) is in the Audio section. The **Target** drop-down lists common targets, not rules: **-14 LUFS (streaming)** (YouTube, Spotify), **-16 LUFS (podcasts)** (Apple Podcasts), **-23 LUFS (EBU R128)** (European broadcast), **-24 LUFS (ATSC)** (US broadcast). Choose **Custom…** to type another value. A louder custom value is fine. FFmpeg allows -70 to -5 LUFS. The **?** button next to the drop-down explains this, plus true peak, loudness range (LRA), and how Gain and the limiter work. When loudness is on, Gain is not applied. Copied audio cannot use loudness or the limiter; you get a warning and the job still runs.
+LUFS measures how loud a programme sounds, not just its peak level. **Normalise loudness** (off by default) is in the Audio section. The **Target** drop-down lists common targets, not rules: **-14 LUFS (streaming)** (YouTube, Spotify), **-16 LUFS (podcasts)** (Apple Podcasts), **-23 LUFS (EBU R128)** (European broadcast), **-24 LUFS (ATSC)** (US broadcast). Choose **Custom…** to type another value. A louder custom value is fine. FFmpeg allows -70 to -5 LUFS. The **?** button next to the drop-down explains this, plus LUFS and dB, true peak, loudness range (LRA), and how Gain and the limiter work. When loudness is on, Gain is not applied. Copied audio cannot use loudness or the limiter; you get a warning and the job still runs.
 
 The job measures loudness first (**measuring loudness…** in the queue), then encodes.
+
+### LUFS and dB
+
+LUFS is loudness averaged over time, weighted the way the ear hears (K-weighting). It is measured on the same decibel scale as a level meter, relative to digital full scale.
+
+1 LU equals 1 dB. Going from -23 LUFS to -14 LUFS is a 9 dB gain.
+
+It is not a peak meter. It is closer to an average or RMS-style loudness reading, but it is frequency-weighted and gated so silence does not drag the number down.
+
+A typical loud pop master is around -8 to -10 LUFS. Streaming targets are often -14 LUFS. Broadcast is often -23 or -24 LUFS.
+
+True peak (dBTP) is the peak ceiling, like a peak meter that also catches inter-sample overs. Loudness range (LRA), in LU, is how much the loudness swings — the dynamic range of the programme.
 
 ## What does the limiter do?
 

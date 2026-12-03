@@ -628,6 +628,8 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_HOVER=<x>,<y>         keep the pointer there without clicking (shows tooltips)
 //   FFENC_GUIDE_ADVANCED_AUDIO=1      expand the Advanced audio section (0 = keep it collapsed)
 //   FFENC_GUIDE_LOUDNESS_HELP=1       open the Loudness help popup
+//   FFENC_GUIDE_CRF_HELP=1            open the About CRF help popup
+//   FFENC_GUIDE_SCALE=<n>             UI text scale (1 or 1.0 = 100 %; 100 = 100 %)
 
 /// Run the real app for a guide screenshot.
 pub fn run_guide(out: &Path) -> eframe::Result<()> {
@@ -682,6 +684,11 @@ impl GuideShot {
             "Light" => app.settings.appearance.theme = ffenc::settings::ThemeChoice::Light,
             "High contrast" | "HighContrast" => app.settings.appearance.theme = ffenc::settings::ThemeChoice::HighContrast,
             _ => {}
+        }
+        if let Ok(v) = std::env::var("FFENC_GUIDE_SCALE") {
+            if let Ok(s) = v.parse::<f32>() {
+                app.settings.appearance.scale = if s > 4.0 { s / 100.0 } else { s };
+            }
         }
         if matches!(env("FFENC_GUIDE_GPU").as_str(), "1" | "on") {
             let mut hw = fake_hw(if env("FFENC_GUIDE_GPU") == "on" { "settings-hw-on" } else { "settings-hw-off" });

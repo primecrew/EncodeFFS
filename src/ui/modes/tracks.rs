@@ -525,7 +525,7 @@ impl TracksMode {
             loudness_ui(ui, "tracks", &mut st.loudness);
             limiter_ui(ui, "tracks", &mut st.limiter);
         });
-        ui.label(RichText::new(tracks_signal_chain_summary(st)).size(16.5));
+        ui.label(tracks_signal_chain_summary(st));
         if st.loudness.is_on() {
             hint(ui, "Loudness is applied to every kept audio track that is re-encoded. Volume (gain) is not used while loudness is on.");
         }

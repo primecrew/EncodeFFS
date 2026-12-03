@@ -615,13 +615,21 @@ pub fn crf_help_button(ui: &mut Ui, id: &str, codec: VideoCodec, height: Option<
         ui.data_mut(|d| d.insert_temp(open_id, true));
     }
     let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+    if std::env::var("FFENC_GUIDE_CRF_HELP").ok().as_deref() == Some("1") {
+        open = true;
+    }
     if open {
-        egui::Window::new("About CRF")
+        let mut crf_win = egui::Window::new("About CRF")
             .id(open_id)
             .collapsible(false)
             .resizable(false)
             .pivot(egui::Align2::LEFT_TOP)
-            .default_pos(r.rect.right_top() + egui::vec2(8.0, 0.0))
+            .default_pos(r.rect.right_top() + egui::vec2(8.0, 0.0));
+        // Comparison screenshots: keep About CRF on the left, Loudness help on the right.
+        if std::env::var("FFENC_GUIDE_LOUDNESS_HELP").ok().as_deref() == Some("1") {
+            crf_win = crf_win.anchor(egui::Align2::LEFT_CENTER, [16.0, 0.0]);
+        }
+        crf_win
             .open(&mut open)
             .show(ui.ctx(), |ui| {
                 ui.set_max_width(420.0);
@@ -792,7 +800,7 @@ pub fn audio_filters_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
 
     let active = audio_processing_active(a);
     let guide = std::env::var("FFENC_GUIDE_ADVANCED_AUDIO").ok();
-    let mut header = egui::CollapsingHeader::new(RichText::new("Advanced audio").size(16.5).strong())
+    let mut header = egui::CollapsingHeader::new(RichText::new("Advanced audio").strong())
         .id_salt((id, "adv_audio_hdr"))
         .default_open(false);
     if let Some(v) = guide.as_deref() {
@@ -806,7 +814,7 @@ pub fn audio_filters_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
     });
     if body.body_returned.is_none() && active {
         child.add_space(2.0);
-        child.label(RichText::new(a.signal_chain_summary()).size(16.5));
+        child.label(a.signal_chain_summary());
     }
 
     let used_h = child.min_rect().height();
@@ -851,7 +859,7 @@ fn audio_filters_rows(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
     loudness_ui(ui, id, &mut a.loudness);
     limiter_ui(ui, id, &mut a.limiter);
     ui.label("");
-    ui.label(RichText::new(a.signal_chain_summary()).size(16.5));
+    ui.label(a.signal_chain_summary());
     ui.end_row();
 }
 
@@ -924,14 +932,19 @@ pub fn loudness_ui(ui: &mut Ui, id: &str, l: &mut ffenc::cmd::loudnorm::Loudness
     }
     if help_open {
         let mut close = false;
-        egui::Window::new("Loudness help")
+        let mut win = egui::Window::new("Loudness help")
             .id(egui::Id::new((id, "loudness_help_win")))
             .collapsible(false)
             .resizable(true)
-            .default_width(680.0)
-            .min_width(520.0)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .open(&mut help_open)
+            .default_width(560.0)
+            .min_width(420.0);
+        // Comparison screenshots: sit to the right of About CRF instead of covering it.
+        if std::env::var("FFENC_GUIDE_CRF_HELP").ok().as_deref() == Some("1") {
+            win = win.anchor(egui::Align2::RIGHT_CENTER, [-16.0, 0.0]);
+        } else {
+            win = win.anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]);
+        }
+        win.open(&mut help_open)
             .show(ui.ctx(), |ui| {
                 loudness_help_body(ui);
                 ui.add_space(8.0);
@@ -977,26 +990,35 @@ pub fn limiter_ui(ui: &mut Ui, id: &str, l: &mut PeakLimiter) {
     ui.end_row();
 }
 
-/// Plain, large-text explanation of LUFS, the targets, and how gain and the limiter fit in.
+/// Plain explanation of LUFS, the targets, and how gain and the limiter fit in.
+/// Uses the same text styles as the rest of the app (no hardcoded sizes).
 pub fn loudness_help_body(ui: &mut Ui) {
-    let body = 18.0;
-    let head = 20.0;
-    let p = |ui: &mut Ui, s: &str| {
-        ui.label(RichText::new(s).size(body));
-        ui.add_space(6.0);
+    let heading = |ui: &mut Ui, s: &str| {
+        ui.label(RichText::new(s).strong());
     };
-    ui.label(RichText::new("What LUFS is").size(head).strong());
+    let p = |ui: &mut Ui, s: &str| {
+        ui.label(s);
+        ui.add_space(4.0);
+    };
+    heading(ui, "What LUFS is");
     p(ui, "LUFS is a measure of how loud a programme sounds, not just its peak level.");
-    ui.label(RichText::new("Targets").size(head).strong());
+    heading(ui, "LUFS and dB");
+    p(ui, "LUFS is loudness averaged over time, weighted the way the ear hears (K-weighting). It is measured on the same decibel scale as a level meter, relative to digital full scale.");
+    p(ui, "1 LU equals 1 dB. Going from -23 LUFS to -14 LUFS is a 9 dB gain.");
+    p(ui, "It is not a peak meter. It is closer to an average or RMS-style loudness reading, but it is frequency-weighted and gated so silence does not drag the number down.");
+    p(ui, "A typical loud pop master is around -8 to -10 LUFS. Streaming targets are often -14 LUFS. Broadcast is often -23 or -24 LUFS.");
+    p(ui, "True peak (dBTP) is the peak ceiling, like a peak meter that also catches inter-sample overs.");
+    p(ui, "Loudness range (LRA), in LU, is how much the loudness swings — the dynamic range of the programme.");
+    heading(ui, "Targets");
     p(ui, "These are common targets, not rules. A louder custom value is fine. FFmpeg allows down to -5 LUFS.");
     p(ui, "-14 LUFS — streaming, like YouTube and Spotify.");
     p(ui, "-16 LUFS — podcasts and Apple Podcasts.");
     p(ui, "-23 LUFS — EBU R128, European broadcast.");
     p(ui, "-24 LUFS — ATSC A/85, US broadcast.");
-    ui.label(RichText::new("True peak and loudness range").size(head).strong());
+    heading(ui, "True peak and loudness range");
     p(ui, "True peak (dBTP) is the highest peak after digital conversion. -1 dBTP leaves a little headroom so the sound does not clip on some players.");
     p(ui, "Loudness range (LRA) is how much the loudness is allowed to vary, in LU. A lower number evens the level more. 7 is a typical setting.");
-    ui.label(RichText::new("Gain and limiter").size(head).strong());
+    heading(ui, "Gain and limiter");
     p(ui, "Gain boosts (or cuts) the level at the start of the chain.");
     p(ui, "The limiter catches peaks at the ceiling and does not add make-up gain.");
     p(ui, "Together they are a hard limit with boost: raise the level with Gain, then cap the peaks.");

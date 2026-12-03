@@ -6,6 +6,8 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+- **Loudness help:** the popup (and the Advanced audio signal-chain line) use the same text size as the rest of the app. A short **LUFS and dB** section explains LUFS in terms of dB, true peak and LRA.
+
 ## 1.3.0-test1 (2026-12-03)
 
 Private test build of the next version. Not a public release.
