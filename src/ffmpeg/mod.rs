@@ -3,6 +3,7 @@
 pub mod locate;
 pub mod managed;
 pub mod probe;
+pub mod idet;
 pub mod progress;
 pub mod runner;
 pub mod version;

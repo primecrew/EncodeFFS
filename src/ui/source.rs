@@ -65,7 +65,10 @@ fn tags(s: &StreamInfo) -> String {
     t
 }
 
-pub fn interlace_text(field_order: Option<&str>) -> String {
+pub fn interlace_text(field_order: Option<&str>, by_scan: bool) -> String {
+    if by_scan {
+        return "interlaced (detected by frame scan)".into();
+    }
     match field_order {
         None | Some("") | Some("unknown") => "unknown (not reported)".into(),
         Some("progressive") => "progressive".into(),
@@ -98,6 +101,12 @@ pub fn summarize(path: &Path, i: &MediaInfo) -> Summary {
         s.video.push(("Codec".into(), codec));
         if let (Some(w), Some(h)) = (v.width, v.height) {
             s.video.push(("Resolution".into(), format!("{w} x {h}")));
+            let (_, anamorphic) = ffenc::cmd::common::display_aspect(w, h, v.sar, v.dar);
+            if anamorphic {
+                if let Some(label) = ffenc::cmd::common::display_aspect_label(w, h, v.sar, v.dar) {
+                    s.video.push(("Display aspect".into(), format!("{label} (anamorphic)")));
+                }
+            }
         }
         if let Some(f) = v.fps {
             s.video.push(("Frame rate".into(), format!("{} fps", fps_text(f))));
@@ -105,7 +114,7 @@ pub fn summarize(path: &Path, i: &MediaInfo) -> Summary {
         if let Some(p) = &v.pix_fmt {
             s.video.push(("Pixel format".into(), p.clone()));
         }
-        s.video.push(("Scan".into(), interlace_text(v.field_order.as_deref())));
+        s.video.push(("Scan".into(), interlace_text(v.field_order.as_deref(), v.interlaced_by_scan)));
         if let Some(b) = v.bit_rate {
             s.video.push(("Bitrate".into(), fmt_rate(b)));
         }
@@ -265,8 +274,9 @@ mod tests {
         assert_eq!(s.subtitles, ["1. subrip [ger] (forced)"]);
         assert_eq!(s.chapters, ["00:00:00  Intro", "00:01:00.500  Chapter 2"]);
         assert_eq!(s.attachments, 1);
-        assert_eq!(interlace_text(Some("progressive")), "progressive");
-        assert_eq!(interlace_text(None), "unknown (not reported)");
+        assert_eq!(interlace_text(Some("progressive"), false), "progressive");
+        assert_eq!(interlace_text(None, false), "unknown (not reported)");
+        assert_eq!(interlace_text(Some("progressive"), true), "interlaced (detected by frame scan)");
         assert_eq!(fmt_size(2_147_483_648), "2.00 GiB");
         assert_eq!(fmt_rate(8_500_000), "8.5 Mb/s");
     }

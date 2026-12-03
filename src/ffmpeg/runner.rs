@@ -50,6 +50,8 @@ pub struct JobSpec {
     /// GPU encode (1.1): the same command with the CPU encoder. When the GPU run fails, the
     /// runner warns and runs this instead, so one bad file doesn't fail a batch.
     pub cpu_fallback: Option<Vec<String>>,
+    /// When set, run this ffmpeg command first, parse loudnorm JSON, and fill in the encode args.
+    pub loudnorm_measure: Option<crate::cmd::loudnorm::LoudnormMeasure>,
 }
 
 impl JobSpec {
@@ -65,6 +67,7 @@ impl JobSpec {
             post: PostAction::None,
             warnings: cmd.warnings,
             cpu_fallback: None,
+            loudnorm_measure: cmd.loudnorm_measure,
         }
     }
 }
@@ -99,6 +102,8 @@ pub struct Job {
     pub elapsed: Option<Duration>,
     /// The file a successful job left behind under its final name (after keep-both numbering).
     pub final_output: Option<PathBuf>,
+    /// True while the loudness measure pass is running (queue shows “measuring loudness…”).
+    pub measuring_loudness: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -217,6 +222,7 @@ impl Queue {
                 keep_log,
                 elapsed: None,
                 final_output: None,
+                measuring_loudness: false,
             });
             ids.push(id);
         }
@@ -304,12 +310,15 @@ impl Queue {
                         crate::output_guard::register(r, p);
                     }
                     let mut status = self.run_job(&job);
-                    if let (JobStatus::Failed(e), Some(cpu)) = (&status, job.spec.cpu_fallback.as_ref()) {
+                    // Re-read cpu_fallback: a loudness measure pass may have filled in measured values.
+                    let cpu = self.shared.lock().unwrap().jobs.iter().find(|j| j.id == job.id).and_then(|j| j.spec.cpu_fallback.clone()).or_else(|| job.spec.cpu_fallback.clone());
+                    if let (JobStatus::Failed(e), Some(cpu)) = (&status, cpu) {
                         // warn, don't block: redo this file on the CPU encoder
                         self.log(format!("⚠ GPU encode failed for {} ({e}). Encoding this file again on the CPU (slower).", job.spec.label));
                         let mut again = job.clone();
-                        again.spec.args = cpu.clone();
+                        again.spec.args = cpu;
                         again.spec.cpu_fallback = None;
+                        again.spec.loudnorm_measure = None;
                         if let Some(p) = &partial {
                             // a kept (debugging) partial would stop the -n run
                             let _ = std::fs::remove_file(p);
@@ -369,9 +378,162 @@ impl Queue {
         self.shared.lock().unwrap().jobs.iter().any(|j| j.id == id && j.cancel)
     }
 
+    /// First pass for loudness: run ffmpeg to a null output and parse loudnorm JSON from stderr.
+    fn run_measure(&self, job: &Job, measure: &crate::cmd::loudnorm::LoudnormMeasure) -> Result<Vec<crate::cmd::loudnorm::LoudnormMeasured>, JobStatus> {
+        let args = full_args(&measure.args);
+        self.log(format!("Measuring loudness: {}", crate::cmdline::cmd_line(&job.program, &args)));
+
+        for (path, text) in &job.spec.side_files {
+            if let Some(d) = path.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            if let Err(e) = std::fs::write(path, text) {
+                return Err(JobStatus::Failed(format!("Could not write {}: {e}", path.display())));
+            }
+        }
+
+        let mut log_file = job.spec.log_file.as_ref().and_then(|p| File::create(p).ok());
+        if let Some(f) = log_file.as_mut() {
+            let _ = writeln!(f, "=== loudness measure ===\n{}\n", crate::cmdline::cmd_line(&job.program, &args));
+        }
+
+        let child = super::hidden_command(&job.program)
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => return Err(JobStatus::Failed(format!("Could not start ffmpeg ({}): {e}", job.program.display()))),
+        };
+
+        let stdout = child.stdout.take().unwrap();
+        let qp = self.clone();
+        let id = job.id;
+        let total = Arc::new(Mutex::new(job.spec.duration_s));
+        let total_p = total.clone();
+        let t_out = thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                match progress::parse_line(&line) {
+                    Some(ProgressEvent::OutTime(t)) => {
+                        let tot = *total_p.lock().unwrap();
+                        qp.set_progress(id, |j| {
+                            j.pos_s = t;
+                            j.progress = progress::fraction(t, tot);
+                        });
+                    }
+                    Some(ProgressEvent::Speed(sp)) => qp.set_progress(id, |j| j.speed = sp),
+                    Some(ProgressEvent::End) => qp.set_progress(id, |j| j.progress = Some(1.0)),
+                    None => {}
+                }
+            }
+        });
+
+        let stderr = child.stderr.take().unwrap();
+        let qe = self.clone();
+        let t_err = thread::spawn(move || {
+            let mut r = BufReader::new(stderr);
+            let mut buf = Vec::new();
+            let mut all = String::new();
+            loop {
+                buf.clear();
+                match r.read_until(b'\n', &mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                let text = String::from_utf8_lossy(&buf);
+                for line in text.split('\r').map(|l| l.trim_end()).filter(|l| !l.is_empty()) {
+                    if let Some(f) = log_file.as_mut() {
+                        let _ = writeln!(f, "{line}");
+                    }
+                    all.push_str(line);
+                    all.push('\n');
+                    qe.log(format!("  {line}"));
+                }
+            }
+            all
+        });
+
+        let mut stdin = child.stdin.take();
+        let mut cancel_at: Option<Instant> = None;
+        let exit = loop {
+            match child.try_wait() {
+                Ok(Some(st)) => break Some(st),
+                Ok(None) => {}
+                Err(_) => break None,
+            }
+            if cancel_at.is_none() && self.cancel_requested(job.id) {
+                if let Some(mut si) = stdin.take() {
+                    let _ = si.write_all(b"q");
+                    let _ = si.flush();
+                }
+                cancel_at = Some(Instant::now());
+            }
+            if let Some(t) = cancel_at {
+                if t.elapsed() > Duration::from_secs(4) {
+                    let _ = child.kill();
+                }
+            }
+            thread::sleep(Duration::from_millis(100));
+        };
+        drop(stdin);
+        let _ = t_out.join();
+        let stderr_text = t_err.join().unwrap_or_default();
+
+        if cancel_at.is_some() {
+            return Err(JobStatus::Cancelled);
+        }
+        let ok = exit.map(|s| s.success()).unwrap_or(false);
+        if !ok {
+            let code = exit.and_then(|s| s.code()).map(|c| c.to_string()).unwrap_or_else(|| "?".into());
+            return Err(JobStatus::Failed(format!("Loudness measure pass failed (exit {code}).")));
+        }
+        crate::cmd::loudnorm::parse_loudnorm_reports(&stderr_text).map_err(JobStatus::Failed)
+    }
+
     /// Run one job to completion. Returns the final status.
     fn run_job(&self, job: &Job) -> JobStatus {
-        let spec = &job.spec;
+
+        let mut spec = job.spec.clone();
+        if let Some(measure) = spec.loudnorm_measure.clone() {
+            self.set_progress(job.id, |j| {
+                j.measuring_loudness = true;
+                j.progress = None;
+                j.pos_s = 0.0;
+                j.speed.clear();
+            });
+            match self.run_measure(job, &measure) {
+                Err(st) => {
+                    self.set_progress(job.id, |j| j.measuring_loudness = false);
+                    return st;
+                }
+                Ok(reports) => {
+                    if let Err(e) = crate::cmd::loudnorm::apply_measurements(&mut spec.args, &measure, &reports) {
+                        self.set_progress(job.id, |j| j.measuring_loudness = false);
+                        return JobStatus::Failed(e);
+                    }
+                    if let Some(cpu) = spec.cpu_fallback.as_mut() {
+                        if let Err(e) = crate::cmd::loudnorm::apply_measurements(cpu, &measure, &reports) {
+                            self.set_progress(job.id, |j| j.measuring_loudness = false);
+                            return JobStatus::Failed(e);
+                        }
+                    }
+                    self.set_progress(job.id, |j| {
+                        j.spec.args = spec.args.clone();
+                        j.spec.cpu_fallback = spec.cpu_fallback.clone();
+                        j.spec.loudnorm_measure = None;
+                    });
+                }
+            }
+            self.set_progress(job.id, |j| {
+                j.measuring_loudness = false;
+                j.progress = None;
+                j.pos_s = 0.0;
+                j.speed.clear();
+            });
+        }
+        let spec = &spec;
         let args = full_args(&spec.args);
         self.log(format!("Running: {}", crate::cmdline::cmd_line(&job.program, &args)));
 
@@ -388,7 +550,16 @@ impl Queue {
                 return JobStatus::Failed(format!("Cannot create output folder {}: {e}", out.display()));
             }
         }
-        let mut log_file = spec.log_file.as_ref().and_then(|p| File::create(p).ok());
+        let mut log_file = spec.log_file.as_ref().and_then(|p| {
+            if spec.loudnorm_measure.is_some() {
+                std::fs::OpenOptions::new().create(true).append(true).open(p).ok().map(|mut f| {
+                    let _ = writeln!(f, "\n=== encode ===");
+                    f
+                })
+            } else {
+                File::create(p).ok()
+            }
+        });
         if let Some(f) = log_file.as_mut() {
             let _ = writeln!(f, "{}\n", crate::cmdline::cmd_line(&job.program, &args));
         }
@@ -627,7 +798,7 @@ mod tests {
         // an invalid preset fails on every machine, with or without a GPU
         let gpu = [&head[..], &["h264_nvenc", "-preset", "no-such-preset", out.to_str().unwrap()]].concat();
         let cpu = [&head[..], &["libx264", "-preset", "ultrafast", out.to_str().unwrap()]].concat();
-        let spec = JobSpec { label: "gpu job".into(), args: s(&gpu), output: Some(out.clone()), log_file: None, duration_s: Some(1.0), side_files: vec![], keep_side_files: false, post: PostAction::None, warnings: vec![], cpu_fallback: Some(s(&cpu)) };
+        let spec = JobSpec { label: "gpu job".into(), args: s(&gpu), output: Some(out.clone()), log_file: None, duration_s: Some(1.0), side_files: vec![], keep_side_files: false, post: PostAction::None, warnings: vec![], cpu_fallback: Some(s(&cpu)), loudnorm_measure: None };
         let q = Queue::new(None, || {});
         q.enqueue(Path::new("ffmpeg"), vec![spec], None, false);
         let t0 = Instant::now();

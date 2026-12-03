@@ -66,6 +66,20 @@ A short test on the screen you'll actually watch is the best check. Hover the co
 
 Open **File › Settings › Encoding hardware** and press **Re-check**. The GPU encoders need a recent graphics driver and an FFmpeg built with them (the app's download has them).
 
+## What is LUFS, and which loudness target should I use?
+
+LUFS measures how loud a programme sounds, not just its peak level. **Normalise loudness** (off by default) is in the Audio section, next to Gain and the Compressor. The quick picks are common targets, not rules: **-14** for streaming (YouTube, Spotify), **-16** for podcasts and Apple Podcasts, **-23** for EBU R128 (European broadcast), **-24** for ATSC A/85 (US broadcast). A louder custom value is fine. FFmpeg allows -70 to -5 LUFS. The **?** button next to the picks explains this, plus true peak and loudness range (LRA). When loudness is on, Gain is not applied. Copied audio cannot be normalised; you get a warning and the job still runs.
+
+The job measures loudness first (**measuring loudness…** in the queue), then encodes.
+
+## A DVD rip still looks combed (interlaced)
+
+Encode FFS now runs a short frame scan when ffprobe does not already report interlaced video. The Source panel says **Scan: interlaced (detected by frame scan)** when that scan finds it, and **Deinterlace** (on by default) applies. If the picture is still combed, tick **Deinterlace anyway**. The filter is not applied to progressive files unless you tick that box.
+
+## A resized DVD looks stretched or the wrong shape
+
+Resize uses the display shape, not only the stored pixel size. A typical 4:3 NTSC rip (720×480) at 1080 high becomes 1440×1080, and is tagged square. A short note appears when this correction applies. Leave resize off to keep the original size.
+
 ## The text is too small or too big
 
 Use **View › Text size**, Ctrl + plus / minus, or the slider in Settings › Appearance. Ctrl+0 goes back to 100 %.

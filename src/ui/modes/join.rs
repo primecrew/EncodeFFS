@@ -397,13 +397,16 @@ impl Mode for JoinMode {
         }
         let dir = if self.st.out_dir.trim().is_empty() { Path::new(&self.st.files[0]).parent().map(s).unwrap_or_default() } else { self.st.out_dir.clone() };
         let output = check_output(&dir, &name)?;
+        let mut audio = self.st.audio.clone();
+        audio.source_sample_rate = inputs.iter().find_map(|inp| inp.audio.as_ref().and_then(|au| au.sample_rate));
+        audio.source_channels = inputs.iter().filter_map(|inp| inp.audio.as_ref().and_then(|au| au.channels)).max();
         let pr = JoinParams {
             inputs,
             output: output.clone(),
             method: self.st.method,
             chapters_per_file: self.st.chapters_per_file,
             video: self.st.video.clone(),
-            audio: self.st.audio.clone(),
+            audio,
             faststart: self.st.faststart,
             list_file: join::temp_list_path(),
             chapter_file: ffenc::cmd::chapters::temp_chapter_path(),

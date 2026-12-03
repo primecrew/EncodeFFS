@@ -336,7 +336,7 @@ pub struct EncodeParams {
     pub audio: AudioEncode,
     pub has_audio: bool,
     pub pix_fmt: String,
-    pub resize: Option<(u32, u32)>,
+    pub resize: Option<ResizeSize>,
     /// Tag the output BT.709 (matrix Rec709 conversion to YUV). Kept so the historic
     /// Rec709 command (tv + bt709 tags, no range filter) stays byte-identical.
     pub bt709_tags: bool,
@@ -383,7 +383,7 @@ pub fn build(pr: &EncodeParams) -> Result<BuiltCommand, String> {
     if pr.has_audio {
         a.push_all(["-map", "0:a:0?"]);
     }
-    let resize = pr.resize.map(|(w, h)| format!("scale={w}:{h}"));
+    let resize = pr.resize.map(|s| s.filter());
     // Honour range_convert even when the script already squeezed to TV range. That combo is
     // unusual (washed-out picture) and is warned, not blocked or silently dropped.
     warnings.extend(encode_choice_warnings(pr));
@@ -446,7 +446,7 @@ pub fn build(pr: &EncodeParams) -> Result<BuiltCommand, String> {
         a.extend(faststart_args());
     }
     a.push(p(&pr.output));
-    Ok(BuiltCommand { args: a, side_files, warnings })
+    Ok(BuiltCommand { args: a, side_files, warnings, ..Default::default() }.with_loudnorm(&pr.audio))
 }
 
 /// Turn an ffprobe/ffmpeg error about a script into plain advice.
@@ -617,7 +617,7 @@ mod tests {
         let mut pr = enc();
         pr.has_audio = false;
         pr.pix_fmt = Color::Yuv422.pix_fmt(BitDepth::Ten);
-        pr.resize = Some((1280, 720));
+        pr.resize = Some(ResizeSize::pixels(1280, 720));
         pr.bt709_tags = true;
         pr.video.tune = Some("film".into());
         pr.audio.gain_db = 3.0;

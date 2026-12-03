@@ -98,7 +98,9 @@ impl Mode for ReplaceAudioMode {
         if same_file(&video, &output) {
             return Err("Output must be different from the input.".into());
         }
-        let mut cmd = replace_audio::build(&ReplaceAudioParams { video, wav, output: output.clone(), audio: st.audio.clone() })?;
+        let mut audio = st.audio.clone();
+        crate::ui::codecs_ui::apply_source_audio(&mut audio, Some(winfo));
+        let mut cmd = replace_audio::build(&ReplaceAudioParams { video, wav, output: output.clone(), audio })?;
         cmd.warnings.extend(warn);
         if vinfo.audio_count() > 1 {
             cmd.warnings.push(format!("The video has {} audio tracks; all of them are replaced by the WAV.", vinfo.audio_count()));

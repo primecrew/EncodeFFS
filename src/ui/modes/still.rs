@@ -130,12 +130,14 @@ impl Mode for StillMode {
         let info = self.probe.require("Audio file")?;
         let audio_dur = info.any_duration().ok_or("Could not determine audio duration")?;
         let output = check_output(&st.out_dir, &st.out_name)?;
+        let mut audio_encode = st.audio_encode.clone();
+        crate::ui::codecs_ui::apply_source_audio(&mut audio_encode, Some(info));
         let pr = StillParams {
             image,
             audio,
             output: output.clone(),
             video: st.video.clone(),
-            audio_encode: st.audio_encode.clone(),
+            audio_encode,
             duration_s: if st.use_audio_duration { None } else { Some(st.custom_duration) },
             faststart: st.faststart,
             range_convert: st.range_convert,

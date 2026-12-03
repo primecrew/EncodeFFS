@@ -22,6 +22,11 @@ pub fn source_pix_fmt(info: Option<&MediaInfo>) -> Option<String> {
 pub fn source_channels(info: Option<&MediaInfo>) -> Option<u32> {
     info?.of_type("audio").filter_map(|s| s.channels).max()
 }
+/// Fill channel count and sample rate from a probe (used for AC3 downmix and loudnorm aresample).
+pub fn apply_source_audio(a: &mut ffenc::cmd::common::AudioEncode, info: Option<&MediaInfo>) {
+    a.source_channels = source_channels(info);
+    a.source_sample_rate = info.and_then(|i| i.first_audio_sample_rate());
+}
 pub fn source_height(info: Option<&MediaInfo>) -> Option<u32> {
     info?.of_type("video").find(|s| !s.attached_pic).and_then(|s| s.height).filter(|h| *h > 0)
 }

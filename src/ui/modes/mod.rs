@@ -219,5 +219,6 @@ pub fn default_audio(s: &Settings) -> ffenc::cmd::common::AudioEncode {
         codec: s.audio_codec,
         ac3_bitrate_k: s.ac3_bitrate_k,
         source_channels: None,
+        ..Default::default()
     }
 }

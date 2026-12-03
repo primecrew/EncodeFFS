@@ -64,6 +64,8 @@ struct State {
     sub_format: SubFormat,
     /// Empty = the output folder.
     extract_dir: String,
+    #[serde(default)]
+    loudness: ffenc::cmd::loudnorm::LoudnessNorm,
 }
 
 impl State {
@@ -95,6 +97,7 @@ impl State {
             extract_sub_track: 0,
             sub_format: SubFormat::Srt,
             extract_dir: String::new(),
+            loudness: Default::default(),
         }
     }
 }
@@ -511,8 +514,15 @@ impl TracksMode {
         if st.audio.iter().any(|t| t.compressor == CompressorPreset::Advanced) {
             ui.add_space(4.0);
             ui.label(RichText::new("Advanced compressor").strong());
-            hint(ui, "These values apply to every added file track set to Advanced. Volume on the track row is pre-gain, applied before the compressor.");
+            hint(ui, "These values apply to every added file track set to Advanced. Volume on the track row is pre-gain, applied before the compressor. When loudness is on, volume is not applied.");
             compressor_params_ui(ui, "tracks_adv", &mut st.advanced);
+        }
+        ui.add_space(4.0);
+        egui::Grid::new("tracks_loud").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            loudness_ui(ui, "tracks", &mut st.loudness);
+        });
+        if st.loudness.is_on() {
+            hint(ui, "Loudness is applied to every kept audio track that is re-encoded. Volume (gain) is not used while loudness is on.");
         }
 
         // ---- subtitles
@@ -617,6 +627,8 @@ impl TracksMode {
             advanced: self.st.advanced,
             tolerance_s: cx.settings.duration_tolerance_s,
             faststart: self.st.faststart,
+            loudness: self.st.loudness.clone(),
+            loudness_sample_rate: info.first_audio_sample_rate(),
         }
     }
 

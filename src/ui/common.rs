@@ -113,7 +113,13 @@ pub fn describe_video(i: &MediaInfo) -> String {
             v.width,
             v.height,
             v.audio_count,
-            if v.interlaced { format!("interlaced ({})", v.field_order.clone().unwrap_or_default()) } else { "progressive".into() }
+            if v.interlaced_by_scan {
+                "interlaced (detected by frame scan)".into()
+            } else if v.interlaced {
+                format!("interlaced ({})", v.field_order.clone().unwrap_or_default())
+            } else {
+                "progressive".into()
+            }
         ),
         Err(e) => e,
     }
@@ -763,15 +769,24 @@ pub fn audio_encode_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
     audio_filters_ui(ui, id, a);
 }
 
-/// Gain / compressor rows (any re-encoded audio codec).
+/// Gain / compressor / loudness rows (any re-encoded audio codec).
 pub fn audio_filters_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
-        row_label_tip(ui, "Gain", "Pre-gain in decibels, applied before the compressor (+6 dB is roughly twice as loud). 0 = unchanged.");
+    let gain_tip = if a.loudness.is_on() {
+        "When loudness is on, Gain is not applied. Loudness sets the finished level. Use Gain only when loudness is off."
+    } else {
+        "Pre-gain in decibels, applied before the compressor (+6 dB is roughly twice as loud). 0 = unchanged."
+    };
+    row_label_tip(ui, "Gain", gain_tip);
     ui.horizontal(|ui| {
-        num_f64(ui, &mut a.gain_db, -30.0..=30.0, 0.1, " dB");
-        hint(ui, "-30..+30");
+        ui.add_enabled(!a.loudness.is_on(), egui::DragValue::new(&mut a.gain_db).range(-30.0..=30.0).speed(0.1).suffix(" dB"));
+        if a.loudness.is_on() {
+            hint(ui, "Not used while loudness is on");
+        } else {
+            hint(ui, "-30..+30");
+        }
     });
     ui.end_row();
-    row_label_tip(ui, "Compressor", "Evens out loud and quiet parts (FFmpeg acompressor) so a gain boost does not clip.");
+    row_label_tip(ui, "Compressor", "Evens out loud and quiet parts (FFmpeg acompressor). When loudness is on, the compressor still runs first.");
     ui.vertical(|ui| {
         egui::ComboBox::from_id_salt(format!("{id}_comp"))
             .selected_text(a.compressor.label())
@@ -780,7 +795,7 @@ pub fn audio_filters_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
                     ui.selectable_value(&mut a.compressor, c, format!("{} – {}", c.label(), c.help()));
                 }
             });
-        if a.compressor != CompressorPreset::None && a.gain_db <= 0.0 {
+        if a.compressor != CompressorPreset::None && a.gain_db <= 0.0 && !a.loudness.is_on() {
             hint(ui, "Tip: the compressor is meant to tame peaks before a gain boost (script only offered it with gain > 0).");
         }
         if a.compressor == CompressorPreset::Advanced {
@@ -793,6 +808,133 @@ pub fn audio_filters_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
         }
     });
     ui.end_row();
+    loudness_ui(ui, id, &mut a.loudness);
+}
+
+/// Loudness checkbox, quick picks, custom LUFS, advanced true peak / LRA, and the help popup.
+pub fn loudness_ui(ui: &mut Ui, id: &str, l: &mut ffenc::cmd::loudnorm::LoudnessNorm) {
+    use ffenc::cmd::loudnorm::{LUFS_MAX, LUFS_MIN, LUFS_QUICK_PICKS};
+    row_label_tip(ui, "Loudness", crate::ui::option_tips::LOUDNESS);
+    ui.vertical(|ui| {
+        ui.checkbox(&mut l.enabled, "Normalise loudness");
+        if l.enabled {
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                row_label_tip(ui, "Target", crate::ui::option_tips::LOUDNESS_TARGET);
+                for &(val, label) in LUFS_QUICK_PICKS {
+                    let on = (l.target_lufs - val).abs() < 0.001;
+                    if ui.selectable_label(on, label).clicked() {
+                        l.target_lufs = val;
+                    }
+                }
+                let custom = LUFS_QUICK_PICKS.iter().all(|&(v, _)| (l.target_lufs - v).abs() >= 0.001);
+                if ui.selectable_label(custom, "Custom").clicked() && !custom {
+                    // Leave the last pick in the box so the user can edit it.
+                }
+                if ui.small_button("?").on_hover_text("What is LUFS?").clicked() {
+                    ui.memory_mut(|m| m.data.insert_temp(egui::Id::new((id, "loudness_help")), true));
+                }
+            });
+            ui.horizontal(|ui| {
+                num_f64(ui, &mut l.target_lufs, LUFS_MIN..=LUFS_MAX, 0.1, " LUFS");
+                hint(ui, format!("{:.0}..{:.0}", LUFS_MIN, LUFS_MAX));
+            });
+            ui.horizontal(|ui| {
+                row_label_tip(ui, "True peak", crate::ui::option_tips::TRUE_PEAK);
+                num_f64(ui, &mut l.true_peak, -9.0..=0.0, 0.1, " dBTP");
+                ui.add_space(12.0);
+                row_label_tip(ui, "Loudness range (LRA)", crate::ui::option_tips::LRA);
+                num_f64(ui, &mut l.lra, 1.0..=50.0, 0.1, " LU");
+            });
+            for w in l.warnings() {
+                ui.colored_label(crate::ui::theme::c().warn, w);
+            }
+        }
+    });
+    ui.end_row();
+
+    let help_id = egui::Id::new((id, "loudness_help"));
+    let mut help_open = ui.memory(|m| m.data.get_temp::<bool>(help_id).unwrap_or(false));
+    if std::env::var("FFENC_GUIDE_LOUDNESS_HELP").ok().as_deref() == Some("1") {
+        help_open = true;
+    }
+    if help_open {
+        let mut close = false;
+        egui::Window::new("Loudness help")
+            .id(egui::Id::new((id, "loudness_help_win")))
+            .collapsible(false)
+            .resizable(true)
+            .default_width(680.0)
+            .min_width(520.0)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .open(&mut help_open)
+            .show(ui.ctx(), |ui| {
+                loudness_help_body(ui);
+                ui.add_space(8.0);
+                if ui.button("Close").clicked() {
+                    close = true;
+                }
+            });
+        if close {
+            help_open = false;
+        }
+    }
+    ui.memory_mut(|m| m.data.insert_temp(help_id, help_open));
+}
+
+/// Plain, large-text explanation of LUFS and the quick picks (also used in screenshots).
+pub fn loudness_help_body(ui: &mut Ui) {
+    let body = 18.0;
+    let head = 20.0;
+    let p = |ui: &mut Ui, s: &str| {
+        ui.label(RichText::new(s).size(body));
+        ui.add_space(6.0);
+    };
+    ui.label(RichText::new("What LUFS is").size(head).strong());
+    p(ui, "LUFS is a measure of how loud a programme sounds, not just its peak level.");
+    ui.label(RichText::new("Quick picks").size(head).strong());
+    p(ui, "These are common targets, not rules. A louder custom value is fine. FFmpeg allows down to -5 LUFS.");
+    p(ui, "-14 LUFS — streaming, like YouTube and Spotify.");
+    p(ui, "-16 LUFS — podcasts and Apple Podcasts.");
+    p(ui, "-23 LUFS — EBU R128, European broadcast.");
+    p(ui, "-24 LUFS — ATSC A/85, US broadcast.");
+    ui.label(RichText::new("True peak and loudness range").size(head).strong());
+    p(ui, "True peak (dBTP) is the highest peak after digital conversion. -1 dBTP leaves a little headroom so the sound does not clip on some players.");
+    p(ui, "Loudness range (LRA) is how much the loudness is allowed to vary, in LU. A lower number evens the level more. 7 is a typical setting.");
+}
+
+/// Deinterlace checkbox (always enabled) plus a “Deinterlace anyway” override.
+/// `detected` is Some(false) when this file is progressive, Some(true) when interlaced, None for mixed/batch.
+pub fn deinterlace_ui(ui: &mut Ui, deinterlace: &mut bool, anyway: &mut bool, detected: Option<bool>) {
+    row_label_tip(ui, "Deinterlace", crate::ui::option_tips::DEINTERLACE);
+    ui.vertical(|ui| {
+        ui.checkbox(deinterlace, "bwdif double-rate deinterlace (recommended)");
+        ui.horizontal(|ui| {
+            ui.checkbox(anyway, "Deinterlace anyway").on_hover_text(crate::ui::option_tips::DEINTERLACE_ANYWAY);
+        });
+        match detected {
+            Some(false) => hint(ui, "This file is not reported as interlaced. Tick Deinterlace anyway to run it anyway."),
+            Some(true) => {}
+            None => hint(ui, "Runs on files detected as interlaced. Tick Deinterlace anyway to run it on every file."),
+        }
+    });
+    ui.end_row();
+}
+
+/// “-> 1440x1080” plus a short anamorphic note when the display shape is used.
+pub fn resize_result_hint(ui: &mut Ui, width: u32, height: u32, sar: Option<(u32, u32)>, dar: Option<(u32, u32)>, target_height: u32) {
+    match resize_to(width, height, sar, dar, target_height) {
+        Ok(sz) => {
+            hint(ui, format!("-> {}x{}", sz.width, sz.height));
+            if sz.anamorphic {
+                let shape = sz.display_label(width, height, sar, dar).unwrap_or_else(|| "display".into());
+                hint(ui, format!("Uses the {shape} display shape (anamorphic source)."));
+            }
+        }
+        Err(e) => {
+            ui.colored_label(crate::ui::theme::c().err, e);
+        }
+    }
 }
 
 pub fn compressor_params_ui(ui: &mut Ui, id: &str, c: &mut CompressorParams) {

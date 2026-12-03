@@ -47,6 +47,14 @@ The version of FFmpeg in use is shown at the top right of the window.
 
 **Copy** puts the command on the clipboard for PowerShell or Command Prompt (pick under **Command syntax**), so you can run it yourself.
 
+The queue shows each job's progress. If you turned on **Normalise loudness**, the first pass is labelled **measuring loudness…**; the encode starts after that.
+
+## Loudness, deinterlace and resize
+
+- **Normalise loudness** (in the Audio section, off by default) matches the finished level to a LUFS target. Use the quick picks or a custom value. The **?** button explains LUFS, the picks, true peak and loudness range. When this is on, Gain is not applied.
+- **Deinterlace** runs on files detected as interlaced, including a short frame scan when ffprobe is unsure. If a DVD rip still looks combed, tick **Deinterlace anyway**.
+- **Resize** keeps the display shape. Anamorphic DVD sources use that shape (for example 720×480 4:3 becomes 1440×1080), not the stored pixel size.
+
 ## Which files you can open
 
 Drop a video, use **Browse…**, or press **Ctrl+O**. The usual containers FFmpeg can read are accepted, including MP4, MKV, MOV, AVI, FLV, WebM, MPEG/TS (TS, M2TS, MTS), WMV, VOB, 3GP, OGV, RM, MXF and others, plus AviSynth and VapourSynth scripts (`.avs`, `.vpy`).

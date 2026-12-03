@@ -356,7 +356,7 @@ pub fn build(pr: &JoinParams) -> Result<BuiltCommand, String> {
     }
     a.push(p(&pr.output));
     cmd.args = a;
-    Ok(cmd)
+    Ok(cmd.with_loudnorm(&pr.audio))
 }
 
 #[cfg(test)]

@@ -488,7 +488,7 @@ pub fn build(pr: &SlideshowParams) -> Result<BuiltCommand, String> {
     if n == 1 && pr.transition.needs_xfade() {
         warnings.push("One image: no between-image transition is applied.".into());
     }
-    Ok(BuiltCommand { args: a, warnings, ..Default::default() })
+    Ok(BuiltCommand { args: a, warnings, ..Default::default() }.with_loudnorm(&pr.audio_encode))
 }
 
 #[cfg(test)]

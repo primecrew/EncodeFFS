@@ -96,7 +96,7 @@ pub fn build(pr: &StillParams) -> Result<BuiltCommand, String> {
         a.extend(faststart_args());
     }
     a.push(p(&pr.output));
-    Ok(BuiltCommand { args: a, warnings, ..Default::default() })
+    Ok(BuiltCommand { args: a, warnings, ..Default::default() }.with_loudnorm(&pr.audio_encode))
 }
 
 #[cfg(test)]

@@ -315,10 +315,10 @@ pub fn codec_container_conflicts(video: &VideoEncode, audio: &AudioEncode, outpu
     if audio.codec == AudioCodec::Copy && audio.filter_chain().is_some() {
         out.push(Conflict {
             kind: ConflictKind::CopyIgnoresFilters,
-            message: "Keep original audio: gain and compressor can't be applied to copied audio and are ignored.".into(),
+            message: "Keep original audio: gain, compressor and loudness can't be applied to copied audio and are ignored.".into(),
             fix: Some(Fix {
-                button: "Turn off gain and the compressor",
-                hint: "Sets gain to 0 dB and the compressor to none, because those filters cannot be applied to copied audio. The audio setting stays “Keep original”.",
+                button: "Turn off gain, compressor and loudness",
+                hint: "Sets gain to 0 dB, the compressor to none, and loudness off, because those filters cannot be applied to copied audio. The audio setting stays “Keep original”.",
             }),
         });
     }
@@ -361,6 +361,7 @@ pub fn apply(c: &mut Choices, kind: ConflictKind) {
         ConflictKind::CopyIgnoresFilters => {
             c.audio.gain_db = 0.0;
             c.audio.compressor = CompressorPreset::None;
+            c.audio.loudness.enabled = false;
         }
     }
 }
@@ -593,7 +594,7 @@ mod tests {
     #[test]
     fn fix_copy_ignores_filters_clears_gain_and_compressor_only() {
         let mut c = Choices {
-            audio: AudioEncode { codec: AudioCodec::Copy, gain_db: 3.0, compressor: CompressorPreset::Medium, ..Default::default() },
+            audio: AudioEncode { codec: AudioCodec::Copy, gain_db: 3.0, compressor: CompressorPreset::Medium, loudness: crate::cmd::loudnorm::LoudnessNorm { enabled: true, ..Default::default() }, ..Default::default() },
             output: PathBuf::from(r"C:\out\a.mkv"),
             container: "mkv".into(),
             out_name: "a.mkv".into(),
@@ -608,6 +609,7 @@ mod tests {
         only_changed(&before, &c, |x| {
             x.audio.gain_db = 0.0;
             x.audio.compressor = CompressorPreset::None;
+            x.audio.loudness.enabled = false;
         });
         assert!(!kinds(&detect(&c)).contains(&ConflictKind::CopyIgnoresFilters));
     }

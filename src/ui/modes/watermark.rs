@@ -36,6 +36,7 @@ struct State {
     resize_height: u32,
     range_convert: bool,
     deinterlace: bool,
+    deinterlace_anyway: bool,
     faststart: bool,
     picture: PictureSettings,
 }
@@ -55,6 +56,7 @@ impl State {
             resize_height: 720,
             range_convert: false,
             deinterlace: true,
+            deinterlace_anyway: false,
             faststart: false,
             picture,
         }
@@ -237,13 +239,14 @@ impl Mode for WatermarkMode {
                             st.resize_height = h;
                         }
                     }
+                    if let Some(i) = first.and_then(|i| i.video_summary().ok()) {
+                        resize_result_hint(ui, i.width, i.height, i.sar, i.dar, st.resize_height);
+                    }
                 }
             });
             ui.end_row();
             range_ui(ui, &mut st.range_convert, first.map(|i| i.video_color_range()));
-            crate::ui::common::row_label_tip(ui, "Deinterlace", option_tips::DEINTERLACE);
-            ui.checkbox(&mut st.deinterlace, "bwdif double-rate deinterlace for files detected as interlaced");
-            ui.end_row();
+            deinterlace_ui(ui, &mut st.deinterlace, &mut st.deinterlace_anyway, None);
         });
         section(ui, "4. Audio");
         egui::Grid::new("wm_a").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
@@ -297,9 +300,12 @@ impl Mode for WatermarkMode {
             }
             let (pic, warns) = st.picture.resolve(v.width, v.height, img_size).map_err(|e| format!("{name}: {e}"))?;
             let (cw, ch) = pic.cropped_size(v.width, v.height);
-            let resize = if st.resize { Some(resize_dims(cw, ch, st.resize_height)?) } else { None };
+            let resize = if st.resize {
+                let cropped = (cw, ch) != (v.width, v.height);
+                Some(resize_to(cw, ch, v.sar, if cropped { None } else { v.dar }, st.resize_height)?)
+            } else { None };
             let mut audio = st.audio.clone();
-            audio.source_channels = crate::ui::codecs_ui::source_channels(Some(info));
+            crate::ui::codecs_ui::apply_source_audio(&mut audio, Some(info));
             let pr = ReencodeParams {
                 input: input.clone(),
                 output: output.clone(),
@@ -311,7 +317,7 @@ impl Mode for WatermarkMode {
                 audio,
                 range_convert: st.range_convert,
                 resize,
-                deinterlace: st.deinterlace && v.interlaced,
+                deinterlace: st.deinterlace && (v.interlaced || st.deinterlace_anyway),
                 chapters: None,
                 faststart: st.faststart,
                 subtitle_streams: info.subtitle_refs(),

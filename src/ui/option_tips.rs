@@ -33,9 +33,19 @@ pub const FASTSTART: &str = "Moves the MP4 index to the front so playback can st
 
 pub const CONTAINER: &str = "The kind of output file: MP4 plays in more places; MKV can keep more kinds of audio, subtitles and attachments. Where Auto is offered, MKV inputs stay MKV and everything else becomes MP4.";
 
-pub const DEINTERLACE: &str = "Turns interlaced video (the old “combed” look) into normal progressive frames. It only runs when a file is detected as interlaced; leave it on unless you have a reason not to.";
+pub const DEINTERLACE: &str = "Turns interlaced video (the old “combed” look) into normal progressive frames. It runs when the file is detected as interlaced, including a short frame scan when ffprobe is unsure. Leave it on unless you have a reason not to; if detection misses a file, tick Deinterlace anyway.";
 
-pub const RESIZE: &str = "Changes the height of the picture; the width stays in proportion. Leave this off to keep the original size.";
+pub const RESIZE: &str = "Changes the height of the picture; the width stays in proportion to the display shape. Anamorphic sources (typical DVD rips) use that display shape, not the stored pixel size, and are tagged square after resizing. Leave this off to keep the original size.";
+
+pub const DEINTERLACE_ANYWAY: &str = "Run the deinterlace filter even when the file is not detected as interlaced. Use this if a DVD rip still looks combed. Leave it off for normal progressive video.";
+
+pub const LOUDNESS: &str = "Matches the finished loudness to a target (LUFS) with FFmpeg loudnorm, in two passes (off by default). When this is on, Gain is not applied — loudness sets the finished level — and the compressor still runs first.";
+
+pub const LOUDNESS_TARGET: &str = "The integrated loudness target, in LUFS. Quick picks are common targets, not rules; a louder custom value is fine (FFmpeg allows -70 to -5 LUFS).";
+
+pub const TRUE_PEAK: &str = "The highest peak allowed after digital conversion, in dBTP. -1 dBTP leaves a little headroom so the sound does not clip on some players.";
+
+pub const LRA: &str = "How much the loudness is allowed to vary, in LU (loudness range). A lower number evens the level more. 7 is a typical setting.";
 
 /// Start/end trim in seconds (re-encode, batch, custom).
 pub const TRIM: &str = "How much to cut from the start and from the end, in seconds, mm:ss or hh:mm:ss (like 84.5, 1:24.5 or 1:02:03). The end box is an amount to remove, not an end time. Leave both at 0 to keep the whole clip.";
@@ -74,7 +84,11 @@ pub const LISTED_ROWS: &[(&str, &str)] = &[
     ("Faststart", FASTSTART),
     ("Container", CONTAINER),
     ("Deinterlace", DEINTERLACE),
+    ("Deinterlace anyway", DEINTERLACE_ANYWAY),
     ("Resize", RESIZE),
+    ("Loudness", LOUDNESS),
+    ("True peak", TRUE_PEAK),
+    ("Loudness range (LRA)", LRA),
     ("Trim", TRIM),
     ("Colour format", COLOUR_FORMAT),
     ("Colour matrix", COLOUR_MATRIX),
@@ -222,7 +236,12 @@ mod tests {
             "option_tips::FASTSTART",
             "option_tips::CONTAINER",
             "option_tips::DEINTERLACE",
+            "option_tips::DEINTERLACE_ANYWAY",
             "option_tips::RESIZE",
+            "option_tips::LOUDNESS",
+            "option_tips::LOUDNESS_TARGET",
+            "option_tips::TRUE_PEAK",
+            "option_tips::LRA",
             "option_tips::TRIM",
             "option_tips::TRIM_FRAMES",
             "option_tips::COLOUR_FORMAT",

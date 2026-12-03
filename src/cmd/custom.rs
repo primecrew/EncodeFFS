@@ -103,7 +103,7 @@ pub struct CustomParams {
     pub trim_end: f64,
     pub video: VideoAction,
     pub video_encode: VideoEncode,
-    pub resize: Option<(u32, u32)>,
+    pub resize: Option<ResizeSize>,
     /// Caller passes `interlaced && wanted`.
     pub deinterlace: bool,
     pub range_convert: bool,
@@ -292,7 +292,7 @@ pub fn build(pr: &CustomParams) -> Result<BuiltCommand, String> {
             VideoAction::X264 => {
                 let crop = pr.picture.crop_filter();
                 let deint = pr.deinterlace.then(|| DEINTERLACE_FILTER.to_string());
-                let resize = pr.resize.map(|(w, h)| format!("scale={w}:{h}"));
+                let resize = pr.resize.map(|s| s.filter());
                 let range = pr.range_convert.then(|| super::codecs::range_filter(&pr.video_encode));
                 warnings.extend(super::codecs::check_video(&pr.video_encode, &pr.output)?);
                 if let Some(ov) = overlay {
@@ -432,7 +432,7 @@ pub fn build(pr: &CustomParams) -> Result<BuiltCommand, String> {
     }
     a.extend(pr.output_args.iter().cloned());
     a.push(p(&pr.output));
-    Ok(BuiltCommand { args: a, side_files, warnings })
+    Ok(BuiltCommand { args: a, side_files, warnings, ..Default::default() }.with_loudnorm(&pr.audio_encode))
 }
 
 /// The saved option set of a custom preset (everything except the files of one run).
@@ -450,6 +450,7 @@ pub struct CustomOptions {
     pub resize: bool,
     pub resize_height: u32,
     pub deinterlace: bool,
+    pub deinterlace_anyway: bool,
     pub range_convert: bool,
     pub audio: AudioAction,
     pub audio_encode: AudioEncode,
@@ -486,6 +487,7 @@ impl Default for CustomOptions {
             resize: false,
             resize_height: 720,
             deinterlace: true,
+            deinterlace_anyway: false,
             range_convert: false,
             audio: AudioAction::Aac,
             audio_encode: AudioEncode::default(),
@@ -543,13 +545,16 @@ impl CustomOptions {
         };
         let resize = if self.resize && self.video == VideoAction::X264 {
             match size.map(|(w, h)| picture.cropped_size(w, h)) {
-                Some((w, h)) => Some(resize_dims(w, h, self.resize_height)?),
+                Some((cw, ch)) => {
+                    let cropped = size.map(|(w, h)| (w, h)) != Some((cw, ch));
+                    Some(resize_to(cw, ch, video.and_then(|v| v.sar), if cropped { None } else { video.and_then(|v| v.dar) }, self.resize_height)?)
+                }
                 None => return Err("Resize needs the input's video dimensions (ffprobe found none).".into()),
             }
         } else {
             None
         };
-        let interlaced = video.map(|v| is_interlaced(v.field_order.as_deref())).unwrap_or(false);
+        let interlaced = video.map(|v| is_interlaced(v.field_order.as_deref()) || v.interlaced_by_scan).unwrap_or(false);
         let mode = self.effective_chapter_mode(info.has_chapters());
         let chapters = if mode != ChapterMode::Off {
             let d = duration_s.ok_or("The input duration is unknown, so chapters can't be generated.")?;
@@ -557,6 +562,9 @@ impl CustomOptions {
         } else {
             None
         };
+        let mut audio_encode = self.audio_encode.clone();
+        audio_encode.source_channels = info.of_type("audio").filter_map(|s| s.channels).max();
+        audio_encode.source_sample_rate = info.first_audio_sample_rate();
         Ok(CustomParams {
             input: input.to_path_buf(),
             output: output.to_path_buf(),
@@ -566,10 +574,10 @@ impl CustomOptions {
             video: self.video,
             video_encode: self.video_encode.clone(),
             resize,
-            deinterlace: self.deinterlace && interlaced && self.video == VideoAction::X264,
+            deinterlace: self.deinterlace && (interlaced || self.deinterlace_anyway) && self.video == VideoAction::X264,
             range_convert: self.range_convert && self.video == VideoAction::X264,
             audio: self.audio,
-            audio_encode: self.audio_encode.clone(),
+            audio_encode,
             audio_file,
             track_title: self.track_title.clone(),
             subs: self.subs,
@@ -646,7 +654,7 @@ mod tests {
         let mut pr = base();
         pr.output = "/out/x.mp4".into();
         pr.deinterlace = true;
-        pr.resize = Some((1280, 720));
+        pr.resize = Some(ResizeSize::pixels(1280, 720));
         pr.range_convert = true;
         pr.faststart = true;
         pr.subtitle_streams = vec![StreamRef { index: 3, codec: "subrip".into() }, StreamRef { index: 4, codec: "hdmv_pgs_subtitle".into() }];

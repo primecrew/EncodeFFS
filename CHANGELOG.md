@@ -4,6 +4,14 @@ User-facing history for **Encode FFS** (stable edition, `master`, `Encode FFS.ex
 
 Create Slideshow is part of this stable build (the old **Slideshow** branch is archived as `archive/slideshow`). The **Codecs** edition (optional HEVC / AV1 video and AC3 audio, H.264 + AAC remaining the default) is now also merged into this stable app. The `codecs` branch is kept for history and is tagged `archive/codecs`. The retired **Experimental UI** branch (`ui-experimental`) remains separate.
 
+## Unreleased
+
+Loudness normalisation, better interlace detection for DVD rips, and anamorphic-aware resize.
+
+- **Loudness:** a **Normalise loudness** option sits with Gain and the Compressor, off by default. It uses a two-pass EBU R128 `loudnorm` so the finished level matches a target in LUFS. Quick picks are **-14 LUFS (streaming)**, **-16 LUFS (podcasts)**, **-23 LUFS (EBU R128)** and **-24 LUFS (ATSC)**, plus a Custom box. These are common targets, not rules; a louder custom value is fine (FFmpeg allows -70 to -5 LUFS). An advanced row has **True peak** (default -1 dBTP) and **Loudness range (LRA)** (default 7). A **?** button next to the picks opens a short help popup. When loudness is on, Gain is not applied. The compressor still runs first. The job queue shows a **measuring loudness…** first pass, then the encode. Copied audio cannot be normalised; the job still runs, with a warning. Saved in presets (older presets stay off).
+- **Deinterlace:** if ffprobe does not already report interlaced video, a short frame scan (`idet`) runs at probe time. The Source panel then says **Scan: interlaced (detected by frame scan)**. The deinterlace box is no longer greyed out. **Deinterlace anyway** forces the filter when detection misses a file (off by default).
+- **Resize:** anamorphic sources (typical 4:3 DVD rips such as 720×480) are resized to the display shape, for example 1440×1080, and tagged square (`setsar=1`). A short note appears when this correction applies. Square-pixel sources are unchanged.
+
 ## 1.2.2 (2026-12-03)
 
 Clearer FFmpeg update wording, a link to the project on GitHub, and help fixes.

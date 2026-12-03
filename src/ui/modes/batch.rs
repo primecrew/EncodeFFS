@@ -156,7 +156,12 @@ impl Mode for BatchMode {
                                     let ch = if ch == 0 { "no chapters".to_string() } else { format!("{ch} chapters") };
                                     ui.label(format!("{} · {}x{} · {} audio · {ch}", fmt_hms(v.duration_s), v.width, v.height, v.audio_count));
                                     if v.interlaced {
-                                        ui.colored_label(crate::ui::theme::c().warn, format!("interlaced ({})", v.field_order.unwrap_or_default()));
+                                        let msg = if v.interlaced_by_scan {
+                                            "interlaced (detected by frame scan)".into()
+                                        } else {
+                                            format!("interlaced ({})", v.field_order.unwrap_or_default())
+                                        };
+                                        ui.colored_label(crate::ui::theme::c().warn, msg);
                                     } else {
                                         ui.label("");
                                     }
@@ -208,14 +213,7 @@ impl Mode for BatchMode {
             egui::Grid::new("m7v").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 crate::ui::codecs_ui::video_codec_ui(ui, "m7", &mut bs.video, None, &cx.ff_status());
                 range_ui(ui, &mut bs.range_convert, probed_range);
-                crate::ui::common::row_label_tip(ui, "Deinterlace", option_tips::DEINTERLACE);
-                ui.vertical(|ui| {
-                    ui.checkbox(&mut bs.deinterlace, "bwdif double-rate deinterlace for files detected as interlaced");
-                    if !any_interlaced && !self.rows.is_empty() {
-                        hint(ui, "FFprobe did not detect interlaced video in the selected files.");
-                    }
-                });
-                ui.end_row();
+                deinterlace_ui(ui, &mut bs.deinterlace, &mut bs.deinterlace_anyway, if self.rows.is_empty() { None } else { Some(any_interlaced) });
                 crate::ui::picture::watermark_row(ui, &mut bs.picture.watermark, &mut self.pic);
             });
             crate::ui::picture::crop_section(ui, cx, "m7", &mut bs.picture.crop, &pic_srcs, &mut self.pic);
@@ -258,6 +256,9 @@ impl Mode for BatchMode {
                 path: r.path.clone(),
                 duration_s: v.duration_s,
                 field_order: v.field_order.clone(),
+                interlaced_by_scan: v.interlaced_by_scan,
+                sar: v.sar,
+                dar: v.dar,
                 subtitle_streams: info.subtitle_refs(),
                 has_attachments: info.has_attachments(),
                 has_chapters: info.has_chapters(),

@@ -18,6 +18,12 @@ pub struct StreamInfo {
     pub height: Option<u32>,
     pub duration: Option<f64>,
     pub field_order: Option<String>,
+    /// Sample aspect ratio from ffprobe (e.g. 8:9). None if missing or 1:1 is still stored when present.
+    pub sar: Option<(u32, u32)>,
+    /// Display aspect ratio from ffprobe (e.g. 4:3).
+    pub dar: Option<(u32, u32)>,
+    /// Set when a short `idet` frame scan found interlacing and ffprobe did not already report it.
+    pub interlaced_by_scan: bool,
     pub sample_rate: Option<u32>,
     pub channels: Option<u32>,
     pub language: Option<String>,
@@ -87,6 +93,10 @@ pub struct VideoSummary {
     pub audio_count: usize,
     pub field_order: Option<String>,
     pub interlaced: bool,
+    /// True when interlacing was found by the idet frame scan, not by ffprobe field_order.
+    pub interlaced_by_scan: bool,
+    pub sar: Option<(u32, u32)>,
+    pub dar: Option<(u32, u32)>,
 }
 
 #[derive(Deserialize)]
@@ -130,6 +140,8 @@ struct RawStream {
     height: Option<serde_json::Value>,
     duration: Option<serde_json::Value>,
     field_order: Option<String>,
+    sample_aspect_ratio: Option<String>,
+    display_aspect_ratio: Option<String>,
     sample_rate: Option<serde_json::Value>,
     channels: Option<serde_json::Value>,
     #[serde(default)]
@@ -182,6 +194,9 @@ pub fn parse_probe_json(json: &str) -> Result<MediaInfo, String> {
             height: num(&s.height).map(|v| v as u32),
             duration: num(&s.duration),
             field_order: s.field_order,
+            sar: s.sample_aspect_ratio.as_deref().and_then(crate::cmd::common::parse_aspect_ratio),
+            dar: s.display_aspect_ratio.as_deref().and_then(crate::cmd::common::parse_aspect_ratio),
+            interlaced_by_scan: false,
             sample_rate: num(&s.sample_rate).map(|v| v as u32),
             channels: num(&s.channels).map(|v| v as u32),
             language: tag(&s.tags, "language"),
@@ -293,7 +308,10 @@ impl MediaInfo {
             height: h,
             audio_count: self.audio_count(),
             field_order: v.field_order.clone(),
-            interlaced: is_interlaced(v.field_order.as_deref()),
+            interlaced: is_interlaced(v.field_order.as_deref()) || v.interlaced_by_scan,
+            interlaced_by_scan: v.interlaced_by_scan && !is_interlaced(v.field_order.as_deref()),
+            sar: v.sar,
+            dar: v.dar,
         })
     }
 }
@@ -304,7 +322,7 @@ pub fn probe_args(path: &Path) -> Vec<String> {
         "-v".into(),
         "error".into(),
         "-show_entries".into(),
-        "stream=index,codec_type,codec_name,profile,width,height,duration,field_order,sample_rate,channels,channel_layout,avg_frame_rate,r_frame_rate,pix_fmt,bit_rate,color_range,color_space,color_primaries,color_transfer:stream_tags=language,title:stream_disposition=default,forced,attached_pic:format=duration,format_name,format_long_name,size,bit_rate:chapter=start_time,end_time:chapter_tags=title".into(),
+        "stream=index,codec_type,codec_name,profile,width,height,duration,field_order,sample_aspect_ratio,display_aspect_ratio,sample_rate,channels,channel_layout,avg_frame_rate,r_frame_rate,pix_fmt,bit_rate,color_range,color_space,color_primaries,color_transfer:stream_tags=language,title:stream_disposition=default,forced,attached_pic:format=duration,format_name,format_long_name,size,bit_rate:chapter=start_time,end_time:chapter_tags=title".into(),
         "-of".into(),
         "json".into(),
         path.to_string_lossy().into_owned(),
@@ -325,7 +343,31 @@ pub fn probe(ffprobe: &Path, file: &Path) -> Result<MediaInfo, String> {
             String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
-    parse_probe_json(&String::from_utf8_lossy(&out.stdout))
+    let mut info = parse_probe_json(&String::from_utf8_lossy(&out.stdout))?;
+    maybe_scan_interlace(ffprobe, file, &mut info);
+    Ok(info)
+}
+
+/// When ffprobe does not already report interlaced video, run a short `idet` sample.
+/// A failed or missing scan leaves the ffprobe result unchanged.
+fn maybe_scan_interlace(ffprobe: &Path, file: &Path, info: &mut MediaInfo) {
+    let Some(v) = info.streams.iter().find(|s| s.codec_type == "video" && !s.attached_pic) else {
+        return;
+    };
+    if is_interlaced(v.field_order.as_deref()) {
+        return;
+    }
+    let Some(ffmpeg) = super::idet::ffmpeg_sibling(ffprobe) else {
+        return;
+    };
+    let Some(counts) = super::idet::scan_interlace(&ffmpeg, file) else {
+        return;
+    };
+    if counts.is_interlaced() {
+        if let Some(v) = info.streams.iter_mut().find(|s| s.codec_type == "video" && !s.attached_pic) {
+            v.interlaced_by_scan = true;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -449,4 +491,26 @@ mod tests {
         assert!(args.contains("color_primaries"), "{args}");
         assert!(args.contains("color_transfer"), "{args}");
     }
+    #[test]
+    fn parse_sar_dar_and_scan_flag() {
+        let json = r#"{
+          "streams": [
+            {"index":0,"codec_name":"mpeg2video","codec_type":"video","width":720,"height":480,
+             "field_order":"unknown","sample_aspect_ratio":"8:9","display_aspect_ratio":"4:3"}
+          ],
+          "format": {"duration":"10.0"}
+        }"#;
+        let mut m = parse_probe_json(json).unwrap();
+        let v = m.video().unwrap();
+        assert_eq!(v.sar, Some((8, 9)));
+        assert_eq!(v.dar, Some((4, 3)));
+        assert!(!v.interlaced_by_scan);
+        let s = m.video_summary().unwrap();
+        assert!(!s.interlaced);
+        m.streams[0].interlaced_by_scan = true;
+        let s = m.video_summary().unwrap();
+        assert!(s.interlaced);
+        assert!(s.interlaced_by_scan);
+    }
+
 }

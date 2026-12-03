@@ -17,8 +17,8 @@ The everyday preset: H.264 video and AAC audio by default.
 - **CRF** sets quality: lower is better quality and a bigger file. The **(?)** next to it explains the scale and suggests a range for your video. CRF numbers are not the same across codecs.
 - **Preset** (encoder speed) and **Tune**.
 - **Output frame rate**: leave it empty to keep the source rate, or type one (for example `30`, `29.97` or `30000/1001`). FFmpeg drops or repeats frames, so the length and audio sync stay the same.
-- **Resize** (keeps the shape), **Colour range** (full to limited range for PC/capture sources), deinterlacing, **Crop** and **Add watermark**.
-- **Audio**: AAC (default), AC3 or keep the original; bitrate, gain and compressor.
+- **Resize** (keeps the display shape, including anamorphic DVD sources), **Colour range** (full to limited range for PC/capture sources), deinterlacing (with a frame scan and a **Deinterlace anyway** override), **Crop** and **Add watermark**.
+- **Audio**: AAC (default), AC3 or keep the original; bitrate, gain, compressor, and optional loudness normalisation (off by default; see the **?** help next to the LUFS picks).
 - **Chapters**: keep the source's, create one every N minutes, or make your own list with the **Chapter creator…**.
 
 All audio and subtitle tracks are kept where the container allows.

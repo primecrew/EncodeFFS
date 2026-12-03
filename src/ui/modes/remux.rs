@@ -273,6 +273,7 @@ impl Mode for RemuxMode {
                     post: PostAction::Remux { temp: j.temp.clone(), dest: j.dest.clone(), delete_source: self.st.delete_sources.then(|| j.source.clone()) },
                     warnings,
                     cpu_fallback: None,
+                    loudnorm_measure: None,
                 }
             })
             .collect();

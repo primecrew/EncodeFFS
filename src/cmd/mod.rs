@@ -5,6 +5,7 @@
 //! One module per mode so new modes can be added without touching the others.
 
 pub mod common;
+pub mod loudnorm;
 pub mod codecs;     // HEVC / AV1 / AC3 / audio copy (codecs branch)
 pub mod crf;        // resolution-aware CRF suggestions (suggest only)
 pub mod conflicts;  // unusual option warnings and one-click fixes
@@ -37,6 +38,32 @@ pub struct BuiltCommand {
     pub side_files: Vec<(PathBuf, String)>,
     /// Non-fatal warnings to show the user in the preview.
     pub warnings: Vec<String>,
+    /// When set, the runner measures loudness first, then fills in the apply filter.
+    pub loudnorm_measure: Option<loudnorm::LoudnormMeasure>,
+}
+
+impl BuiltCommand {
+    /// Attach a two-pass loudnorm measure command when the encode args use the placeholder.
+    pub fn with_loudnorm(mut self, audio: &common::AudioEncode) -> Self {
+        if audio.loudness.is_on() {
+            self.warnings.extend(audio.loudness.warnings());
+        }
+        let token = loudnorm::LOUDNORM_APPLY_TOKEN;
+        if audio.loudness.is_on() && self.args.iter().any(|a| a.contains(token)) {
+            let (i, lra, tp) = audio.loudness.clamped();
+            self.loudnorm_measure = Some(loudnorm::LoudnormMeasure {
+                args: loudnorm::measure_args_from_encode(&self.args, &audio.loudness.measure_filter()),
+                sample_rate: audio.loudnorm_sample_rate(),
+                target_i: i,
+                target_lra: lra,
+                target_tp: tp,
+            });
+            self.warnings.push(
+                "Loudness is measured in a first pass. The encode command fills in the measured values when the job runs.".into(),
+            );
+        }
+        self
+    }
 }
 
 /// Small helper so builders can write `a.push_all(["-c:v", "copy"])`.

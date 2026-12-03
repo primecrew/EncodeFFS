@@ -36,6 +36,7 @@ struct State {
     resize_height: u32,
     range_convert: bool,
     deinterlace: bool,
+    deinterlace_anyway: bool,
     chapter_mode: ChapterMode,
     chapter_interval_min: f64,
     manual: Vec<ManualChapter>,
@@ -82,6 +83,7 @@ impl State {
             resize_height: 720,
             range_convert: false,
             deinterlace: true,
+            deinterlace_anyway: false,
             chapter_mode: ChapterMode::Off,
             chapter_interval_min: s.chapter_interval_min,
             manual: vec![],
@@ -185,26 +187,14 @@ impl Mode for ReencodeMode {
                             }
                         }
                         if let Some(s) = &summary {
-                            match resize_dims(s.width, s.height, st.resize_height) {
-                                Ok((w, h)) => hint(ui, format!("-> {w}x{h}")),
-                                Err(e) => {
-                                    ui.colored_label(crate::ui::theme::c().err, e);
-                                }
-                            }
+                            resize_result_hint(ui, s.width, s.height, s.sar, s.dar, st.resize_height);
                         }
                     }
                 });
                 ui.end_row();
                 range_ui(ui, &mut st.range_convert, self.probe.info().map(|i| i.video_color_range()));
-                crate::ui::common::row_label_tip(ui, "Deinterlace", option_tips::DEINTERLACE);
-                let interlaced = summary.as_ref().map(|s| s.interlaced).unwrap_or(false);
-                ui.vertical(|ui| {
-                    ui.add_enabled(interlaced, egui::Checkbox::new(&mut st.deinterlace, "bwdif double-rate deinterlace (recommended)"));
-                    if !interlaced {
-                        hint(ui, "Only applies when ffprobe reports the input as interlaced.");
-                    }
-                });
-                ui.end_row();
+                let interlaced = summary.as_ref().map(|s| s.interlaced);
+                deinterlace_ui(ui, &mut st.deinterlace, &mut st.deinterlace_anyway, interlaced);
                 crate::ui::picture::watermark_row(ui, &mut st.picture.watermark, &mut self.pic);
             });
             crate::ui::picture::crop_section(ui, cx, "m1", &mut st.picture.crop, &pic_srcs, &mut self.pic);
@@ -259,7 +249,10 @@ impl Mode for ReencodeMode {
         let out_dur = duration - st.trim_start - st.trim_end;
         let (picture, pic_warnings) = if st.passthrough.encodes_video() { crate::ui::picture::resolve_for(&st.picture, &self.pic, v.width, v.height)? } else { Default::default() };
         let (cw, ch) = picture.cropped_size(v.width, v.height);
-        let resize = if st.resize && st.passthrough.encodes_video() { Some(resize_dims(cw, ch, st.resize_height)?) } else { None };
+        let resize = if st.resize && st.passthrough.encodes_video() {
+            let cropped = (cw, ch) != (v.width, v.height);
+            Some(resize_to(cw, ch, v.sar, if cropped { None } else { v.dar }, st.resize_height)?)
+        } else { None };
         let mode = if st.chapter_mode == ChapterMode::Off && st.auto_chapters_if_none && !info.has_chapters() { ChapterMode::Auto } else { st.chapter_mode };
         if mode != ChapterMode::Off && out_dur <= 0.0 {
             return Err("Trim duration exceeds video duration".into());
@@ -267,7 +260,7 @@ impl Mode for ReencodeMode {
         let chapters = chapters::chapter_input(out_dur, mode, st.chapter_interval_min * 60.0, &st.manual)?;
         crate::ui::codecs_ui::check_available(cx, st.passthrough.encodes_video().then_some(&st.video), st.passthrough.encodes_audio().then_some(&st.audio))?;
         let mut audio = st.audio.clone();
-        audio.source_channels = crate::ui::codecs_ui::source_channels(Some(info));
+        crate::ui::codecs_ui::apply_source_audio(&mut audio, Some(info));
         let pr = ReencodeParams {
             input: input.clone(),
             output: output.clone(),
@@ -279,7 +272,7 @@ impl Mode for ReencodeMode {
             audio,
             range_convert: st.range_convert,
             resize,
-            deinterlace: st.deinterlace && v.interlaced,
+            deinterlace: st.deinterlace && (v.interlaced || st.deinterlace_anyway),
             chapters,
             faststart: st.faststart,
             subtitle_streams: info.subtitle_refs(),

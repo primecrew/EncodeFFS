@@ -282,7 +282,7 @@ pub fn db_to_linear(db: f64) -> f64 {
     10f64.powf(db / 20.0)
 }
 
-/// AAC settings plus optional gain/compressor.
+/// AAC settings plus optional gain/compressor/loudness.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioEncode {
@@ -291,6 +291,8 @@ pub struct AudioEncode {
     pub compressor: CompressorPreset,
     /// Used when `compressor == Advanced`.
     pub advanced: CompressorParams,
+    /// Two-pass EBU R128 loudness (off by default; missing in older presets = off).
+    pub loudness: super::loudnorm::LoudnessNorm,
     /// Codec (codecs branch). Missing in older presets = AAC.
     pub codec: super::codecs::AudioCodec,
     /// AC3 bitrate (kbps).
@@ -298,10 +300,13 @@ pub struct AudioEncode {
     /// Most channels in any source audio track (from ffprobe; not saved). AC3 downmixes > 5.1.
     #[serde(skip)]
     pub source_channels: Option<u32>,
+    /// First audio stream sample rate (from ffprobe; not saved). Used for loudnorm aresample.
+    #[serde(skip)]
+    pub source_sample_rate: Option<u32>,
 }
 impl Default for AudioEncode {
     fn default() -> Self {
-        AudioEncode { bitrate_k: 192, gain_db: 0.0, compressor: CompressorPreset::None, advanced: CompressorParams::default(), codec: Default::default(), ac3_bitrate_k: 448, source_channels: None }
+        AudioEncode { bitrate_k: 192, gain_db: 0.0, compressor: CompressorPreset::None, advanced: CompressorParams::default(), loudness: Default::default(), codec: Default::default(), ac3_bitrate_k: 448, source_channels: None, source_sample_rate: None }
     }
 }
 
@@ -319,14 +324,26 @@ impl AudioEncode {
         Ok(())
     }
 
-    /// `volume=XdB[,acompressor=...]` or None when nothing to do.
+    /// Sample rate used for loudnorm `aresample` (source rate, or 48 kHz if unknown).
+    pub fn loudnorm_sample_rate(&self) -> u32 {
+        super::loudnorm::sample_rate_or_default(self.source_sample_rate)
+    }
+
+    /// `volume=XdB[,acompressor=...][,loudnorm placeholder]` or None when nothing to do.
+    ///
+    /// Order: compressor, then loudness, then aresample (the last two are a placeholder
+    /// until the measure pass fills in measured values). Gain is skipped when loudness is on,
+    /// because loudness sets the finished level.
     pub fn filter_chain(&self) -> Option<String> {
         let mut parts = Vec::new();
-        if self.gain_db != 0.0 {
+        if self.gain_db != 0.0 && !self.loudness.is_on() {
             parts.push(format!("volume={}dB", fmt_num(self.gain_db)));
         }
         if let Some(c) = CompressorParams::for_preset(self.compressor, &self.advanced) {
             parts.push(c.filter());
+        }
+        if self.loudness.is_on() {
+            parts.push(super::loudnorm::LOUDNORM_APPLY_TOKEN.to_string());
         }
         if parts.is_empty() {
             None
@@ -351,9 +368,136 @@ pub fn join_filters(parts: &[Option<String>]) -> Option<String> {
     }
 }
 
-/// Resize keeping aspect ratio with even dimensions, exactly like the script:
+/// Target size after a "new vertical resolution" resize.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResizeSize {
+    pub width: u32,
+    pub height: u32,
+    /// Source used a non-square sample aspect; the scale filter is followed by `setsar=1`.
+    pub anamorphic: bool,
+}
+
+impl ResizeSize {
+    /// Square-pixel resize (same `scale=W:H` as before, no `setsar`).
+    pub fn pixels(width: u32, height: u32) -> Self {
+        ResizeSize { width, height, anamorphic: false }
+    }
+
+    pub fn filter(&self) -> String {
+        if self.anamorphic {
+            format!("scale={}:{},setsar=1", self.width, self.height)
+        } else {
+            format!("scale={}:{}", self.width, self.height)
+        }
+    }
+
+    /// Short display-aspect label such as "4:3", when anamorphic correction applies.
+    pub fn display_label(&self, src_w: u32, src_h: u32, sar: Option<(u32, u32)>, dar: Option<(u32, u32)>) -> Option<String> {
+        if !self.anamorphic {
+            return None;
+        }
+        display_aspect_label(src_w, src_h, sar, dar)
+    }
+}
+
+/// Parse ffprobe `sample_aspect_ratio` / `display_aspect_ratio` ("8:9", "4:3", "N/A").
+pub fn parse_aspect_ratio(s: &str) -> Option<(u32, u32)> {
+    let s = s.trim();
+    if s.is_empty() || s.eq_ignore_ascii_case("n/a") || s == "0:1" || s == "0/0" {
+        return None;
+    }
+    let (n, d) = s.split_once(':').or_else(|| s.split_once('/'))?;
+    let n: u32 = n.trim().parse().ok()?;
+    let d: u32 = d.trim().parse().ok()?;
+    (n > 0 && d > 0).then_some((n, d))
+}
+
+fn reduce_ratio(n: u64, d: u64) -> Option<(u32, u32)> {
+    if n == 0 || d == 0 {
+        return None;
+    }
+    let g = {
+        let mut a = n;
+        let mut b = d;
+        while b != 0 {
+            let t = b;
+            b = a % b;
+            a = t;
+        }
+        a
+    };
+    let n = n / g;
+    let d = d / g;
+    if n > u32::MAX as u64 || d > u32::MAX as u64 {
+        // Fall back to a short label later; still a valid aspect as f64.
+        return None;
+    }
+    Some((n as u32, d as u32))
+}
+
+/// Human-readable DAR such as "4:3".
+pub fn display_aspect_label(width: u32, height: u32, sar: Option<(u32, u32)>, dar: Option<(u32, u32)>) -> Option<String> {
+    if let Some((n, d)) = dar.filter(|(n, d)| *n > 0 && *d > 0) {
+        let (n, d) = reduce_ratio(n as u64, d as u64).unwrap_or((n, d));
+        return Some(format!("{n}:{d}"));
+    }
+    if let Some((sn, sd)) = sar.filter(|(n, d)| *n > 0 && *d > 0 && n != d) {
+        if let Some((n, d)) = reduce_ratio(width as u64 * sn as u64, height as u64 * sd as u64) {
+            return Some(format!("{n}:{d}"));
+        }
+    }
+    None
+}
+
+/// Display aspect (width/height) and whether the source is anamorphic (non-square SAR,
+/// or a DAR that does not match the pixel aspect).
+pub fn display_aspect(width: u32, height: u32, sar: Option<(u32, u32)>, dar: Option<(u32, u32)>) -> (f64, bool) {
+    let pixel = width as f64 / height as f64;
+    if let Some((n, d)) = sar.filter(|(n, d)| *n > 0 && *d > 0 && n != d) {
+        return ((width as f64 * n as f64) / (height as f64 * d as f64), true);
+    }
+    if let Some((n, d)) = dar.filter(|(n, d)| *n > 0 && *d > 0) {
+        let display = n as f64 / d as f64;
+        if (display - pixel).abs() > 0.01 {
+            return (display, true);
+        }
+    }
+    (pixel, false)
+}
+
+/// Resize using the *display* aspect when the source is anamorphic (e.g. 720×480
+/// NTSC 4:3 → 1440×1080). Square-pixel or missing SAR matches [`resize_dims`].
+pub fn resize_to(
+    width: u32,
+    height: u32,
+    sar: Option<(u32, u32)>,
+    dar: Option<(u32, u32)>,
+    target_height: u32,
+) -> Result<ResizeSize, String> {
+    let (aspect, anamorphic) = display_aspect(width, height, sar, dar);
+    if width == 0 || height == 0 {
+        return Err(format!("Invalid source resolution {width}x{height}"));
+    }
+    if !(1..=4320).contains(&target_height) {
+        return Err(format!("Invalid vertical resolution: {target_height} (1..4320)"));
+    }
+    let mut h = target_height;
+    if !h.is_multiple_of(2) {
+        h += 1;
+    }
+    let mut w = (h as f64 * aspect).round_ties_even() as u32;
+    if !w.is_multiple_of(2) {
+        w += 1;
+    }
+    if w == 0 {
+        return Err(format!("Invalid resolution: {w}x{h}"));
+    }
+    Ok(ResizeSize { width: w, height: h, anamorphic })
+}
+
+/// Resize keeping the *pixel* aspect with even dimensions, exactly like the script:
 /// odd target height is bumped +1, width = Round(h * w/h) (banker's rounding like
-/// .NET Math.Round), bumped +1 if odd.
+/// .NET Math.Round), bumped +1 if odd. Used for square-pixel sources and goldens.
 pub fn resize_dims(width: u32, height: u32, target_height: u32) -> Result<(u32, u32), String> {
     if width == 0 || height == 0 {
         return Err(format!("Invalid source resolution {}x{}", width, height));
@@ -469,6 +613,17 @@ mod tests {
         a.gain_db = -40.0;
         assert!(a.validate().is_err());
         assert_eq!(AudioEncode::default().aac_args(), vec!["-c:a", "aac", "-b:a", "192k"]);
+        // Loudness on: gain is skipped; chain ends with the apply placeholder.
+        let mut l = AudioEncode::default();
+        l.gain_db = 3.5;
+        l.loudness.enabled = true;
+        l.loudness.target_lufs = -16.0;
+        assert_eq!(l.filter_chain().unwrap(), super::super::loudnorm::LOUDNORM_APPLY_TOKEN);
+        l.compressor = CompressorPreset::Strong;
+        let chain = l.filter_chain().unwrap();
+        assert!(chain.starts_with("acompressor="), "{chain}");
+        assert!(chain.ends_with(&format!(",{}", super::super::loudnorm::LOUDNORM_APPLY_TOKEN)), "{chain}");
+        assert!(!chain.contains("volume="), "{chain}");
     }
 
     #[test]
@@ -477,6 +632,17 @@ mod tests {
         assert_eq!(resize_dims(1920, 1080, 719).unwrap(), (1280, 720)); // odd height bumped
         assert_eq!(resize_dims(1366, 768, 720).unwrap(), (1282, 720)); // 1280.625 -> 1281 -> even 1282
         assert_eq!(resize_dims(720, 480, 1080).unwrap(), (1620, 1080));
+        // Square-pixel / missing SAR must match resize_dims (goldens).
+        assert_eq!(resize_to(720, 480, None, None, 1080).unwrap(), ResizeSize::pixels(1620, 1080));
+        assert_eq!(resize_to(1920, 1080, Some((1, 1)), Some((16, 9)), 720).unwrap(), ResizeSize::pixels(1280, 720));
+        // 720x480 NTSC 4:3 (SAR 8:9) → 1440x1080, anamorphic.
+        let ntsc = resize_to(720, 480, Some((8, 9)), Some((4, 3)), 1080).unwrap();
+        assert_eq!(ntsc, ResizeSize { width: 1440, height: 1080, anamorphic: true });
+        assert_eq!(ntsc.filter(), "scale=1440:1080,setsar=1");
+        assert_eq!(display_aspect_label(720, 480, Some((8, 9)), Some((4, 3))).as_deref(), Some("4:3"));
+        assert_eq!(parse_aspect_ratio("8:9"), Some((8, 9)));
+        assert_eq!(parse_aspect_ratio("N/A"), None);
+        assert_eq!(parse_aspect_ratio("1:1"), Some((1, 1)));
         // banker's rounding: 4x3 -> h=2 gives 2.666.. -> 3 -> 4
         assert_eq!(resize_dims(4, 3, 2).unwrap(), (4, 2));
         // exact .5 tie rounds to even: w/h = 5/4, h=2 -> 2.5 -> 2

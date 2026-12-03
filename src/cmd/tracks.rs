@@ -170,6 +170,9 @@ pub struct TracksParams {
     /// Differences up to this many seconds are "the same length".
     pub tolerance_s: f64,
     pub faststart: bool,
+    pub loudness: super::loudnorm::LoudnessNorm,
+    /// Used for loudnorm aresample (first source rate, or 48 kHz).
+    pub loudness_sample_rate: Option<u32>,
 }
 
 // ---------------------------------------------------------------- codecs
@@ -488,11 +491,14 @@ pub fn build(pr: &TracksParams) -> Result<BuiltCommand, String> {
             return Err(format!("{what}: volume change must be between -30 and +30 dB."));
         }
         let mut chain: Vec<String> = vec![];
-        if t.gain_db != 0.0 {
+        if t.gain_db != 0.0 && !pr.loudness.is_on() {
             chain.push(format!("volume={}dB", fmt_num(t.gain_db)));
         }
         if let Some(cp) = comp {
             chain.push(cp.filter());
+        }
+        if pr.loudness.is_on() {
+            chain.push(super::loudnorm::LOUDNORM_APPLY_TOKEN.to_string());
         }
         let out_i = aouts.len();
         match &t.source {
@@ -697,7 +703,10 @@ pub fn build(pr: &TracksParams) -> Result<BuiltCommand, String> {
     if aouts.is_empty() {
         warnings.push("The new file will have no audio.".into());
     }
-    Ok(BuiltCommand { args: a, side_files: vec![], warnings })
+    let mut audio = super::common::AudioEncode::default();
+    audio.loudness = pr.loudness.clone();
+    audio.source_sample_rate = pr.loudness_sample_rate;
+    Ok(BuiltCommand { args: a, side_files: vec![], warnings, ..Default::default() }.with_loudnorm(&audio))
 }
 
 // ---------------------------------------------------------------- extract jobs
@@ -864,6 +873,8 @@ mod tests {
             advanced: CompressorParams::default(),
             tolerance_s: 1.5,
             faststart: true,
+            loudness: Default::default(),
+            loudness_sample_rate: None,
         }
     }
     fn j(b: &BuiltCommand) -> String {

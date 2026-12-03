@@ -15,6 +15,9 @@ pub struct BatchInput {
     pub path: PathBuf,
     pub duration_s: f64,
     pub field_order: Option<String>,
+    pub interlaced_by_scan: bool,
+    pub sar: Option<(u32, u32)>,
+    pub dar: Option<(u32, u32)>,
     pub subtitle_streams: Vec<StreamRef>,
     pub has_attachments: bool,
     pub has_chapters: bool,
@@ -25,7 +28,7 @@ pub struct BatchInput {
 
 impl BatchInput {
     pub fn interlaced(&self) -> bool {
-        is_interlaced(self.field_order.as_deref())
+        is_interlaced(self.field_order.as_deref()) || self.interlaced_by_scan
     }
 }
 
@@ -40,6 +43,7 @@ pub struct BatchSettings {
     pub passthrough: Passthrough,
     /// Deinterlace files that ffprobe reports as interlaced (default yes, like the script).
     pub deinterlace: bool,
+    pub deinterlace_anyway: bool,
     pub range_convert: bool,
     pub video: VideoEncode,
     pub audio: AudioEncode,
@@ -62,6 +66,7 @@ impl Default for BatchSettings {
             trim_end: 0.0,
             passthrough: Passthrough::None,
             deinterlace: true,
+            deinterlace_anyway: false,
             range_convert: false,
             video: VideoEncode::default(),
             audio: AudioEncode::default(),
@@ -123,7 +128,7 @@ pub fn plan(inputs: &[BatchInput], s: &BatchSettings, out_dir: &Path) -> Result<
             audio: s.audio.clone(),
             range_convert: s.range_convert,
             resize: None,
-            deinterlace: s.deinterlace && inp.interlaced(),
+            deinterlace: s.deinterlace && (inp.interlaced() || s.deinterlace_anyway),
             chapters,
             faststart: s.faststart,
             subtitle_streams: inp.subtitle_streams.clone(),

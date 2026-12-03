@@ -286,7 +286,7 @@ pub fn check_audio(au: &AudioEncode, output: &Path) -> Result<Vec<String>, Strin
         }
         AudioCodec::Copy => {
             if au.filter_chain().is_some() {
-                w.push("Keep original audio: gain and compressor can't be applied to copied audio and are ignored.".into());
+                w.push("Keep original audio: gain, compressor and loudness can't be applied to copied audio and are ignored.".into());
             }
             if mp4_like_ext(&ext_lower(output)) {
                 w.push("Keep original audio into MP4: works for AAC/AC3/MP3 sources; other audio (e.g. PCM, FLAC in older players, Opus) may fail or not play – MKV keeps anything.".into());

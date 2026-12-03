@@ -71,7 +71,24 @@ struct Preview {
 /// The full command of one job as it will run, for the given terminal, followed by the
 /// rename of the temporary output that the app does after success.
 fn job_command(shell: Shell, program: &Path, j: &JobSpec) -> String {
-    let mut s = cmdline::job_script(shell, program, &full_args(&j.args), &j.side_files);
+    let mut s = String::new();
+    if let Some(m) = &j.loudnorm_measure {
+        s.push_str(&cmdline::job_script(shell, program, &full_args(&m.args), &j.side_files));
+        s.push_str(shell.newline());
+    }
+    let encode_args: Vec<String> = if let Some(m) = &j.loudnorm_measure {
+        let stub = format!(
+            "loudnorm=I={}:LRA={}:TP={}:measured_I=<measured>:measured_LRA=<measured>:measured_TP=<measured>:measured_thresh=<measured>:offset=<measured>:linear=true,aresample={}",
+            ffenc::util::fmt_num(m.target_i),
+            ffenc::util::fmt_num(m.target_lra),
+            ffenc::util::fmt_num(m.target_tp),
+            m.sample_rate
+        );
+        j.args.iter().map(|a| a.replace(ffenc::cmd::loudnorm::LOUDNORM_APPLY_TOKEN, &stub)).collect()
+    } else {
+        j.args.clone()
+    };
+    s.push_str(&cmdline::job_script(shell, program, &full_args(&encode_args), &j.side_files));
     if let PostAction::Publish { temp, dest, overwrite } = &j.post {
         s.push_str(shell.newline());
         s.push_str(&cmdline::publish_line(shell, temp, dest, *overwrite));
@@ -1464,7 +1481,13 @@ impl App {
                             (None, true) => fmt_hms(j.pos_s),
                             _ => String::new(),
                         };
-                        if j.status == JobStatus::Running && !j.speed.is_empty() {
+                        if j.status == JobStatus::Running && j.measuring_loudness {
+                            text = if text.is_empty() {
+                                "measuring loudness…".into()
+                            } else {
+                                format!("measuring loudness… {text}")
+                            };
+                        } else if j.status == JobStatus::Running && !j.speed.is_empty() {
                             text.push_str(&format!("  ({})", j.speed));
                         }
                         if let Some(e) = j.elapsed {
@@ -2271,6 +2294,7 @@ impl App {
                         compressor: ffenc::cmd::common::CompressorPreset::None,
                         advanced: ed.compressor,
                         source_channels: None,
+                        ..Default::default()
                     };
                     crate::ui::codecs_ui::audio_codec_ui_ex(ui, "set", &mut a, false, false, &ff);
                     ed.audio_bitrate_k = a.bitrate_k;

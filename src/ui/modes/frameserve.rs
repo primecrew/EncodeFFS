@@ -680,6 +680,10 @@ impl Mode for FrameserveMode {
                             st.resize_height = h;
                         }
                     }
+                    let info = self.tested.as_ref().and_then(|(_, r)| r.as_ref().ok()).or(self.probe.info());
+                    if let Some(v) = info.and_then(|i| i.video_summary().ok()) {
+                        resize_result_hint(ui, v.width, v.height, v.sar, v.dar, st.resize_height);
+                    }
                 }
             });
             ui.end_row();
@@ -777,7 +781,9 @@ impl Mode for FrameserveMode {
                 return Err("Resize needs the picture size: use “Test the script” first.".into());
             }
             let (cw, ch) = picture.cropped_size(w, h);
-            Some(resize_dims(cw, ch, st.resize_height)?)
+            let (sar, dar) = self.tested.as_ref().and_then(|(_, r)| r.as_ref().ok()).or(self.probe.info()).and_then(|i| i.video()).map(|v| (v.sar, v.dar)).unwrap_or((None, None));
+            let cropped = (cw, ch) != (w, h);
+            Some(resize_to(cw, ch, sar, if cropped { None } else { dar }, st.resize_height)?)
         } else {
             None
         };
@@ -794,7 +800,8 @@ impl Mode for FrameserveMode {
         let range_convert = st.range_convert;
         let bt709_tags = yuv && matrix == Matrix::Rec709;
         let mut audio = st.audio.clone();
-        audio.source_channels = crate::ui::codecs_ui::source_channels(
+        crate::ui::codecs_ui::apply_source_audio(
+            &mut audio,
             self.tested.as_ref().and_then(|(_, r)| r.as_ref().ok()).or(self.probe.info()),
         );
         let pr = EncodeParams {

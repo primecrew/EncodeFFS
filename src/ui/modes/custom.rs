@@ -233,13 +233,15 @@ impl Mode for CustomMode {
                                 o.resize_height = h;
                             }
                         }
+                        if let Some(v) = self.probe.info().and_then(|i| i.video_summary().ok()) {
+                            resize_result_hint(ui, v.width, v.height, v.sar, v.dar, o.resize_height);
+                        }
                     }
                 });
                 ui.end_row();
                 range_ui(ui, &mut o.range_convert, self.probe.info().map(|i| i.video_color_range()));
-                crate::ui::common::row_label_tip(ui, "Deinterlace", option_tips::DEINTERLACE);
-                ui.checkbox(&mut o.deinterlace, "bwdif double-rate, only when ffprobe reports interlaced video");
-                ui.end_row();
+                let detected = self.probe.info().and_then(|i| i.video_summary().ok()).map(|v| v.interlaced);
+                deinterlace_ui(ui, &mut o.deinterlace, &mut o.deinterlace_anyway, detected);
                 crate::ui::picture::watermark_row(ui, &mut o.picture.watermark, &mut self.pic);
             }
         });

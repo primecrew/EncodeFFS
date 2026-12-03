@@ -127,7 +127,7 @@ mod tests {
     fn job(id: u64, status: JobStatus, out: Option<&str>) -> Job {
         Job {
             id,
-            spec: JobSpec { label: format!("j{id}"), args: vec![], output: None, log_file: None, duration_s: None, side_files: vec![], keep_side_files: false, post: crate::ffmpeg::runner::PostAction::None, warnings: vec![], cpu_fallback: None },
+            spec: JobSpec { label: format!("j{id}"), args: vec![], output: None, log_file: None, duration_s: None, side_files: vec![], keep_side_files: false, post: crate::ffmpeg::runner::PostAction::None, warnings: vec![], cpu_fallback: None, loudnorm_measure: None },
             program: PathBuf::new(),
             status,
             progress: None,
@@ -138,6 +138,7 @@ mod tests {
             keep_log: false,
             elapsed: Some(Duration::from_secs(65)),
             final_output: out.map(PathBuf::from),
+            measuring_loudness: false,
         }
     }
     fn sz(_: &Path) -> Option<u64> {

@@ -22,7 +22,7 @@ pub fn build(pr: &ReplaceAudioParams) -> Result<BuiltCommand, String> {
         a.push_all(["-filter:a".to_string(), chain]);
     }
     a.push(p(&pr.output));
-    Ok(BuiltCommand { args: a, ..Default::default() })
+    Ok(BuiltCommand { args: a, ..Default::default() }.with_loudnorm(&pr.audio))
 }
 
 #[cfg(test)]

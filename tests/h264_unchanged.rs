@@ -42,7 +42,7 @@ fn cases() -> Vec<(&'static str, String)> {
     p.audio.gain_db = 3.0;
     p.audio.compressor = CompressorPreset::Medium;
     p.range_convert = true;
-    p.resize = Some((1280, 720));
+    p.resize = Some(ResizeSize::pixels(1280, 720));
     p.deinterlace = true;
     p.faststart = true;
     p.subtitle_streams = vec![StreamRef { index: 2, codec: "subrip".into() }, StreamRef { index: 3, codec: "hdmv_pgs_subtitle".into() }];

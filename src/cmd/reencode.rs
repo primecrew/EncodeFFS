@@ -33,7 +33,7 @@ pub struct ReencodeParams {
     /// Full -> limited BT.709 conversion + tagging (only when video is re-encoded).
     pub range_convert: bool,
     /// Final (even) dimensions when resizing.
-    pub resize: Option<(u32, u32)>,
+    pub resize: Option<ResizeSize>,
     /// Apply bwdif (caller passes `interlaced && user wants it`).
     pub deinterlace: bool,
     /// (path, FFMETADATA contents) of the chapter file, if any.
@@ -113,7 +113,7 @@ pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
 
     // ---- video
     if pr.passthrough.encodes_video() {
-        let resize = pr.resize.map(|(w, h)| format!("scale={w}:{h}"));
+        let resize = pr.resize.map(|s| s.filter());
         let crop = pr.picture.crop_filter();
         let deint = pr.deinterlace.then(|| DEINTERLACE_FILTER.to_string());
         let range = pr.range_convert.then(|| super::codecs::range_filter(&pr.video));
@@ -201,7 +201,7 @@ pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
         a.extend(faststart_args());
     }
     a.push(p(&pr.output));
-    Ok(BuiltCommand { args: a, side_files, warnings })
+    Ok(BuiltCommand { args: a, side_files, warnings, ..Default::default() }.with_loudnorm(&pr.audio))
 }
 
 #[cfg(test)]
@@ -296,7 +296,7 @@ mod tests {
     fn filters_order_deinterlace_resize_range() {
         let mut pr = base();
         pr.deinterlace = true;
-        pr.resize = Some((1280, 720));
+        pr.resize = Some(ResizeSize::pixels(1280, 720));
         pr.range_convert = true;
         let b = build(&pr).unwrap();
         let i = b.args.iter().position(|x| x == "-vf").unwrap();
@@ -359,7 +359,7 @@ mod tests {
         let mut pr = base();
         pr.range_convert = true;
         pr.deinterlace = true;
-        pr.resize = Some((1280, 720));
+        pr.resize = Some(ResizeSize::pixels(1280, 720));
         let b = build(&pr).unwrap();
         let i = b.args.iter().position(|x| x == "-vf").unwrap();
         assert_eq!(b.args[i + 1], format!("{DEINTERLACE_FILTER},scale=1280:720,{RANGE_FILTER}"));
@@ -392,7 +392,7 @@ mod tests {
     fn crop_goes_first_in_the_video_chain() {
         let mut pr = base();
         pr.deinterlace = true;
-        pr.resize = Some((1280, 534));
+        pr.resize = Some(ResizeSize::pixels(1280, 534));
         pr.picture.crop = Some(super::super::picture::CropPx { w: 1920, h: 800, x: 0, y: 140 });
         let b = build(&pr).unwrap();
         let i = b.args.iter().position(|x| x == "-vf").unwrap();
@@ -442,7 +442,7 @@ mod tests {
     fn picture_off_is_the_old_command() {
         let mut pr = base();
         pr.deinterlace = true;
-        pr.resize = Some((1280, 720));
+        pr.resize = Some(ResizeSize::pixels(1280, 720));
         pr.range_convert = true;
         pr.trim_start = 1.0;
         let old = build(&pr).unwrap();
