@@ -614,13 +614,15 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_PRESET=<preset id>    select this preset (default: the one the settings name)
 //   FFENC_GUIDE_DROP=<path>[;<path>]  drop these files/folders on the form, like a user would
 //   FFENC_GUIDE_VALUES=<json>         then merge these form values (e.g. {"trim_start": 135})
-//   FFENC_GUIDE_VIEW=settings|history|preview|time-popup|about|help   open that window too
+//   FFENC_GUIDE_VIEW=settings|history|preview|time-popup|about|help|rollback   open that window too
 //   FFENC_GUIDE_SIZE=<w>x<h>          window size in points (default 1280x800)
 //   FFENC_GUIDE_WAIT=<seconds>        time for probes and checks before the picture (default 5)
 //   FFENC_GUIDE_GPU=1                 show a working (sample) NVIDIA detection (GPU encoding off)
 //   FFENC_GUIDE_GPU=on                same, with GPU encoding on (for the Video heading)
 //   FFENC_GUIDE_APP_UPDATE=1          show the “a new Encode FFS is available” bar (sample, no network)
 //   FFENC_GUIDE_FFMPEG_UPDATE=1       show the FFmpeg-update bar (sample n9.1 wording, no network)
+//   FFENC_GUIDE_FFMPEG_PINNED=1      show the 'older FFmpeg you picked' bar (sample, no network)
+//   FFENC_GUIDE_FFMPEG_VERSIONS=1    sample App-managed FFmpeg version list (for Settings / Roll back)
 //   FFENC_GUIDE_THEME=Dark|Light|…    set the theme for the shot
 //   FFENC_GUIDE_USER_PRESETS=1        add two sample user presets (one pinned)
 //   FFENC_GUIDE_CLICK=<x>,<y>[;<x>,<y>] click there (points) one after another, e.g. to open a menu;
@@ -673,11 +675,19 @@ impl GuideShot {
         if env("FFENC_GUIDE_APP_UPDATE") == "1" {
             app.app_update.available = Some(super::app_update::sample_available("1.2.0"));
         }
-        if env("FFENC_GUIDE_FFMPEG_UPDATE") == "1" {
+        if env("FFENC_GUIDE_FFMPEG_UPDATE") == "1" || env("FFENC_GUIDE_FFMPEG_PINNED") == "1" {
             let inst = ffenc::ffmpeg::version::parse_version("n9.1-7-gb19b76de55-20261130");
             let mut avail = ffenc::ffmpeg::version::parse_version("n9.1");
             avail.date = Some((2026, 12, 3));
-            app.update_banner = Some(ffenc::ffmpeg::version::update_available_message(&inst, &avail));
+            let held = env("FFENC_GUIDE_FFMPEG_PINNED") == "1";
+            if let Some(bn) = ffenc::updater::history::update_banner(&inst, &avail, "", held) {
+                app.update_banner = Some(bn.text);
+                app.update_banner_held = bn.held;
+                app.update_banner_skip = bn.skip_key;
+            }
+        }
+        if env("FFENC_GUIDE_FFMPEG_VERSIONS") == "1" {
+            app.ff_versions.guide = Some(super::ffmpeg_versions::sample_kept());
         }
         match env("FFENC_GUIDE_THEME").as_str() {
             "Dark" => app.settings.appearance.theme = ffenc::settings::ThemeChoice::Dark,
@@ -742,6 +752,7 @@ impl GuideShot {
             "history" => app.history_view = Some(ffenc::job_history::read(&ffenc::job_history::path_in(&ffenc::settings::logs_dir()))),
             "about" => app.show_about = true,
             "help" => app.show_help = true,
+            "rollback" => app.rollback_confirm = true,
             _ => {}
         }
     }

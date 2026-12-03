@@ -27,6 +27,8 @@ pub struct UpdaterUi {
     stage: Arc<Mutex<Option<Stage>>>,
     cancel: Arc<AtomicBool>,
     message: Option<Result<String, String>>,
+    /// After this install, stay on the build (an older one the user picked).
+    pub hold_after_install: bool,
 }
 
 /// Something the app must react to.
@@ -63,6 +65,24 @@ impl UpdaterUi {
         self.result = None;
         self.message = None;
         self.check = Some(Bg::spawn(ctx, move || updater::check(src, ch)));
+    }
+
+    /// Install `build` into the app-managed folder (never the user's own FFmpeg folder).
+    pub fn start_install(&mut self, ctx: &egui::Context, build: AvailableBuild) {
+        let target = managed_bin();
+        self.open = true;
+        self.cancel.store(false, Ordering::Relaxed);
+        let cancel = self.cancel.clone();
+        let stage = self.stage.clone();
+        let c2 = ctx.clone();
+        self.install_target = Some((target.clone(), true));
+        self.message = None;
+        self.install = Some(Bg::spawn(ctx, move || {
+            install::run_update(&build, &target, &|s| {
+                *stage.lock().unwrap() = Some(s);
+                c2.request_repaint();
+            }, &cancel)
+        }));
     }
 
     pub fn busy(&self) -> bool {
@@ -232,7 +252,9 @@ impl UpdaterUi {
             if queue_busy {
                 hint(ui, "Updating is disabled while jobs are running.");
             }
-            hint(ui, "Help › Roll back FFmpeg goes back to the app's previous FFmpeg build. To use your own FFmpeg again, pick My FFmpeg in Settings › FFmpeg to use, or in the FFmpeg menu at the top right.");
+            hint(ui, ffenc::updater::history::BTBN_SOURCE_HELP);
+            ui.hyperlink_to("BtbN FFmpeg-Builds on GitHub", ffenc::updater::sources::BTBN_RELEASES_URL);
+            hint(ui, "Settings › App-managed FFmpeg version keeps the last few app-managed builds and can download an older BtbN build. Help › Roll back FFmpeg opens that list. To use your own FFmpeg again, pick My FFmpeg in Settings › FFmpeg to use, or in the FFmpeg menu at the top right.");
             match &self.message {
                 Some(Ok(m)) => {
                     ui.colored_label(crate::ui::theme::c().ok, m);

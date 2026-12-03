@@ -7,6 +7,8 @@ use super::{UpdateChannel, UpdateSource};
 use crate::ffmpeg::version::{display_version, parse_iso_date, parse_version, FfVersion};
 
 pub const BTBN_API: &str = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest";
+pub const BTBN_RELEASES_API: &str = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases?per_page=30";
+pub const BTBN_RELEASES_URL: &str = "https://github.com/BtbN/FFmpeg-Builds/releases";
 pub const BTBN_RELEASES_PAGE: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest";
 pub const GYAN_PAGE: &str = "https://www.gyan.dev/ffmpeg/builds/";
 pub const GYAN_RELEASE_VERSION: &str = "https://www.gyan.dev/ffmpeg/builds/release-version";
@@ -44,6 +46,8 @@ pub struct AvailableBuild {
 
 #[derive(Deserialize)]
 struct GhRelease {
+    #[serde(default)]
+    tag_name: Option<String>,
     published_at: Option<String>,
     html_url: Option<String>,
     #[serde(default)]
@@ -70,6 +74,26 @@ pub fn parse_btbn_stable_name(name: &str) -> Option<(u32, u32)> {
     }
     let (maj, min) = a.split_once('.')?;
     Some((maj.parse().ok()?, min.parse().ok()?))
+}
+
+/// "ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip" or "ffmpeg-n8.1.4-win64-gpl-8.1.zip".
+/// Rejects shared, LGPL, master, and the floating *-latest-* names.
+pub fn parse_btbn_versioned_name(name: &str) -> Option<String> {
+    let rest = name.strip_prefix("ffmpeg-n")?.strip_suffix(".zip")?;
+    if rest.contains("shared") || rest.contains("lgpl") || rest.contains("-latest-") {
+        return None;
+    }
+    let (ver, _) = rest.split_once("-win64-gpl")?;
+    if ver.is_empty() || !ver.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(format!("n{ver}"))
+}
+
+/// Date from an autobuild tag such as "autobuild-2026-11-30-12-45".
+pub fn parse_autobuild_tag_date(tag: &str) -> Option<(i32, u32, u32)> {
+    let rest = tag.strip_prefix("autobuild-")?;
+    parse_iso_date(&rest.get(0..10)?.replace('_', "-"))
 }
 
 fn sha_from_digest(d: &Option<String>) -> Option<String> {
@@ -140,6 +164,59 @@ pub fn parse_btbn_release(json: &str, channel: UpdateChannel) -> Result<Availabl
             })
         }
     }
+}
+
+/// How many distinct older BtbN win64 GPL static builds to offer.
+pub const HISTORY_LIMIT: usize = 8;
+
+/// Distinct win64 GPL static `n*` builds from autobuild releases (not the floating `latest` tag).
+/// Newest first. BtbN keeps about the last 14 daily builds, plus the last build of each month
+/// for two years — builds that have been pruned simply do not appear.
+pub fn parse_btbn_history(json: &str) -> Result<Vec<AvailableBuild>, String> {
+    let rels: Vec<GhRelease> = serde_json::from_str(json).map_err(|e| format!("Unexpected GitHub API response: {e}"))?;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for rel in &rels {
+        let tag = rel.tag_name.as_deref().unwrap_or("");
+        if tag.is_empty() || tag == "latest" {
+            continue;
+        }
+        let page_url = rel.html_url.clone().unwrap_or_else(|| format!("{BTBN_RELEASES_URL}/tag/{tag}"));
+        let rel_date = rel.published_at.as_deref().and_then(parse_iso_date).or_else(|| parse_autobuild_tag_date(tag));
+        for a in &rel.assets {
+            let Some(raw) = parse_btbn_versioned_name(&a.name) else { continue };
+            if !seen.insert(raw.clone()) {
+                continue;
+            }
+            let date = a.updated_at.as_deref().and_then(parse_iso_date).or(rel_date);
+            let raw_dated = match date {
+                Some((y, m, d)) => {
+                    let stamp = format!("{y:04}{m:02}{d:02}");
+                    if raw.contains(&stamp) { raw } else { format!("{raw}-{stamp}") }
+                }
+                None => raw,
+            };
+            let version = parse_version(&raw_dated);
+            let (maj, min, _) = version.semver.unwrap_or((0, 0, 0));
+            out.push(AvailableBuild {
+                source: UpdateSource::BtbN,
+                channel: UpdateChannel::Stable,
+                label: display_version(&version),
+                version,
+                url: a.browser_download_url.clone(),
+                asset_name: a.name.clone(),
+                size: a.size,
+                sha256: sha_from_digest(&a.digest),
+                archive: ArchiveKind::Zip,
+                notes_url: if maj > 0 { format!("https://github.com/FFmpeg/FFmpeg/blob/release/{maj}.{min}/Changelog") } else { "https://github.com/FFmpeg/FFmpeg/commits".into() },
+                page_url: page_url.clone(),
+            });
+            if out.len() >= HISTORY_LIMIT {
+                return Ok(out);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Build description for gyan.dev from its version file (+ optional .sha256 text).
@@ -219,6 +296,42 @@ mod tests {
         assert!(b.version.git);
         assert_eq!(b.label, "git master built 2026-10-31");
         assert_eq!(b.size, Some(201661328));
+    }
+
+    #[test]
+    fn versioned_asset_names() {
+        assert_eq!(parse_btbn_versioned_name("ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip"), Some("n9.1-7-gb19b76de55".into()));
+        assert_eq!(parse_btbn_versioned_name("ffmpeg-n8.1.4-win64-gpl-8.1.zip"), Some("n8.1.4".into()));
+        assert_eq!(parse_btbn_versioned_name("ffmpeg-n9.0.2-39-g7adfbe40dc-win64-gpl-9.0.zip"), Some("n9.0.2-39-g7adfbe40dc".into()));
+        assert_eq!(parse_btbn_versioned_name("ffmpeg-n9.1-latest-win64-gpl-9.1.zip"), None);
+        assert_eq!(parse_btbn_versioned_name("ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip"), None);
+        assert_eq!(parse_btbn_versioned_name("ffmpeg-N-129473-g979c397ce7-win64-gpl.zip"), None);
+        assert_eq!(parse_autobuild_tag_date("autobuild-2026-11-30-12-45"), Some((2026, 11, 30)));
+    }
+
+    #[test]
+    fn btbn_history_skips_latest_and_dedupes() {
+        let json = r#"[
+          {"tag_name":"latest","published_at":"2026-12-03T14:03:05Z","html_url":"https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest",
+           "assets":[{"name":"ffmpeg-n9.1-latest-win64-gpl-9.1.zip","browser_download_url":"https://x/latest.zip","size":1,"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]},
+          {"tag_name":"autobuild-2026-12-03-12-48","published_at":"2026-12-03T12:49:37Z","html_url":"https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-12-03-12-48",
+           "assets":[
+             {"name":"ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip","browser_download_url":"https://x/n917.zip","size":10,"digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","updated_at":"2026-12-03T12:48:00Z"},
+             {"name":"ffmpeg-n8.1.4-win64-gpl-8.1.zip","browser_download_url":"https://x/n814.zip","size":8}
+           ]},
+          {"tag_name":"autobuild-2026-11-28-13-45","published_at":"2026-11-28T13:46:40Z","html_url":"https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-11-28-13-45",
+           "assets":[
+             {"name":"ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip","browser_download_url":"https://x/dup.zip","size":10},
+             {"name":"ffmpeg-n9.1-6-gb2efecda3d-win64-gpl-9.1.zip","browser_download_url":"https://x/n916.zip","size":9}
+           ]}
+        ]"#;
+        let v = parse_btbn_history(json).unwrap();
+        assert_eq!(v.len(), 3, "{:?}", v.iter().map(|b| &b.asset_name).collect::<Vec<_>>());
+        assert_eq!(v[0].asset_name, "ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip");
+        assert_eq!(v[0].label, "n9.1 built 2026-12-03");
+        assert_eq!(v[1].asset_name, "ffmpeg-n8.1.4-win64-gpl-8.1.zip");
+        assert_eq!(v[2].asset_name, "ffmpeg-n9.1-6-gb2efecda3d-win64-gpl-9.1.zip");
+        assert_eq!(v[2].label, "n9.1 built 2026-11-28");
     }
 
     #[test]

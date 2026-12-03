@@ -4,12 +4,14 @@
 //! * `install` – download, SHA-256 verify, extract, swap-in with backup, roll back
 
 pub mod app;
+pub mod history;
 pub mod install;
 pub mod sources;
 
 use serde::{Deserialize, Serialize};
 
 pub use sources::{AvailableBuild, ArchiveKind};
+pub use history::{BuildMeta, KeptBuild, KEEP_BUILDS, BTBN_SOURCE_HELP};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum UpdateSource {
@@ -67,3 +69,10 @@ pub fn check(source: UpdateSource, channel: UpdateChannel) -> Result<AvailableBu
         }
     }
 }
+
+/// Distinct older win64 GPL static builds still published as BtbN autobuild releases.
+pub fn list_btbn_history() -> Result<Vec<AvailableBuild>, String> {
+    let json = install::fetch_text(sources::BTBN_RELEASES_API)?;
+    sources::parse_btbn_history(&json)
+}
+

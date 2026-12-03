@@ -1,7 +1,7 @@
 //! Where the app-managed FFmpeg lives (the copy the app downloads, updates and rolls back; not
 //! the user's own FFmpeg folder). Default: `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. The user can choose
 //! another folder in Settings (0.6.0-dev.3 / 0.5.2); the managed copy is then `<folder>\bin`, with
-//! the rollback backup in `<folder>\bin.previous` and update staging next to them.
+//! the kept older builds in `<folder>\versions\…`, a rollback backup in `<folder>\bin.previous`, and update staging next to them.
 //!
 //! The location is a process-wide value set from the settings at startup and when it changes, so
 //! the updater, rollback, update checks and "app-managed vs own folder" detection all follow it.
@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 
 /// Folders that make up a managed copy (moved together).
-pub const PARTS: [&str; 2] = ["bin", "bin.previous"];
+pub const PARTS: [&str; 3] = ["bin", "bin.previous", "versions"];
 /// Space needed when there is no copy yet (download + extraction + backup), bytes.
 pub const FRESH_NEED: u64 = 600 * 1024 * 1024;
 const MARGIN: u64 = 64 * 1024 * 1024;
@@ -292,7 +292,7 @@ fn copy_tree(from: &Path, to: &Path, files: &mut usize, bytes: &mut u64) -> Resu
 }
 
 /// Move the managed copy from `old_root` to `new_root`: copy `bin` (and the rollback backup
-/// `bin.previous`) to the new folder, check that the copied FFmpeg runs (`verify` gets the new bin
+/// `bin.previous` and any kept `versions`) to the new folder, check that the copied FFmpeg runs (`verify` gets the new bin
 /// folder), then delete the old copy. If anything fails before the old copy is deleted, everything
 /// created at the new location is removed again and the old copy is untouched.
 pub fn move_copy(old_root: &Path, new_root: &Path, verify: &dyn Fn(&Path) -> Result<(), String>) -> Result<MoveReport, String> {

@@ -344,6 +344,12 @@ pub struct Settings {
     /// Version the user skipped ("Skip this version"), e.g. "1.2.0". Empty = none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub skipped_app_version: String,
+    /// Newest FFmpeg build the user skipped ("Skip this version"), e.g. "n9.1 built 2026-12-03".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub skipped_ffmpeg_build: String,
+    /// The user chose to stay on an older app-managed FFmpeg (roll back / Use this version).
+    #[serde(default)]
+    pub ffmpeg_hold: bool,
     /// Keep ffmpeg_error*.log even when the job succeeds.
     pub keep_logs_on_success: bool,
     /// Unsaved form state per preset id (edited values and/or the files of the current run).
@@ -425,6 +431,8 @@ impl Default for Settings {
             auto_check_app_updates: true,
             last_app_update_check: 0,
             skipped_app_version: String::new(),
+            skipped_ffmpeg_build: String::new(),
+            ffmpeg_hold: false,
             keep_logs_on_success: false,
             drafts: BTreeMap::new(),
             last_preset: String::new(),

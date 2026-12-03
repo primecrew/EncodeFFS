@@ -540,8 +540,8 @@ File › Settings › Window layout › **Remember window layout** (on by defaul
   `%APPDATA%\PrimeCrew Software\Encode FFS\layout.json`. If it is missing, old or damaged, the defaults are used; settings are not affected.
 
 ## App-managed FFmpeg location (0.5.2)
-File › Settings › **App-managed FFmpeg location**: where the FFmpeg the app downloads and updates lives (with its
-`bin.previous` backup for Roll back). Your own FFmpeg folder (Settings › FFmpeg to use › My FFmpeg) is a separate thing.
+File › Settings › **App-managed FFmpeg location**: where the FFmpeg the app downloads and updates lives (with older
+builds in `versions` for Roll back). Your own FFmpeg folder (Settings › FFmpeg to use › My FFmpeg) is a separate thing.
 - Default `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. If you already had a copy in the previous `%LOCALAPPDATA%\FFmpegEncoder\ffmpeg` folder, it is copied there on first run (the old folder is left as a backup). A custom location you chose is left where it is. The FFmpeg in use and your own FFmpeg folder are not touched.
 - Shows the current folder. Type or **Browse…** for a folder, then **Change…**; **Reset to default** goes back.
   Applies immediately (not with Save) and is stored as `managed_ffmpeg_dir` in the settings file.
@@ -560,8 +560,10 @@ File › Settings › **App-managed FFmpeg location**: where the FFmpeg the app 
 Looks on GitHub (`primecrew/EncodeFFS`) for the latest release (drafts and pre-releases are skipped). **Automatically check for updates** in File › Settings… › Updates is on by default, at most once a day; you can turn it off. A bar offers **Update now**, **Skip this version** and **Later**, with a link to the release notes. Installed copies download `EncodeFFS-vX.Y.Z-setup.exe`, check it against `EncodeFFS-vX.Y.Z-SHA256SUMS.txt`, quit, and run the setup into the same folder (a Windows prompt appears if the app was installed for everyone). Portable copies download the zip, keep settings, layout, presets and logs, and restart. Updating is disabled while jobs are running. This is separate from FFmpeg updates below.
 
 ## FFmpeg updates (Help › Check for FFmpeg updates…)
-- **Sources:** BtbN (GitHub, win64 GPL, default) or gyan.dev (essentials). **Channels:** Stable (latest release branch,
-  e.g. n9.0 / 9.0.2) or Latest (git master).
+- **Sources:** BtbN (default) — the Windows 64-bit GPL static **n…** zips from
+  [github.com/BtbN/FFmpeg-Builds/releases](https://github.com/BtbN/FFmpeg-Builds/releases) — or gyan.dev (essentials).
+  You can download the same BtbN zip yourself and point Settings › FFmpeg to use › My FFmpeg at that folder.
+  **Channels:** Stable (latest release branch, e.g. n9.1 / 9.0.2) or Latest (git master).
 - Shows installed vs newest, links to release notes and build page.
 - Downloads over HTTPS (rustls), verifies SHA-256 (BtbN: GitHub asset digest; gyan: published `.sha256`), extracts
   only `ffmpeg.exe`/`ffprobe.exe`/`ffplay.exe` (zip or 7z), tests the new ffmpeg has libx264+aac, then swaps
@@ -570,8 +572,14 @@ Looks on GitHub (`primecrew/EncodeFFS`) for the latest release (drafts and pre-r
   folder is never modified** (0.5.4; earlier versions offered an optional in-place update). Blocked
   while jobs run.
 - If your FFmpeg lacks the encoder for a job (for example AV1) but the app-managed copy has it, that encode runs with the app-managed FFmpeg and the **Using:** line says so. Your folder setting is not changed. If the app-managed copy is not installed yet, you are asked: “Your FFmpeg doesn't support AV1. Download the current FFmpeg build?” Download goes only to the app-managed folder.
-- The previous managed build is kept in `<bin>.previous`; **Help › Roll back FFmpeg** swaps back (one
-  generation, app-managed copy only).
+- The app keeps the current managed build plus up to two older ones (three in all) in `<managed root>\versions`.
+  **Settings › App-managed FFmpeg version** and **Help › Roll back FFmpeg…** list them. If none are kept locally,
+  you can download an older BtbN autobuild still on GitHub (about the last 14 daily builds, plus monthly builds for
+  two years). Your own FFmpeg folder is never changed.
+- If you stay on an older app-managed build, the update bar says so and offers **Skip this version** rather than
+  nagging every launch. **Automatically check for FFmpeg updates** stays on by default.
+- If an encode fails with the app-managed FFmpeg and a previous build is kept, the failure message mentions rollback
+  (it does not block the job).
 - **Automatic check:** when the app starts it looks for a newer FFmpeg at most once a day and shows a notice if
   there is one. Nothing installs without a click.
   - It only runs for the **app-managed copy** (the FFmpeg the app downloaded). With **your own FFmpeg folder**

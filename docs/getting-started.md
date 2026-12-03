@@ -5,7 +5,7 @@
 ## What you need
 
 - Windows 10 or 11 (64-bit).
-- `ffmpeg.exe` and `ffprobe.exe`. Use a copy you already have (for example `C:\ffmpeg\bin`), or let the app download one for you.
+- `ffmpeg.exe` and `ffprobe.exe`. Use a copy you already have (for example `C:\ffmpeg\bin`), or let the app download one for you. The download is the Windows 64-bit GPL static build (the n… zip) from [BtbN's FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases). You can also get that zip yourself and choose the folder in Settings › FFmpeg to use › My FFmpeg.
 
 ## Install
 

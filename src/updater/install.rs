@@ -282,8 +282,17 @@ pub fn run_update(build: &AvailableBuild, target_bin: &Path, stage: &dyn Fn(Stag
             return Err("Update cancelled".into());
         }
         stage(Stage::Installing);
+        let root = parent;
+        // Keep the previous app-managed copy in versions/ (never the user's own folder:
+        // this only writes under the install target's parent).
+        let _ = super::history::prepare_install(root, target_bin);
         install_files(&new_dir, target_bin, &names)?;
-        let backup = if has_backup(target_bin) {
+        let _ = super::history::record_installed(root, &super::history::meta_from_build(build));
+        let kept = super::history::list_kept(root);
+        let older = kept.iter().filter(|b| !b.current).count();
+        let backup = if older > 0 {
+            format!(" Previous build(s) kept ({older} of {} older slots) in {}.", super::history::KEEP_BUILDS.saturating_sub(1), super::history::versions_dir(root).display())
+        } else if has_backup(target_bin) {
             format!(" Previous version kept in {}.", backup_dir_for(target_bin).display())
         } else {
             String::new()

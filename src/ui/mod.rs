@@ -6,6 +6,7 @@ pub mod common;
 pub mod app_update;
 pub mod fallback;
 pub mod ffchoice;
+pub mod ffmpeg_versions;
 pub mod shot;
 pub mod finished;
 pub mod header;
@@ -28,10 +29,11 @@ use eframe::egui::{self, RichText};
 use ffenc::ffmpeg::locate::{self, FfPaths};
 use ffenc::ffmpeg::runner::{full_args, JobSpec, JobStatus, PostAction, Queue};
 use ffenc::output_guard::{self, Choice, Conflict, Outcome, Reason, Target, WhenExists};
-use ffenc::ffmpeg::version::{self, compare, FfmpegCheck, Verdict};
+use ffenc::ffmpeg::version::{self, FfmpegCheck};
 use ffenc::presets::{self as pstore, Preset};
 use ffenc::settings::{self, CheckTrigger, FfmpegInUse, Settings};
-use ffenc::updater::{install, AvailableBuild};
+use ffenc::updater::AvailableBuild;
+use ffenc::updater::history as ffhist;
 use ffenc::cmdline::{self, Shell};
 use ffenc::util::{fmt_hms, now_unix};
 
@@ -341,6 +343,7 @@ pub struct App {
     show_help: bool,
     settings_edit: Option<Settings>,
     updater: UpdaterUi,
+    ff_versions: ffmpeg_versions::VersionsUi,
     app_update: app_update::AppUpdateUi,
     fallback_prompt: Option<FallbackPrompt>,
     show_about: bool,
@@ -349,6 +352,8 @@ pub struct App {
     locate: Option<LocateDlg>,
     startup_check: Option<Bg<Result<AvailableBuild, String>>>,
     update_banner: Option<String>,
+    update_banner_held: bool,
+    update_banner_skip: String,
     rollback_confirm: bool,
     source: source::SourcePanel,
     /// Run requested while the form was still probing: retry until this deadline.
@@ -473,7 +478,7 @@ const RESET_LAYOUT_HELP: &str = "Puts the window back to the default size, cente
 const REMEMBER_RECENT_FOLDERS_HELP: &str = "How many recently used folders to offer on Remux, Batch re-encode, and Custom (folder mode). The Settings default folder is always first in the list. 0 means don't remember any. Maximum 20. Default 4.";
 const OWN_FOLDER_NOTE: &str = "Doesn't apply: you're using your own FFmpeg folder, so the app never checks for FFmpeg updates by itself. This option only matters for the copy the app downloads. Help › Check for FFmpeg updates… still works and can download an app-managed copy.";
 const AUTO_APP_UPDATE_HELP: &str = "On (the default): when the app starts it looks on GitHub for a newer Encode FFS, at most once a day, and only shows a notice; it never installs anything without asking. Off: the app never looks by itself. Help › Check for updates… always works.";
-const FFMPEG_AUTO_CHECK_HELP: &str = "On (the default): when the app starts it looks online for a newer FFmpeg, at most once a day, and only shows a notice; it never installs anything without asking. Only applies to the copy the app downloads. Help › Check for FFmpeg updates… always works.";
+const FFMPEG_AUTO_CHECK_HELP: &str = "On (the default): when the app starts it looks online for a newer FFmpeg, at most once a day, and only shows a notice; it never installs anything without asking. Skip this version hides that build. Only applies to the copy the app downloads. Help › Check for FFmpeg updates… always works.";
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, startup: Option<layout::Startup>) -> Self {
@@ -600,6 +605,7 @@ impl App {
             show_help: false,
             settings_edit: None,
             updater: UpdaterUi::default(),
+            ff_versions: ffmpeg_versions::VersionsUi::default(),
             app_update: app_update::AppUpdateUi::default(),
             fallback_prompt: None,
             mloc: managed_loc::ManagedLocUi::default(),
@@ -615,6 +621,8 @@ impl App {
             locate: None,
             startup_check: None,
             update_banner: None,
+            update_banner_held: false,
+            update_banner_skip: String::new(),
             rollback_confirm: false,
             source: Default::default(),
             pending_run: None,
@@ -822,6 +830,27 @@ impl App {
             Err(e) => self.error = Some(e),
         }
     }
+
+
+    fn apply_ff_version_event(&mut self, ctx: &egui::Context, ev: ffmpeg_versions::Event) {
+        match ev {
+            ffmpeg_versions::Event::None => {}
+            ffmpeg_versions::Event::Switched { label } => {
+                self.settings.ffmpeg_hold = true;
+                self.save_settings();
+                self.refresh_ffmpeg(ctx);
+                self.update_banner = None;
+                self.queue.log(format!("Now using app-managed FFmpeg {label}. Your own FFmpeg folder was not changed."));
+                self.rollback_confirm = false;
+            }
+            ffmpeg_versions::Event::Failed(e) => self.error = Some(e),
+            ffmpeg_versions::Event::Download(b) => {
+                self.updater.hold_after_install = true;
+                self.updater.start_install(ctx, b);
+            }
+        }
+    }
+
 
     fn ff_version(&self) -> Option<&str> {
         self.ff_check.as_ref().and_then(|r| r.as_ref().ok()).map(|c| c.version.as_str())
@@ -1361,8 +1390,8 @@ impl App {
                     ui.close_menu();
                 }
                 // only the app-managed copy can be rolled back; the user's own FFmpeg is never touched
-                let can_rb = self.ff.as_ref().map(|f| locate::is_managed_dir(&f.bin_dir, &locate::managed_bin()) && install::has_backup(&f.bin_dir)).unwrap_or(false);
-                if ui.add_enabled(can_rb, egui::Button::new("Roll back FFmpeg to previous version…")).on_disabled_hover_text("Available only when the app-managed FFmpeg is in use and has a previous version.").clicked() {
+                let can_rb = self.ff.as_ref().map(|f| f.is_app_managed() && ffhist::has_older(&locate::managed_root())).unwrap_or(false);
+                if ui.add_enabled(can_rb, egui::Button::new("Roll back FFmpeg…")).on_disabled_hover_text("Available when the app-managed FFmpeg is in use and an older build is kept. You can also download an older BtbN build in Settings.").clicked() {
                     self.rollback_confirm = true;
                     ui.close_menu();
                 }
@@ -1425,17 +1454,31 @@ impl App {
             }
         }
         let mut dismiss = false;
+        let mut skip = false;
         if let Some(b) = &self.update_banner {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.colored_label(crate::ui::theme::c().warn, format!("ℹ {b}"));
-                if ui.small_button("Open updater").clicked() {
+                if self.update_banner_held {
+                    if ui.small_button("Use the newest").clicked() {
+                        self.updater.open_and_check(ctx, &self.settings);
+                        dismiss = true;
+                    }
+                } else if ui.small_button("Open updater").clicked() {
                     self.updater.open_and_check(ctx, &self.settings);
+                    dismiss = true;
+                }
+                if ui.small_button("Skip this version").on_hover_text("Don't offer this FFmpeg build again. A still-newer build will still be offered. Help › Check for FFmpeg updates… can still install it.").clicked() {
+                    skip = true;
                     dismiss = true;
                 }
                 if ui.small_button("Dismiss").clicked() {
                     dismiss = true;
                 }
             });
+        }
+        if skip {
+            self.settings.skipped_ffmpeg_build = self.update_banner_skip.clone();
+            self.save_settings();
         }
         if dismiss {
             self.update_banner = None;
@@ -1843,7 +1886,7 @@ impl App {
                         self.first_run_dismissed = true;
                     }
                 });
-                hint(ui, "Downloads go to the app-managed folder (nothing is installed system-wide). Change this later in File › Settings or Help › Locate FFmpeg folder.");
+                hint(ui, "Downloads go to the app-managed folder (nothing is installed system-wide). The build is the Windows 64-bit GPL static n… zip from BtbN on GitHub (github.com/BtbN/FFmpeg-Builds/releases). Change this later in File › Settings or Help › Locate FFmpeg folder.");
             });
             if let Some(d) = use_dir {
                 self.settings.ffmpeg_bin_path = d.to_string_lossy().into_owned();
@@ -1878,37 +1921,28 @@ impl App {
                     Err(e) => self.queue.log(e),
                 }
             }
+            self.settings.ffmpeg_hold = self.updater.hold_after_install;
+            if !self.updater.hold_after_install {
+                self.settings.skipped_ffmpeg_build.clear();
+            }
+            self.updater.hold_after_install = false;
             self.save_settings();
             self.refresh_ffmpeg(ctx);
             self.update_banner = None;
         }
 
-        // rollback
+        // rollback: pick a kept app-managed build
         if self.rollback_confirm {
-            let mut go = false;
-            let mut no = false;
-            let bin = self.ff.as_ref().map(|f| f.bin_dir.clone()).filter(|b| locate::is_managed_dir(b, &locate::managed_bin()));
-            common::fit(egui::Window::new("Roll back FFmpeg").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]), ctx, true).show(ctx, |ui| {
-                if let Some(b) = &bin {
-                    ui.label(format!("Swap the binaries in\n{}\nwith the previous version in\n{}?", b.display(), install::backup_dir_for(b).display()));
-                    hint(ui, "Running it again swaps back.");
-                }
-                ui.horizontal(|ui| {
-                    go = ui.add_enabled(!self.queue.is_busy(), egui::Button::new("Roll back")).clicked();
-                    no = ui.button("Cancel").clicked();
-                });
+            let mut ev = ffmpeg_versions::Event::None;
+            let mut close = false;
+            common::fit(egui::Window::new("Roll back FFmpeg").collapsible(false).resizable(true).default_width(640.0).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]), ctx, true).show(ctx, |ui| {
+                ui.label("Choose a previous app-managed FFmpeg to use. Your own FFmpeg folder is not changed.");
+                let (e, c) = self.ff_versions.rollback_dialog(ui, self.queue.is_busy());
+                ev = e;
+                close = c;
             });
-            if go {
-                if let Some(b) = bin {
-                    match install::rollback(&b) {
-                        Ok(()) => self.queue.log(format!("Rolled back FFmpeg in {}", b.display())),
-                        Err(e) => self.error = Some(e),
-                    }
-                    self.refresh_ffmpeg(ctx);
-                }
-                self.rollback_confirm = false;
-            }
-            if no {
+            self.apply_ff_version_event(ctx, ev);
+            if close {
                 self.rollback_confirm = false;
             }
         }
@@ -2248,6 +2282,12 @@ impl App {
                     None
                 };
                 mloc_out = self.mloc.settings_ui(ui, blocked);
+                if std::env::var("FFENC_GUIDE_SETTINGS_SCROLL").ok().as_deref() == Some("ffmpeg-versions") {
+                    ui.scroll_to_cursor(Some(egui::Align::TOP));
+                }
+                common::section(ui, "App-managed FFmpeg version");
+                let ffv_ev = self.ff_versions.settings_section(ui, ctx, self.queue.is_busy(), self.updater.busy());
+                self.apply_ff_version_event(ctx, ffv_ev);
                 common::section(ui, "Encoding hardware");
                 {
                     let managed = locate::bin_dir_ok(&locate::managed_bin()).then(FallbackPrompt::managed_program);
@@ -2571,8 +2611,10 @@ impl App {
                     }
                     if let (Ok(b), Some(v)) = (r, self.ff_version()) {
                         let installed = version::parse_version(v);
-                        if compare(&installed, &b.version) == Verdict::UpdateAvailable {
-                            self.update_banner = Some(version::update_available_message(&installed, &b.version));
+                        if let Some(bn) = ffhist::update_banner(&installed, &b.version, &self.settings.skipped_ffmpeg_build, self.settings.ffmpeg_hold) {
+                            self.update_banner = Some(bn.text);
+                            self.update_banner_held = bn.held;
+                            self.update_banner_skip = bn.skip_key;
                         }
                     }
                 }

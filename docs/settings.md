@@ -31,7 +31,7 @@ Appearance changes apply straight away.
 Pick which FFmpeg the app uses. One click switches, and it applies straight away (no need to press Save).
 
 - **My FFmpeg**: your own FFmpeg folder, the one with `ffmpeg.exe` and `ffprobe.exe`. Type it or press **Browse…**. The app uses it as it is and **never changes or updates it**.
-- **App's FFmpeg**: a copy the app downloads for you and keeps up to date (from the first-start dialog, **Download…** here, or **Help › Check for FFmpeg updates…**). Updates only ever go into this copy.
+- **App's FFmpeg**: a copy the app downloads for you and keeps up to date (from the first-start dialog, **Download…** here, or **Help › Check for FFmpeg updates…**). Updates only ever go into this copy. Those downloads are the Windows 64-bit GPL static builds (the **n…** zips) from [BtbN's FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases) on GitHub. You can download the same zip yourself, unzip it, and point **My FFmpeg** at the folder that contains `ffmpeg.exe`. The app never changes that folder.
 
 Under each choice you see its version and what it can do, for example "Has HEVC, AV1 and AC3 · GPU: NVIDIA NVENC (H.264, HEVC, AV1)". The GPU part comes from the **Encoding hardware** check.
 
@@ -47,14 +47,22 @@ With no folder chosen at all, the app looks for an `ffmpeg` folder next to the a
 
 ### App-managed FFmpeg location
 
-By default the app-managed copy lives in `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. To keep it elsewhere (another drive or a network share), type or **Browse…** to a folder under **New location** and press **Change…**. If a copy is already there, the app offers to move it. **Reset to default** goes back. This applies straight away. One rollback backup (`bin.previous`) of the copy in use is kept for **Help › Roll back FFmpeg**.
+By default the app-managed copy lives in `%LOCALAPPDATA%\PrimeCrew Software\Encode FFS\ffmpeg`. To keep it elsewhere (another drive or a network share), type or **Browse…** to a folder under **New location** and press **Change…**. If a copy is already there, the app offers to move it. **Reset to default** goes back. This applies straight away. Older builds the app kept (see below) move with it.
+
+### App-managed FFmpeg version
+
+The app keeps the current build and up to two older ones (three in all) in a `versions` folder next to `bin`, and deletes older copies automatically. The list shows each as a release name and date, for example **n9.1 built 2026-12-03 (current)**. Pick one and press **Use this version**. **Help › Roll back FFmpeg…** opens the same list.
+
+If no older build is kept on this computer, **Download an older build** lists BtbN autobuilds that are still on GitHub (win64 GPL static n… zips). BtbN keeps about the last 14 daily builds, and the last build of each month for two years; a build that has been removed will not appear. You can also download a zip yourself from [github.com/BtbN/FFmpeg-Builds/releases](https://github.com/BtbN/FFmpeg-Builds/releases) and choose it as **My FFmpeg**.
+
+Your own FFmpeg folder is never changed.
 
 ### FFmpeg updates
 
-- **Help › Check for FFmpeg updates…** shows the installed and newest builds as a release name and build date, for example "n9.1 built 2026-12-03". A newer build of the same release counts as an update. Downloads are checked before they are used.
+- **Help › Check for FFmpeg updates…** shows the installed and newest builds as a release name and build date, for example "n9.1 built 2026-12-03". A newer build of the same release counts as an update. Downloads are checked before they are used. The default source is BtbN (the win64 GPL static n… zip from [FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases)); gyan.dev essentials is also offered.
 - **Source**: BtbN (default) or gyan.dev. **Channel**: Stable or Latest.
-- When you use the app-managed copy, the app checks for a newer build at most once a day and shows a notice, for example "A newer FFmpeg build is available: n9.1 built 2026-12-03 (you have n9.1 built 2026-11-30)." Nothing installs without a click. **Automatically check for FFmpeg updates** is on by default. Untick it to stop the automatic check and the notice.
-- **Help › Roll back FFmpeg to previous version…** swaps the app's copy back to the build it had before the last update. It doesn't switch to your own FFmpeg: use **FFmpeg to use › My FFmpeg** for that.
+- When you use the app-managed copy, the app checks for a newer build at most once a day and shows a notice, for example "A newer FFmpeg build is available: n9.1 built 2026-12-03 (you have n9.1 built 2026-11-30)." Nothing installs without a click. If you rolled back to an older kept build, the bar says "You're using an older FFmpeg you picked (…)." and offers **Use the newest** and **Skip this version** (that newest build is not offered again until a still-newer one appears). **Automatically check for FFmpeg updates** is on by default. Untick it to stop the automatic check and the notice.
+- **Help › Roll back FFmpeg…** lets you pick a previous app-managed build. It doesn't switch to your own FFmpeg: use **FFmpeg to use › My FFmpeg** for that.
 - Installing an update while you use your own FFmpeg switches to **App's FFmpeg**. Your folder is remembered and left as it is, so you can switch back.
 - If your own FFmpeg lacks an encoder a job needs (for example AV1) but the app-managed copy has it, that job uses the app-managed copy and the **Using:** line says so.
 

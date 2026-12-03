@@ -706,7 +706,11 @@ impl Queue {
             } else {
                 last
             };
-            return JobStatus::Failed(format!("FFmpeg exited with code {code}. {detail}{log_hint}"));
+            let mut msg = format!("FFmpeg exited with code {code}. {detail}{log_hint}");
+            if let Some(h) = crate::updater::history::job_rollback_hint(&job.program) {
+                msg = format!("{msg} {h}");
+            }
+            return JobStatus::Failed(msg);
         }
         let check = match &spec.post {
             PostAction::Publish { temp, .. } => Some(temp.clone()),

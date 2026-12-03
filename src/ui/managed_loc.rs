@@ -36,7 +36,7 @@ pub struct ManagedLocUi {
     task: Option<(Bg<Result<MoveReport, String>>, Pending)>,
 }
 
-pub const HELP: &str = "The FFmpeg the app downloads and keeps up to date (Help › Check for FFmpeg updates…), with its backup for Roll back. Not your own FFmpeg folder above. The default is in your user profile (%LOCALAPPDATA%); you can keep it on another drive or a network share instead.";
+pub const HELP: &str = "The FFmpeg the app downloads and keeps up to date (Help › Check for FFmpeg updates…). It comes from BtbN on GitHub (the Windows 64-bit GPL static n… zip). Older builds are kept here for Roll back. Not your own FFmpeg folder above. The default is in your user profile (%LOCALAPPDATA%); you can keep it on another drive or a network share instead.";
 
 fn rules() -> managed::Rules {
     managed::Rules {
