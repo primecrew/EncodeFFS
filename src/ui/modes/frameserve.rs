@@ -701,9 +701,6 @@ impl Mode for FrameserveMode {
             section(ui, "Audio");
             egui::Grid::new("fs_a").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 crate::ui::codecs_ui::audio_codec_ui(ui, "fsa", &mut st.audio, true, &cx.ff_status());
-                ui.label("");
-                show_conflicts(ui, st, &[ConflictKind::CopyIgnoresFilters]);
-                ui.end_row();
             });
         }
 

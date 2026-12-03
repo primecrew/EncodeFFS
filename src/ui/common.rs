@@ -769,8 +769,54 @@ pub fn audio_encode_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
     audio_filters_ui(ui, id, a);
 }
 
-/// Gain / compressor / loudness / limiter rows, in signal-chain order.
+/// Whether any advanced audio processing is turned on (for the collapsed-section hint).
+pub fn audio_processing_active(a: &AudioEncode) -> bool {
+    a.gain_db != 0.0 || a.compressor != CompressorPreset::None || a.loudness.is_on() || a.limiter.is_on()
+}
+
+/// Gain / compressor / loudness / limiter rows, in signal-chain order, under a
+/// default-collapsed **Advanced audio** header. Codec and bitrate stay outside.
 pub fn audio_filters_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
+    // Full-width block inside the parent 2-column Grid (same idea as conflict_warning_ui).
+    let (wrap_w, shift) = warning_strip(ui);
+    let top = ui.cursor().top();
+    let cell_left = ui.cursor().left();
+    let paint_left = cell_left - shift;
+    let paint_rect = egui::Rect::from_min_size(egui::pos2(paint_left, top), egui::vec2(wrap_w, 10_000.0));
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt((id, "adv_audio"))
+            .max_rect(paint_rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+
+    let active = audio_processing_active(a);
+    let guide = std::env::var("FFENC_GUIDE_ADVANCED_AUDIO").ok();
+    let mut header = egui::CollapsingHeader::new(RichText::new("Advanced audio").size(16.5).strong())
+        .id_salt((id, "adv_audio_hdr"))
+        .default_open(false);
+    if let Some(v) = guide.as_deref() {
+        // Screenshots: 1 = expanded, anything else (e.g. 0) = collapsed.
+        header = header.open(Some(v == "1"));
+    }
+    let body = header.show(&mut child, |ui| {
+        egui::Grid::new((id, "adv_audio_grid")).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            audio_filters_rows(ui, id, a);
+        });
+    });
+    if body.body_returned.is_none() && active {
+        child.add_space(2.0);
+        child.label(RichText::new(a.signal_chain_summary()).size(16.5));
+    }
+
+    let used_h = child.min_rect().height();
+    // Height only: a full-width allocate would stretch Grid column 1 and hide codec/bitrate.
+    ui.allocate_exact_size(egui::vec2(1.0, used_h), egui::Sense::hover());
+    ui.end_row();
+}
+
+/// The processing rows themselves (Gain, Compressor, Loudness, Limiter, signal-chain line).
+fn audio_filters_rows(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
     row_label_tip(ui, "Gain", crate::ui::option_tips::GAIN);
     ui.horizontal(|ui| {
         let r = ui.add_enabled(!a.loudness.is_on(), egui::DragValue::new(&mut a.gain_db).range(-30.0..=30.0).speed(0.1).suffix(" dB"));
@@ -1241,11 +1287,10 @@ pub fn conflict_warning_ui(ui: &mut Ui, c: &ffenc::cmd::conflicts::Conflict, sho
         });
     }
     let used_h = child.min_rect().height();
-    let pad = ui.spacing().item_spacing.x.max(4.0);
-    let cell_w = (ui.clip_rect().right() - pad - cell_left).max(ui.spacing().interact_size.x);
-    // Reserve this cell's height so the next Grid row is not drawn under the wrapped text.
+    // Reserve height only. Do not claim the full panel width: that would stretch
+    // column 1 of a 2-column Grid and push the controls in column 2 off-screen.
     // allocate_exact_size is legal inside a Grid; advance_cursor_after_rect is not and panics.
-    ui.allocate_exact_size(egui::vec2(cell_w, used_h), egui::Sense::hover());
+    ui.allocate_exact_size(egui::vec2(1.0, used_h), egui::Sense::hover());
     action
 }
 

@@ -285,6 +285,19 @@ pub fn detect(c: &Choices) -> Vec<Conflict> {
     out
 }
 
+
+/// Warning shown when “Keep original” audio is combined with gain, compressor, loudness or the limiter.
+pub fn copy_ignores_filters() -> Conflict {
+    Conflict {
+        kind: ConflictKind::CopyIgnoresFilters,
+        message: "Keep original audio: gain, compressor, loudness and the limiter can't be applied to copied audio and are ignored.".into(),
+        fix: Some(Fix {
+            button: "Turn off gain, compressor, loudness and the limiter",
+            hint: "Sets gain to 0 dB, the compressor to none, and loudness and the limiter off, because those filters cannot be applied to copied audio. The audio setting stays “Keep original”.",
+        }),
+    }
+}
+
 /// Codec / container warnings shared by Re-encode, Batch, Join, Custom and Frameserver.
 pub fn codec_container_conflicts(video: &VideoEncode, audio: &AudioEncode, output: &Path) -> Vec<Conflict> {
     let mut out = vec![];
@@ -313,14 +326,7 @@ pub fn codec_container_conflicts(video: &VideoEncode, audio: &AudioEncode, outpu
         }
     }
     if audio.codec == AudioCodec::Copy && audio.filter_chain().is_some() {
-        out.push(Conflict {
-            kind: ConflictKind::CopyIgnoresFilters,
-            message: "Keep original audio: gain, compressor, loudness and the limiter can't be applied to copied audio and are ignored.".into(),
-            fix: Some(Fix {
-                button: "Turn off gain, compressor, loudness and the limiter",
-                hint: "Sets gain to 0 dB, the compressor to none, and loudness and the limiter off, because those filters cannot be applied to copied audio. The audio setting stays “Keep original”.",
-            }),
-        });
+        out.push(copy_ignores_filters());
     }
     out
 }

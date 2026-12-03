@@ -52,7 +52,7 @@ The queue shows each job's progress. If you turned on **Normalise loudness**, th
 ## Loudness, deinterlace and resize
 
 - **Normalise loudness** (in the Audio section, off by default) matches the finished level to a LUFS target. Choose a target from the drop-down, or **Custom…** to type a LUFS value. The **?** button explains LUFS, the targets, true peak, loudness range, and how Gain and the limiter fit in. When this is on, Gain is not applied.
-- **Limit peaks** (off by default) is a hard limiter at the end of the chain. Set the **Ceiling** (default -1 dB). Use it with Gain as a hard limit with boost, or as a safety net after loudness. The Audio section shows the steps in order, with a **Signal chain** line of the ones that are on.
+- **Limit peaks** (off by default) is a hard limiter at the end of the chain. Set the **Ceiling** (default -1 dB). Use it with Gain as a hard limit with boost, or as a safety net after loudness. These sit under **Advanced audio** in the Audio section, collapsed by default. If any processing is on while the section is closed, the **Signal chain** line still shows under the heading.
 - **Deinterlace** runs on files detected as interlaced, including a short frame scan when ffprobe is unsure. If a DVD rip still looks combed, tick **Deinterlace anyway**.
 - **Resize** keeps the display shape. Anamorphic DVD sources use that shape (for example 720×480 4:3 becomes 1440×1080), not the stored pixel size.
 

@@ -626,6 +626,8 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_CLICK=<x>,<y>[;<x>,<y>] click there (points) one after another, e.g. to open a menu;
 //                                     the pointer then rests on the last point
 //   FFENC_GUIDE_HOVER=<x>,<y>         keep the pointer there without clicking (shows tooltips)
+//   FFENC_GUIDE_ADVANCED_AUDIO=1      expand the Advanced audio section (0 = keep it collapsed)
+//   FFENC_GUIDE_LOUDNESS_HELP=1       open the Loudness help popup
 
 /// Run the real app for a guide screenshot.
 pub fn run_guide(out: &Path) -> eframe::Result<()> {

@@ -10,8 +10,8 @@ use ffenc::ffmpeg::locate::FfPaths;
 use ffenc::ffmpeg::probe::MediaInfo;
 
 use super::common::{
-    apply_bitrate_menu, audio_filters_ui, bitrate_menu_selection, bitrate_ui, bitrate_ui_ex, hint, named, num_u32,
-    show_custom_bitrate_field, video_encode_ui, warn, BitrateMenu,
+    apply_bitrate_menu, audio_filters_ui, bitrate_menu_selection, bitrate_ui, bitrate_ui_ex, conflict_warning_ui, hint,
+    named, num_u32, show_custom_bitrate_field, video_encode_ui, warn, BitrateMenu, ConflictAction,
 };
 use super::option_tips;
 
@@ -427,7 +427,19 @@ pub fn audio_codec_ui_ex(ui: &mut Ui, id: &str, a: &mut AudioEncode, allow_copy:
                 audio_filters_ui(ui, id, a);
             }
         }
-        AudioCodec::Copy => {}
+        AudioCodec::Copy => {
+            // Keep this warning outside Advanced audio so it stays visible when that section is collapsed.
+            if show_filters && a.filter_chain().is_some() {
+                let c = ffenc::cmd::conflicts::copy_ignores_filters();
+                if let ConflictAction::Fix(_) = conflict_warning_ui(ui, &c, false) {
+                    a.gain_db = 0.0;
+                    a.compressor = ffenc::cmd::common::CompressorPreset::None;
+                    a.loudness.enabled = false;
+                    a.limiter.enabled = false;
+                }
+                ui.end_row();
+            }
+        }
     }
 }
 
