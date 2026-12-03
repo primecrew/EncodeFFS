@@ -87,6 +87,6 @@ Tab moves between controls and Esc closes dialogs.
 
 ![A bar under the header: Encode FFS 1.2.0 is available (you have 1.1.0), with Update now, Skip this version, Later, and a Release notes link.](images/update-bar.png)
 
-If the app hits an unexpected error, it writes a crash log in the logs folder and tells you where it is. **Help › Open logs folder** opens that folder. Nothing is sent anywhere.
+If the app hits an unexpected error, it writes a crash log in the logs folder and tells you where it is. **Help › Open logs folder** opens that folder. Nothing is sent anywhere. **Help › About** shows the version, with a link to the project on GitHub (**Help › Encode FFS on GitHub** opens the same page).
 
 Next: [Single-file presets](single-file-presets.md)

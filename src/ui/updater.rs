@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, Color32, RichText};
 use ffenc::ffmpeg::locate::{managed_bin, FfPaths, FfSource};
-use ffenc::ffmpeg::version::{compare, parse_version, Verdict};
+use ffenc::ffmpeg::version::{compare, display_version, parse_version, Verdict};
 use ffenc::settings::Settings;
 use ffenc::updater::install::{self, Stage};
 use ffenc::updater::{self, AvailableBuild, UpdateChannel, UpdateSource};
@@ -103,7 +103,7 @@ impl UpdaterUi {
                 ui.vertical(|ui| {
                     match (ff, ff_version) {
                         (Some(f), Some(v)) => {
-                            ui.label(RichText::new(v).strong());
+                            ui.label(RichText::new(display_version(&parse_version(v))).strong()).on_hover_text(v);
                             hint(ui, format!("{} ({})", f.bin_dir.display(), f.source.label()));
                         }
                         (Some(f), None) => {
@@ -146,7 +146,7 @@ impl UpdaterUi {
                     }
                     match &self.result {
                         Some(Ok(b)) => {
-                            ui.label(RichText::new(&b.label).strong());
+                            ui.label(RichText::new(display_version(&b.version)).strong()).on_hover_text(&b.version.raw);
                             let size = b.size.map(|s| format!("{:.0} MB · ", s as f64 / 1e6)).unwrap_or_default();
                             hint(ui, format!("{}{} · {}", size, b.asset_name, if b.sha256.is_some() { "SHA-256 published" } else { "no checksum published" }));
                             if let Some(v) = ff_version {

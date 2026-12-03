@@ -33,6 +33,8 @@ pub const COPYRIGHT: &str = "Copyright (C) 2026 PrimeCrew Software";
 
 /// About-box line under the heading (1.1).
 pub const ABOUT_TAGLINE: &str = "A dedicated front end for FFmpeg by Tolwyn";
+/// Project page (Help › About and Help › Encode FFS on GitHub).
+pub const PROJECT_URL: &str = "https://github.com/primecrew/EncodeFFS";
 
 /// About-box heading, e.g. "Encode FFS v1.0.0 by PrimeCrew Software, (C) 2026".
 pub fn about_heading() -> String {

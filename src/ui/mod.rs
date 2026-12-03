@@ -1362,7 +1362,11 @@ impl App {
                     open_path(&settings::settings_path());
                     ui.close_menu();
                 }
-if ui.button("About").clicked() {
+                if ui.button("Encode FFS on GitHub").on_hover_text("Open the Encode FFS project page on GitHub.").clicked() {
+                    open_target(ffenc::PROJECT_URL);
+                    ui.close_menu();
+                }
+                if ui.button("About").clicked() {
                     self.show_about = true;
                     ui.close_menu();
                 }
@@ -1895,6 +1899,7 @@ if ui.button("About").clicked() {
                 ui.label(ffenc::ABOUT_TAGLINE);
                 ui.label(format!("Build: {} {}", std::env::consts::OS, std::env::consts::ARCH));
                 ui.label("Licensed under GPL v3");
+                ui.hyperlink_to("Encode FFS on GitHub", ffenc::PROJECT_URL);
                 ui.separator();
                 match (&self.ff, &self.ff_check) {
                     (Some(f), Some(Ok(c))) => {
@@ -2542,8 +2547,9 @@ if ui.button("About").clicked() {
                         return;
                     }
                     if let (Ok(b), Some(v)) = (r, self.ff_version()) {
-                        if compare(&version::parse_version(v), &b.version) == Verdict::UpdateAvailable {
-                            self.update_banner = Some(format!("FFmpeg {} is available (installed: {v}).", b.label));
+                        let installed = version::parse_version(v);
+                        if compare(&installed, &b.version) == Verdict::UpdateAvailable {
+                            self.update_banner = Some(version::update_available_message(&installed, &b.version));
                         }
                     }
                 }

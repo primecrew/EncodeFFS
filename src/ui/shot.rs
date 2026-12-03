@@ -392,6 +392,7 @@ fn show_about(ctx: &egui::Context) {
         ui.label(ffenc::ABOUT_TAGLINE);
         ui.label(format!("Build: {} {}", std::env::consts::OS, std::env::consts::ARCH));
         ui.label("Licensed under GPL v3");
+        ui.hyperlink_to("Encode FFS on GitHub", ffenc::PROJECT_URL);
     });
 }
 
@@ -619,6 +620,8 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_GPU=1                 show a working (sample) NVIDIA detection (GPU encoding off)
 //   FFENC_GUIDE_GPU=on                same, with GPU encoding on (for the Video heading)
 //   FFENC_GUIDE_APP_UPDATE=1          show the “a new Encode FFS is available” bar (sample, no network)
+//   FFENC_GUIDE_FFMPEG_UPDATE=1       show the FFmpeg-update bar (sample n9.1 wording, no network)
+//   FFENC_GUIDE_THEME=Dark|Light|…    set the theme for the shot
 //   FFENC_GUIDE_USER_PRESETS=1        add two sample user presets (one pinned)
 //   FFENC_GUIDE_CLICK=<x>,<y>[;<x>,<y>] click there (points) one after another, e.g. to open a menu;
 //                                     the pointer then rests on the last point
@@ -665,6 +668,18 @@ impl GuideShot {
         app.queue.shared.lock().unwrap().log.clear();
         if env("FFENC_GUIDE_APP_UPDATE") == "1" {
             app.app_update.available = Some(super::app_update::sample_available("1.2.0"));
+        }
+        if env("FFENC_GUIDE_FFMPEG_UPDATE") == "1" {
+            let inst = ffenc::ffmpeg::version::parse_version("n9.1-7-gb19b76de55-20261130");
+            let mut avail = ffenc::ffmpeg::version::parse_version("n9.1");
+            avail.date = Some((2026, 12, 3));
+            app.update_banner = Some(ffenc::ffmpeg::version::update_available_message(&inst, &avail));
+        }
+        match env("FFENC_GUIDE_THEME").as_str() {
+            "Dark" => app.settings.appearance.theme = ffenc::settings::ThemeChoice::Dark,
+            "Light" => app.settings.appearance.theme = ffenc::settings::ThemeChoice::Light,
+            "High contrast" | "HighContrast" => app.settings.appearance.theme = ffenc::settings::ThemeChoice::HighContrast,
+            _ => {}
         }
         if matches!(env("FFENC_GUIDE_GPU").as_str(), "1" | "on") {
             let mut hw = fake_hw(if env("FFENC_GUIDE_GPU") == "on" { "settings-hw-on" } else { "settings-hw-off" });

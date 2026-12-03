@@ -23,4 +23,4 @@ Encode FFS is a Windows front end for FFmpeg from PrimeCrew Software. You pick a
 
 **Help › User Guide** opens this guide. The installer and the portable zip include a copy in the `docs` folder next to the program, so it works offline. Without that copy, the app opens the online guide on GitHub.
 
-![The Help menu open, with User Guide at the top, followed by Keyboard shortcuts & accessibility, Locate FFmpeg folder, Check for updates, Check for FFmpeg updates, Roll back FFmpeg, Open logs folder, Open settings file and About.](images/help-menu.png)
+![The Help menu open, with User Guide at the top, followed by Keyboard shortcuts & accessibility, Locate FFmpeg folder, Check for updates, Check for FFmpeg updates, Roll back FFmpeg, Open logs folder, Open settings file, Encode FFS on GitHub and About.](images/help-menu.png)

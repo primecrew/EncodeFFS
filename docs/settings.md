@@ -51,9 +51,9 @@ By default the app-managed copy lives in `%LOCALAPPDATA%\PrimeCrew Software\Enco
 
 ### FFmpeg updates
 
-- **Help › Check for FFmpeg updates…** shows the installed and newest versions and can download a build. Downloads are checked before they are used.
+- **Help › Check for FFmpeg updates…** shows the installed and newest builds as a release name and build date, for example "n9.1 built 2026-12-03". A newer build of the same release counts as an update. Downloads are checked before they are used.
 - **Source**: BtbN (default) or gyan.dev. **Channel**: Stable or Latest.
-- When you use the app-managed copy, the app checks for a newer build at most once a day and shows a notice. Nothing installs without a click. **Automatically check for FFmpeg updates** is on by default. Untick it to stop the automatic check and the notice.
+- When you use the app-managed copy, the app checks for a newer build at most once a day and shows a notice, for example "A newer FFmpeg build is available: n9.1 built 2026-12-03 (you have n9.1 built 2026-11-30)." Nothing installs without a click. **Automatically check for FFmpeg updates** is on by default. Untick it to stop the automatic check and the notice.
 - **Help › Roll back FFmpeg to previous version…** swaps the app's copy back to the build it had before the last update. It doesn't switch to your own FFmpeg: use **FFmpeg to use › My FFmpeg** for that.
 - Installing an update while you use your own FFmpeg switches to **App's FFmpeg**. Your folder is remembered and left as it is, so you can switch back.
 - If your own FFmpeg lacks an encoder a job needs (for example AV1) but the app-managed copy has it, that job uses the app-managed copy and the **Using:** line says so.

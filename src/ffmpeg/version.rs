@@ -78,6 +78,49 @@ pub fn parse_version(raw: &str) -> FfVersion {
     v
 }
 
+/// `YYYY-MM-DD` when a date was parsed.
+pub fn format_date((y, m, d): (i32, u32, u32)) -> String {
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Short, comparable label: release name plus build date when we have them.
+/// `n9.1-7-gb19b76de55-20261130` → `n9.1 built 2026-11-30`. Falls back to the raw string.
+pub fn display_version(v: &FfVersion) -> String {
+    let date = v.date.map(format_date);
+    if v.git {
+        return match date {
+            Some(d) => format!("git master built {d}"),
+            None if !v.raw.is_empty() => v.raw.clone(),
+            None => "git master".into(),
+        };
+    }
+    if let Some((maj, min, pat)) = v.semver {
+        let n = if v.raw.starts_with('n') && v.raw[1..].starts_with(|c: char| c.is_ascii_digit()) {
+            "n"
+        } else {
+            ""
+        };
+        let base = if pat == 0 { format!("{n}{maj}.{min}") } else { format!("{n}{maj}.{min}.{pat}") };
+        return match date {
+            Some(d) => format!("{base} built {d}"),
+            None => base,
+        };
+    }
+    match date {
+        Some(d) => format!("built {d}"),
+        None => v.raw.clone(),
+    }
+}
+
+/// Notice text for the FFmpeg update bar (and tests). Installed and available use [`display_version`].
+pub fn update_available_message(installed: &FfVersion, available: &FfVersion) -> String {
+    format!(
+        "A newer FFmpeg build is available: {} (you have {}).",
+        display_version(available),
+        display_version(installed)
+    )
+}
+
 /// Extract "8.1-xyz" from the first line "ffmpeg version 8.1-xyz Copyright (c) ...".
 pub fn version_from_output(out: &str) -> Option<String> {
     let line = out.lines().next()?;
@@ -277,5 +320,58 @@ mod tests {
         assert_eq!(compare(&inst, &avail), Verdict::UpToDate);
         avail.date = Some((2026, 11, 20));
         assert_eq!(compare(&inst, &avail), Verdict::UpdateAvailable);
+    }
+
+    #[test]
+    fn display_version_uses_base_and_build_date() {
+        let inst = parse_version("n9.1-7-gb19b76de55-20261130");
+        assert_eq!(inst.semver, Some((9, 1, 0)));
+        assert_eq!(inst.date, Some((2026, 11, 30)));
+        assert_eq!(display_version(&inst), "n9.1 built 2026-11-30");
+
+        let mut avail = parse_version("n9.1");
+        avail.date = Some((2026, 12, 3));
+        assert_eq!(display_version(&avail), "n9.1 built 2026-12-03");
+
+        // point release kept when it isn't .0
+        assert_eq!(
+            display_version(&parse_version("n9.0.2-39-g7adfbe40dc-20261031")),
+            "n9.0.2 built 2026-10-31"
+        );
+        // no date: just the release name (gyan / distro)
+        assert_eq!(display_version(&parse_version("9.0.2-essentials_build-www.gyan.dev")), "9.0.2");
+        assert_eq!(display_version(&parse_version("7.1.5-0+deb13u1")), "7.1.5");
+        // git master
+        assert_eq!(
+            display_version(&parse_version("N-121234-gabcdef0123-20261030")),
+            "git master built 2026-10-30"
+        );
+        assert_eq!(
+            display_version(&parse_version("2026-10-29-git-31ba826726-essentials_build-www.gyan.dev")),
+            "git master built 2026-10-29"
+        );
+        // unparsed string is left as it is
+        assert_eq!(display_version(&parse_version("custom-build")), "custom-build");
+    }
+
+    #[test]
+    fn same_release_newer_build_date_is_an_update() {
+        // The wording the user saw: both are n9.1, the available build is newer.
+        let inst = parse_version("n9.1-7-gb19b76de55-20261130");
+        let mut avail = parse_version("n9.1");
+        avail.date = Some((2026, 12, 3));
+        assert_eq!(compare(&inst, &avail), Verdict::UpdateAvailable);
+        assert_eq!(
+            update_available_message(&inst, &avail),
+            "A newer FFmpeg build is available: n9.1 built 2026-12-03 (you have n9.1 built 2026-11-30)."
+        );
+        // Same day, or only one day apart (publish date vs build date): not an update.
+        avail.date = Some((2026, 11, 30));
+        assert_eq!(compare(&inst, &avail), Verdict::UpToDate);
+        avail.date = Some((2026, 12, 1));
+        assert_eq!(compare(&inst, &avail), Verdict::UpToDate);
+        // Installed is newer
+        avail.date = Some((2026, 11, 1));
+        assert_eq!(compare(&inst, &avail), Verdict::InstalledNewer);
     }
 }

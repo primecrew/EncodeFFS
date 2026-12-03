@@ -4,7 +4,7 @@
 use serde::Deserialize;
 
 use super::{UpdateChannel, UpdateSource};
-use crate::ffmpeg::version::{parse_iso_date, parse_version, FfVersion};
+use crate::ffmpeg::version::{display_version, parse_iso_date, parse_version, FfVersion};
 
 pub const BTBN_API: &str = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/latest";
 pub const BTBN_RELEASES_PAGE: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest";
@@ -27,7 +27,7 @@ pub enum ArchiveKind {
 pub struct AvailableBuild {
     pub source: UpdateSource,
     pub channel: UpdateChannel,
-    /// Human label, e.g. "n9.0 (2026-10-31)" or "9.0.2".
+    /// Human label, e.g. "n9.0 built 2026-10-31" or "9.0.2".
     pub label: String,
     pub version: FfVersion,
     pub url: String,
@@ -106,7 +106,7 @@ pub fn parse_btbn_release(json: &str, channel: UpdateChannel) -> Result<Availabl
             Ok(AvailableBuild {
                 source: UpdateSource::BtbN,
                 channel,
-                label: format!("n{maj}.{min} (built {})", fmt_date(date)),
+                label: display_version(&version),
                 version,
                 url: a.browser_download_url.clone(),
                 asset_name: a.name.clone(),
@@ -128,7 +128,7 @@ pub fn parse_btbn_release(json: &str, channel: UpdateChannel) -> Result<Availabl
             Ok(AvailableBuild {
                 source: UpdateSource::BtbN,
                 channel,
-                label: format!("git master (built {})", fmt_date(date)),
+                label: display_version(&version),
                 version,
                 url: a.browser_download_url.clone(),
                 asset_name: a.name.clone(),
@@ -161,7 +161,7 @@ pub fn gyan_build(channel: UpdateChannel, version_text: &str, sha_text: Option<&
     Ok(AvailableBuild {
         source: UpdateSource::Gyan,
         channel,
-        label: ver.to_string(),
+        label: display_version(&version),
         version,
         url: url.into(),
         asset_name,
@@ -207,6 +207,7 @@ mod tests {
         assert_eq!(b.asset_name, "ffmpeg-n9.0-latest-win64-gpl-9.0.zip");
         assert_eq!(b.version.semver, Some((9, 0, 0)));
         assert_eq!(b.version.date, Some((2026, 10, 31)));
+        assert_eq!(b.label, "n9.0 built 2026-10-31");
         assert_eq!(b.sha256.as_deref(), Some("3cfc8bfc41d2a01b6c98be8a37e212048e16dd3e71b869be48e214a74ee2bde1"));
         assert_eq!(b.archive, ArchiveKind::Zip);
     }
@@ -216,6 +217,7 @@ mod tests {
         let b = parse_btbn_release(BTBN, UpdateChannel::Latest).unwrap();
         assert_eq!(b.asset_name, BTBN_MASTER_ASSET);
         assert!(b.version.git);
+        assert_eq!(b.label, "git master built 2026-10-31");
         assert_eq!(b.size, Some(201661328));
     }
 
@@ -229,10 +231,12 @@ mod tests {
     fn gyan() {
         let b = gyan_build(UpdateChannel::Stable, "9.0.2\n", Some("60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba")).unwrap();
         assert_eq!(b.version.semver, Some((9, 0, 2)));
+        assert_eq!(b.label, "9.0.2");
         assert_eq!(b.url, GYAN_RELEASE_ZIP);
         assert_eq!(b.sha256.as_deref(), Some("60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"));
         let g = gyan_build(UpdateChannel::Latest, "2026-10-29-git-31ba826726", None).unwrap();
         assert!(g.version.git);
+        assert_eq!(g.label, "git master built 2026-10-29");
         assert_eq!(g.archive, ArchiveKind::SevenZ);
         assert!(gyan_build(UpdateChannel::Stable, "<!DOCTYPE html>", None).is_err());
     }
