@@ -4,6 +4,13 @@ User-facing history for **Encode FFS** (stable edition, `master`, `Encode FFS.ex
 
 Create Slideshow is part of this stable build (the old **Slideshow** branch is archived as `archive/slideshow`). The **Codecs** edition (optional HEVC / AV1 video and AC3 audio, H.264 + AAC remaining the default) is now also merged into this stable app. The `codecs` branch is kept for history and is tagged `archive/codecs`. The retired **Experimental UI** branch (`ui-experimental`) remains separate.
 
+## 1.2.2 (2026-12-03)
+
+Clearer FFmpeg update wording, a link to the project on GitHub, and help fixes.
+
+- **FFmpeg updates:** the update bar and the FFmpeg updates dialog now show the installed and newest builds the same way, as a release name and build date, for example "n9.1 built 2026-12-03" (you have n9.1 built 2026-11-30). A newer build of the same release still counts as an update.
+- **Help:** **Help › About** and **Help › Encode FFS on GitHub** open the project on GitHub. The F1 help lists **Archive codecs** (not the old Experimental codecs name). When automatic FFmpeg checks are off, the updates dialog names the current **Automatically check for FFmpeg updates** option. The user guide and README describe which video files you can open, including FLV and unusual extensions.
+
 ## 1.2.1 (2026-12-02)
 
 A broader set of video files, and a small Settings cleanup.
