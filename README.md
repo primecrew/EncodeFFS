@@ -148,7 +148,7 @@ plus the full command with a Copy button.
 ## Frameserving (DebugMode FrameServer)
 Built-in preset **Frameserver (AviSynth script)**. Your editor (Premiere, Vegas, After Effects…) serves the finished
 timeline through DebugMode FrameServer, which writes a small "signpost" .avi. You pick that file. The app writes an
-AviSynth script (.avs) that opens it and encodes the script with FFmpeg (`-i script.avs`), using the same choices as
+AviSynth script (.avs) that opens it and encodes the script with FFmpeg (`-f avisynth -i script.avs`; required from FFmpeg 9.1), using the same choices as
 Re-encode.
 - **You need:**
   - DebugMode FrameServer, with the project open and **serving until the encode has finished**. The signpost only

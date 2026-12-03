@@ -699,7 +699,14 @@ impl Queue {
                 }
             }
             let last = tail.back().cloned().unwrap_or_default();
-            return JobStatus::Failed(format!("FFmpeg exited with code {code}. {last}{log_hint}"));
+            let detail = if crate::cmd::frameserve::reads_avs_script(&spec.args) {
+                let stderr = tail.iter().cloned().collect::<Vec<_>>().join("
+");
+                crate::cmd::frameserve::explain_error(&stderr)
+            } else {
+                last
+            };
+            return JobStatus::Failed(format!("FFmpeg exited with code {code}. {detail}{log_hint}"));
         }
         let check = match &spec.post {
             PostAction::Publish { temp, .. } => Some(temp.clone()),

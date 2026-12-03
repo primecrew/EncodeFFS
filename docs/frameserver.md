@@ -12,7 +12,7 @@ How it works: the editor serves the finished timeline through **DebugMode FrameS
 
 - **DebugMode FrameServer** in your editor (see [Installing the frameserving tools](#installing-the-frameserving-tools)). Keep the project open and **serving until the encode has finished**; the signpost only works while the editor is serving.
 - **AviSynth+ (64-bit)**, because the app's FFmpeg is 64-bit. The AviSynth+ installer can put both versions on your PC.
-- An FFmpeg that can read AviSynth scripts. The usual Windows builds (BtbN and gyan.dev, including the one the app downloads) can.
+- An FFmpeg that can read AviSynth scripts. The usual Windows builds (BtbN and gyan.dev, including the one the app downloads) can. From FFmpeg 9.1 the app tells FFmpeg to use the AviSynth reader (`-f avisynth`); you don't have to add that yourself.
 
 The checks at the top of the form tell you, in plain words, whether each piece is there. When everything is ready, both lines start with **OK:**, as in the picture above: FFmpeg can read AviSynth scripts, and AviSynth+ was found (64-bit, matching FFmpeg). If something is missing, the line starts with **Problem:** and says what to install. **How frameserving works…** shows a short help text.
 

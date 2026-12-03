@@ -1,7 +1,9 @@
 //! Can this FFmpeg read AviSynth scripts? Checks the avisynth demuxer, the build
 //! configuration and where avisynth.dll is installed (and whether it is 32- or 64-bit).
-//! Standard BtbN and gyan.dev Windows builds are configured with --enable-avisynth
-//! and load avisynth.dll at run time, so the DLL decides whether it works.
+//! Standard BtbN GPL and gyan.dev Windows builds are configured with --enable-avisynth
+//! and load avisynth.dll at run time, so the DLL decides whether it works. From
+//! FFmpeg 9.1 the demuxer is no longer selected by the `.avs` extension; the app
+//! passes `-f avisynth` when it opens a frameserve script.
 
 use std::path::{Path, PathBuf};
 
@@ -122,8 +124,8 @@ pub fn advice(s: &Status) -> Vec<(Level, String)> {
     match s.demuxer {
         None => v.push((Level::Warn, "Couldn't run FFmpeg to check AviSynth support.".to_string())),
         Some(false) => v.push((
-            Level::Error,
-            "This FFmpeg can't read AviSynth scripts (it has no “avisynth” demuxer). Install a standard Windows build with Help › Check for FFmpeg updates (BtbN or gyan.dev builds include it), or point File › Settings at one.".to_string(),
+            Level::Warn,
+            "This FFmpeg can't read AviSynth frameserve files (it has no avisynth demuxer). Pick your own FFmpeg folder in Settings, or install a standard Windows build with Help › Check for FFmpeg updates.".to_string(),
         )),
         Some(true) => v.push((Level::Ok, format!("FFmpeg can read AviSynth scripts{}.", if s.configured { " (built with --enable-avisynth)" } else { "" }))),
     }
@@ -204,6 +206,7 @@ mod tests {
         let good = Status { dlls: vec![DllInfo { path: "C:/Windows/System32/avisynth.dll".into(), arch: Some(Arch::X64) }], ..base.clone() };
         assert!(advice(&good).iter().all(|x| x.0 == Level::Ok));
         let nodemux = Status { demuxer: Some(false), ..good };
-        assert_eq!(advice(&nodemux)[0].0, Level::Error);
+        assert_eq!(advice(&nodemux)[0].0, Level::Warn);
+        assert!(advice(&nodemux)[0].1.contains("no avisynth demuxer"));
     }
 }

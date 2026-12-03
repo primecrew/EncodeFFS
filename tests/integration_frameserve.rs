@@ -104,6 +104,16 @@ fn assert_in_sync(label: &str, ffprobe: &Path, out: &Path) -> (f64, f64) {
     (v, a)
 }
 
+
+/// Part 1 stands an AVI in for the script: drop `-f avisynth` and point the first `-i` at `avi`.
+fn swap_avs_for_avi(args: &mut Vec<String>, avi: &Path) {
+    if let Some(i) = args.windows(2).position(|w| w[0] == "-f" && w[1].eq_ignore_ascii_case("avisynth")) {
+        args.drain(i..i + 2);
+    }
+    let i = args.iter().position(|a| a == "-i").expect("encode args have an -i");
+    args[i + 1] = avi.to_string_lossy().into_owned();
+}
+
 #[test]
 fn frameserve_commands_with_real_ffmpeg() {
     let (Some(ffmpeg), Some(ffprobe)) = (which("ffmpeg"), which("ffprobe")) else {
@@ -135,8 +145,7 @@ fn frameserve_commands_with_real_ffmpeg() {
             std::fs::write(p, t).unwrap();
         }
         let mut args = b.args.clone();
-        let i = args.iter().position(|a| a == "-i").unwrap();
-        args[i + 1] = avi.to_string_lossy().into_owned();
+        swap_avs_for_avi(&mut args, &avi);
         let o = Command::new(&ffmpeg).args(["-hide_banner", "-loglevel", "error"]).args(&args).output().unwrap();
         assert!(o.status.success(), "{label}: ffmpeg {}\n{}", args.join(" "), String::from_utf8_lossy(&o.stderr));
         let v = probe(&ffprobe, &pr.output);
@@ -154,8 +163,7 @@ fn frameserve_commands_with_real_ffmpeg() {
         pr.video.output_fps = field.to_string();
         let mut args = build(&pr).unwrap().args;
         assert!(!args.iter().any(|a| a == "-r"), "{label}: never retime the input");
-        let i = args.iter().position(|a| a == "-i").unwrap();
-        args[i + 1] = avi.to_string_lossy().into_owned();
+        swap_avs_for_avi(&mut args, &avi);
         let o = Command::new(&ffmpeg).args(["-hide_banner", "-loglevel", "error"]).args(&args).output().unwrap();
         assert!(o.status.success(), "{label}: {}", String::from_utf8_lossy(&o.stderr));
         let (v, a) = assert_in_sync(label, &ffprobe, &pr.output);

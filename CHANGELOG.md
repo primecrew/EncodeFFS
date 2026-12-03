@@ -6,6 +6,7 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+- **Frameserve + FFmpeg 9.1:** FFmpeg 9.1 no longer opens `.avs` scripts from the file name alone (a security change). The app now passes `-f avisynth` when it encodes or tests a frameserve script, so the app-managed BtbN 9.1 build works the same as older FFmpeg. If the selected FFmpeg has no avisynth demuxer, Frameserver shows a warning and still lets you start the job; a failed open explains the Invalid data error in plain language. Your own FFmpeg folder is not changed.
 - **Loudness help:** the popup (and the Advanced audio signal-chain line) use the same text size as the rest of the app. A short **LUFS and dB** section explains LUFS in terms of dB, true peak and LRA.
 
 ## 1.3.0-test1 (2026-12-03)

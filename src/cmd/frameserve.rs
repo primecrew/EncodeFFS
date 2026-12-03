@@ -1,6 +1,7 @@
 //! Frameserving (DebugMode FrameServer and similar): an editor serves frames
 //! through a small "signpost" .avi; an AviSynth script opens it with AviSource
-//! and ffmpeg reads the script (`-i script.avs`, avisynth demuxer).
+//! and ffmpeg reads the script (`-f avisynth -i script.avs`). From FFmpeg 9.1 the
+//! avisynth demuxer is no longer selected by the `.avs` extension, so `-f avisynth` is required.
 //!
 //! Function names follow the AviSynth+ documentation (avisynth.nl "Convert",
 //! "AviSource", "ConvertBits", "Trim"). Frame rate changes are not done in the script: the
@@ -352,7 +353,7 @@ pub struct EncodeParams {
     pub picture: super::picture::PictureOps,
 }
 
-/// `-y -i script.avs [-f ffmetadata -i CH] -map 0:v:0 [-map 0:a:0?] <x264> [<aac>] [-map_chapters 1] [faststart] OUT`
+/// `-y -f avisynth -i script.avs [-f ffmetadata -i CH] -map 0:v:0 [-map 0:a:0?] <x264> [<aac>] [-map_chapters 1] [faststart] OUT`
 pub fn build(pr: &EncodeParams) -> Result<BuiltCommand, String> {
     if pr.script_text.trim().is_empty() {
         return Err("The AviSynth script is empty.".into());
@@ -365,7 +366,7 @@ pub fn build(pr: &EncodeParams) -> Result<BuiltCommand, String> {
     }
     let mp4 = super::reencode::is_mp4_like(&pr.output);
     let mut warnings = vec![];
-    let mut a: Vec<String> = vec!["-y".into(), "-i".into(), p(&pr.script_path)];
+    let mut a: Vec<String> = vec!["-y".into(), "-f".into(), "avisynth".into(), "-i".into(), p(&pr.script_path)];
     let mut side_files = vec![(pr.script_path.clone(), pr.script_text.clone())];
     if let Some((path, text)) = &pr.chapters {
         a.push_all(["-f", "ffmetadata", "-i"]);
@@ -453,7 +454,9 @@ pub fn build(pr: &EncodeParams) -> Result<BuiltCommand, String> {
 pub fn explain_error(stderr: &str) -> String {
     let s = stderr.to_ascii_lowercase();
     let tip = if s.contains("unknown input format") || s.contains("avisynth") && s.contains("not found") && s.contains("format") {
-        "This FFmpeg can't read AviSynth scripts (no avisynth demuxer). Use a standard Windows build (BtbN or gyan.dev, Help › Check for FFmpeg updates)."
+        "This FFmpeg can't read AviSynth frameserve files (it has no avisynth demuxer). Pick your own FFmpeg folder in Settings, or install a standard Windows build with Help › Check for FFmpeg updates."
+    } else if s.contains("invalid data") {
+        "This FFmpeg didn't open the AviSynth frameserve script (it reported Invalid data). From FFmpeg 9.1, .avs files are no longer opened automatically; Encode FFS now tells FFmpeg to use the avisynth demuxer. If you still see this, this FFmpeg may be missing AviSynth support — pick your own FFmpeg folder in Settings, or use Help › Check for FFmpeg updates for a standard Windows build."
     } else if s.contains("decompressor") || s.contains("couldn't open") || s.contains("could not open") || s.contains("unable to open") || s.contains("avisource") {
         "The signpost couldn't be opened. Make sure the editor (Premiere, Vegas, After Effects…) is open with the project and DebugMode FrameServer is serving – the signpost .avi only works while it is."
     } else if s.contains("unknown error") || s.contains("error number -") || s.trim().is_empty() {
@@ -471,6 +474,13 @@ pub fn explain_error(stderr: &str) -> String {
     } else {
         format!("{tip}\n\nDetails: {first}")
     }
+}
+
+
+/// True when this ffmpeg argv opens an AviSynth script (explicit demuxer or a .avs input).
+pub fn reads_avs_script(args: &[String]) -> bool {
+    args.windows(2).any(|w| w[0] == "-f" && w[1].eq_ignore_ascii_case("avisynth"))
+        || args.windows(2).any(|w| w[0] == "-i" && crate::util::ext_lower(Path::new(&w[1])) == "avs")
 }
 
 #[cfg(test)]
@@ -603,7 +613,7 @@ mod tests {
         assert_eq!(
             b.args,
             [
-                "-y", "-i", r"C:\T\ffenc_frameserve_1.avs", "-map", "0:v:0", "-map", "0:a:0?",
+                "-y", "-f", "avisynth", "-i", r"C:\T\ffenc_frameserve_1.avs", "-map", "0:v:0", "-map", "0:a:0?",
                 "-c:v", "libx264", "-crf", "22", "-preset", "slow", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", r"C:\out\a_frameserved.mp4"
             ]
@@ -625,7 +635,7 @@ mod tests {
         pr.output = PathBuf::from(r"C:\out\a.mkv");
         let b = build(&pr).unwrap();
         let s = b.args.join(" ");
-        assert!(s.starts_with(r"-y -i C:\T\ffenc_frameserve_1.avs -f ffmetadata -i C:\T\ch.ffmeta -map 0:v:0 -c:v libx264"), "{s}");
+        assert!(s.starts_with(r"-y -f avisynth -i C:\T\ffenc_frameserve_1.avs -f ffmetadata -i C:\T\ch.ffmeta -map 0:v:0 -c:v libx264"), "{s}");
         assert!(s.contains("-pix_fmt yuv422p10le -vf scale=1280:720 -color_range tv -colorspace bt709"));
         assert!(s.contains("-tune film -an -map_chapters 1"));
         assert!(!s.contains("aac") && !s.contains("faststart") && !s.contains("volume"));
@@ -790,6 +800,12 @@ mod tests {
         assert!(explain_error("AVISource: couldn't locate a decompressor for fourcc dfsc").contains("serving"));
         assert!(explain_error("x.avs: Unknown error occurred").contains("AviSynth+"));
         assert!(explain_error("Unknown input format: 'avisynth'").contains("demuxer"));
+        let invalid = explain_error("Error opening input: Invalid data found when processing input\nError opening input file C:\\Temp\\ffenc_frameserve_1.avs.");
+        assert!(invalid.contains("Invalid data"), "{invalid}");
+        assert!(invalid.contains("avisynth demuxer") || invalid.contains("-f avisynth") || invalid.contains("no longer opened"), "{invalid}");
+        assert!(reads_avs_script(&["-y".into(), "-f".into(), "avisynth".into(), "-i".into(), r"C:\T\x.avs".into()]));
+        assert!(reads_avs_script(&["-y".into(), "-i".into(), r"C:\T\x.avs".into()]));
+        assert!(!reads_avs_script(&["-y".into(), "-i".into(), r"C:\T\clip.mkv".into()]));
         assert!(explain_error("Script error: There is no function named 'ConvertToYUV420'.").contains("AviSynth+"));
     }
 

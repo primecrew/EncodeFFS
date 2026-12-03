@@ -318,15 +318,21 @@ impl MediaInfo {
 
 /// Arguments for one ffprobe call that returns everything the modes need.
 pub fn probe_args(path: &Path) -> Vec<String> {
-    vec![
+    let mut a = vec![
         "-v".into(),
         "error".into(),
         "-show_entries".into(),
         "stream=index,codec_type,codec_name,profile,width,height,duration,field_order,sample_aspect_ratio,display_aspect_ratio,sample_rate,channels,channel_layout,avg_frame_rate,r_frame_rate,pix_fmt,bit_rate,color_range,color_space,color_primaries,color_transfer:stream_tags=language,title:stream_disposition=default,forced,attached_pic:format=duration,format_name,format_long_name,size,bit_rate:chapter=start_time,end_time:chapter_tags=title".into(),
         "-of".into(),
         "json".into(),
-        path.to_string_lossy().into_owned(),
-    ]
+    ];
+    // FFmpeg 9.1+ no longer selects the avisynth demuxer from a .avs extension alone.
+    if crate::util::ext_lower(path) == "avs" {
+        a.push("-f".into());
+        a.push("avisynth".into());
+    }
+    a.push(path.to_string_lossy().into_owned());
+    a
 }
 
 /// Run ffprobe (no console window) and parse the result.
@@ -490,6 +496,11 @@ mod tests {
         assert!(args.contains("color_space"), "{args}");
         assert!(args.contains("color_primaries"), "{args}");
         assert!(args.contains("color_transfer"), "{args}");
+        assert!(!args.contains("-f avisynth"), "{args}");
+        let avs = probe_args(Path::new(r"C:\Temp\ffenc_frameserve_1.avs"));
+        assert!(avs.windows(2).any(|w| w == ["-f", "avisynth"]), "{avs:?}");
+        assert_eq!(avs.last().map(String::as_str), Some(r"C:\Temp\ffenc_frameserve_1.avs"));
+        assert!(probe_args(Path::new("script.AVS")).windows(2).any(|w| w == ["-f", "avisynth"]));
     }
     #[test]
     fn parse_sar_dar_and_scan_flag() {

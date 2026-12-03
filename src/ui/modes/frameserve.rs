@@ -747,11 +747,6 @@ impl Mode for FrameserveMode {
             Some(&self.st.video),
             (self.st.audio_mode != AudioMode::None).then_some(&self.st.audio),
         )?;
-        if let Some(s) = &self.status {
-            if s.demuxer == Some(false) {
-                return Err(avisynth::advice(s).into_iter().find(|a| a.0 == Level::Error).map(|a| a.1).unwrap_or_default());
-            }
-        }
         let st = &self.st;
         let signpost = check_input(&st.signpost, &["avi"], "signpost .avi")?;
         let text = st.script()?;
@@ -829,7 +824,7 @@ impl Mode for FrameserveMode {
         }
         if let Some(s) = &self.status {
             for (l, t) in avisynth::advice(s) {
-                if l == Level::Error {
+                if l != Level::Ok {
                     cmd.warnings.push(t);
                 }
             }
@@ -1011,7 +1006,7 @@ mod tests {
         assert_eq!(
             b.args,
             [
-                "-y", "-i", r"C:\T\ffenc_frameserve_1.avs", "-map", "0:v:0", "-map", "0:a:0?",
+                "-y", "-f", "avisynth", "-i", r"C:\T\ffenc_frameserve_1.avs", "-map", "0:v:0", "-map", "0:a:0?",
                 "-c:v", "libx264", "-crf", "22", "-preset", "slow", "-pix_fmt", "yuv420p",
                 "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", r"C:\clips\a_frameserved.mp4"
