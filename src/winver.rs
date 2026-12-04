@@ -51,6 +51,8 @@ mod tests {
         assert_eq!(file_version_quad("0.6.0-dev.1"), [0, 6, 0, 1]);
         assert_eq!(file_version_quad("1.3.0-test1"), [1, 3, 0, 1]);
         assert_eq!(file_version_string("1.3.0-test1"), "1.3.0.1");
+        assert_eq!(file_version_quad("1.3.0-test2"), [1, 3, 0, 2]);
+        assert_eq!(file_version_string("1.3.0-test2"), "1.3.0.2");
         assert_eq!(file_version_string("0.5.1"), "0.5.1.0");
     }
 }
