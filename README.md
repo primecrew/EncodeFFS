@@ -456,6 +456,16 @@ Settings defaults) accepts plain seconds or **mm:ss** / **hh:mm:ss**: `84.5` = 8
   good value. A trim that removes the whole video gets the same pop-up.
 - Frameserver Trim stays in frames.
 
+## Check a video's integrity
+**File › Check a video's integrity…** opens a small window. Pick or drop any video, read the plain summary of what
+is inside, then press **Check**. FFmpeg reads and decodes the whole file (`-f null -`), keeps going after errors,
+and the window shows a progress bar with time remaining and **Cancel**. Nothing is changed or written. The result is
+a green "No errors found. This file decoded cleanly from start to finish." or a red/amber list of grouped,
+counted problems (damaged video frames, damaged audio or subtitles, broken timestamps, a damaged header or index,
+a file that ends early) with an approximate time for each, plus the reported length against the decoded length.
+**Show FFmpeg's raw messages** and the copy buttons keep the exact output. It checks that the file decodes
+cleanly, not whether a given player, TV or app supports it. See `docs/integrity.md`.
+
 ## Job history (0.5.4)
 **File › Job history…** lists every **successful** job, newest at the bottom: when it finished, the job,
 the preset it came from, the output file (its final name), how long it took, the form settings (JSON) and

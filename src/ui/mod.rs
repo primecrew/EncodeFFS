@@ -11,6 +11,7 @@ pub mod shot;
 pub mod finished;
 pub mod header;
 pub mod hw;
+pub mod integrity;
 pub mod layout;
 pub mod managed_loc;
 pub mod modes;
@@ -355,6 +356,8 @@ pub struct App {
     update_banner_held: bool,
     update_banner_skip: String,
     rollback_confirm: bool,
+    /// File › Check a video's integrity…
+    integrity: integrity::IntegrityUi,
     source: source::SourcePanel,
     /// Run requested while the form was still probing: retry until this deadline.
     pending_run: Option<std::time::Instant>,
@@ -624,6 +627,7 @@ impl App {
             update_banner_held: false,
             update_banner_skip: String::new(),
             rollback_confirm: false,
+            integrity: integrity::IntegrityUi::default(),
             source: Default::default(),
             pending_run: None,
             layout,
@@ -1248,6 +1252,10 @@ impl App {
                 ui.separator();
                 if ui.button("Job history…").on_hover_text("List of every successful job with its settings and output file (kept across restarts; can be cleared).").clicked() {
                     self.history_view = Some(ffenc::job_history::read(&ffenc::job_history::path_in(&settings::logs_dir())));
+                    ui.close_menu();
+                }
+                if ui.button("Check a video's integrity…").on_hover_text(integrity::MENU_TIP).clicked() {
+                    self.integrity.open_window();
                     ui.close_menu();
                 }
                 if ui.button("Open output folder").clicked() {
@@ -1929,6 +1937,14 @@ impl App {
             self.save_settings();
             self.refresh_ffmpeg(ctx);
             self.update_banner = None;
+        }
+
+        // File › Check a video's integrity…
+        {
+            let ff = self.ff.clone();
+            let busy = self.queue.is_busy();
+            let dir = self.settings.input_folder.clone();
+            self.integrity.show(ctx, ff.as_ref(), busy, &dir);
         }
 
         // rollback: pick a kept app-managed build
@@ -2662,7 +2678,15 @@ impl eframe::App for App {
         // drag & drop
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         if !dropped.is_empty() {
-            self.route_paths(ctx, dropped);
+            if self.integrity.open {
+                // the integrity window is open: a dropped video goes there, not to the preset
+                if let Some(f) = ffenc::util::expand_dropped(&dropped).into_iter().next() {
+                    let ff = self.ff.clone();
+                    self.integrity.set_file(ctx, ff.as_ref(), f);
+                }
+            } else {
+                self.route_paths(ctx, dropped);
+            }
         }
 
         egui::TopBottomPanel::top("menu").show(ctx, |ui| {

@@ -17,7 +17,8 @@ Encode FFS is a Windows front end for FFmpeg from PrimeCrew Software. You pick a
 9. [Presets](presets.md): Default Presets, User Presets, favourites, import and export
 10. [Settings](settings.md): folders, FFmpeg, the app-managed copy, GPU encoding, appearance
 11. [Job history](history.md): what ran, how long it took and the command that was used
-12. [Troubleshooting and FAQ](troubleshooting.md)
+12. [Check a video's integrity](integrity.md): find damaged frames, a damaged index or a cut-off file
+13. [Troubleshooting and FAQ](troubleshooting.md)
 
 ## Opening this guide from the app
 

@@ -335,8 +335,8 @@ pub fn probe_args(path: &Path) -> Vec<String> {
     a
 }
 
-/// Run ffprobe (no console window) and parse the result.
-pub fn probe(ffprobe: &Path, file: &Path) -> Result<MediaInfo, String> {
+/// Run ffprobe (no console window) and parse the result, without the frame scan for interlacing.
+pub fn probe_basic(ffprobe: &Path, file: &Path) -> Result<MediaInfo, String> {
     let out = super::hidden_command(ffprobe)
         .args(probe_args(file))
         .stdin(std::process::Stdio::null())
@@ -349,7 +349,12 @@ pub fn probe(ffprobe: &Path, file: &Path) -> Result<MediaInfo, String> {
             String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
-    let mut info = parse_probe_json(&String::from_utf8_lossy(&out.stdout))?;
+    parse_probe_json(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Run ffprobe (no console window) and parse the result, then look for interlacing when ffprobe does not say.
+pub fn probe(ffprobe: &Path, file: &Path) -> Result<MediaInfo, String> {
+    let mut info = probe_basic(ffprobe, file)?;
     maybe_scan_interlace(ffprobe, file, &mut info);
     Ok(info)
 }

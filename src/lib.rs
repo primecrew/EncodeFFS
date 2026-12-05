@@ -13,6 +13,7 @@ pub mod crash;
 pub mod cmdline;
 pub mod ffmpeg;
 pub mod finished;
+pub mod integrity;
 pub mod output_guard;
 pub mod presets;
 pub mod settings;
