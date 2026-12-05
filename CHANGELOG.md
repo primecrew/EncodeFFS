@@ -6,6 +6,8 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+- **Container flavour (MP4 / QuickTime):** FFmpeg's demuxer reports every ISO-BMFF file as "QuickTime / MOV". The integrity window (the one-line summary and **Show video information**) and the Source panel now use the file's `major_brand` (and list `compatible_brands` in the detailed report) so a normal MP4 is shown as "MP4 (brand isom)", a QuickTime file as "QuickTime MOV (brand qt)", and similarly for M4A, M4V, 3GP and the rest. If the file has no brand tag, the old text is kept. When the extension does not match the brand (for example a QuickTime MOV named `.mp4`), a plain-English note says so and points to the Remux job with MP4 output, which rewrites it as a standard MP4 without re-encoding. The note warns; it does not block. Remux itself is unchanged.
+
 ## 1.3.0-test3 (2026-12-05)
 
 Private test build of the next version. Not a public release.

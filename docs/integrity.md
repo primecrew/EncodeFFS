@@ -23,7 +23,7 @@ You can run a check while other jobs are running. The app shows a short warning,
 
 The report includes:
 
-- The container, length, size, overall bitrate, and the title tag if the file has one.
+- The container, length, size, overall bitrate, and the title tag if the file has one. For MP4 and QuickTime files the container is named from the file's brand (for example "MP4 (brand isom)" or "QuickTime MOV (brand qt)"), not FFmpeg's generic "QuickTime / MOV" label, and compatible brands are listed. If the file's name does not match the brand (a QuickTime MOV named .mp4, for example), a note says so. It does not block you. The Remux job with MP4 output can rewrite it as a standard MP4 without re-encoding.
 - Each video track: codec and profile, resolution, frame rate, bit depth and pixel format, colour (range, primaries, transfer), HDR10 or HLG when those are flagged, bitrate if known, title, and whether it is the default track.
 - A count of audio tracks, then each one: title or name if present, language, codec, channels, sample rate, bitrate, and default or forced flags.
 - A count of subtitle tracks, then each one: title, language, format in plain words (text SRT, styled ASS, picture PGS, VobSub), and default or forced flags.

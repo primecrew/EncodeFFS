@@ -238,11 +238,22 @@ pub struct InfoReport {
     pub sections: Vec<InfoSection>,
     /// Present for ordinary video files (MP4, MKV and the like) or when the file has programs.
     pub angles: Option<String>,
+    /// Extension vs brand (for example a QuickTime MOV named .mp4). Information only; does not block.
+    pub notes: Vec<String>,
 }
 
 impl InfoReport {
     pub fn from_info(info: &MediaInfo) -> Self {
-        let mut r = InfoReport { summary: info_summary(info), general: info_general(info), sections: Vec::new(), angles: angles_line(info) };
+        Self::from_info_path(info, None)
+    }
+
+    pub fn from_info_path(info: &MediaInfo, path: Option<&Path>) -> Self {
+        let mut r = InfoReport { summary: info_summary(info), general: info_general(info), sections: Vec::new(), angles: angles_line(info), notes: Vec::new() };
+        if let Some(p) = path {
+            if let Some(n) = crate::ffmpeg::probe::container_mismatch_note(p, info) {
+                r.notes.push(n);
+            }
+        }
         r.sections.extend(video_sections(info));
         r.sections.push(list_section("Audio tracks", audio_lines(info)));
         r.sections.push(list_section("Subtitle tracks", subtitle_info_lines(info)));
@@ -268,6 +279,13 @@ impl InfoReport {
             o.push('\n');
             for (k, v) in &self.general {
                 o.push_str(&format!("{k}: {v}\n"));
+            }
+        }
+        if !self.notes.is_empty() {
+            o.push('\n');
+            for n in &self.notes {
+                o.push_str(n);
+                o.push('\n');
             }
         }
         for s in &self.sections {
@@ -337,45 +355,17 @@ pub fn info_summary(info: &MediaInfo) -> String {
 }
 
 fn container_short(info: &MediaInfo) -> String {
-    let name = info.format_name.as_deref().unwrap_or("").to_ascii_lowercase();
-    let long = info.format_long_name.as_deref().unwrap_or("");
-    let brand = info.brand.as_deref().unwrap_or("").trim().to_ascii_lowercase();
-    if name == "webm" || (name.contains("webm") && !name.contains("matroska")) || long.to_ascii_lowercase().starts_with("webm") {
-        "WebM".into()
-    } else if name.contains("matroska") {
-        "Matroska".into()
-    } else if name.contains("mp4") || name.contains("mov") || name.contains("3gp") || name.contains("ismv") {
-        // ffprobe uses the same long name "QuickTime / MOV" for both .mp4 and .mov
-        if brand == "qt" {
-            "QuickTime".into()
-        } else if !brand.is_empty() {
-            "MP4".into()
-        } else if long.to_ascii_lowercase().contains("mp4") || long.to_ascii_lowercase().contains("iso base") || long.to_ascii_lowercase().contains("bmff") {
-            "MP4".into()
-        } else {
-            "MP4 / QuickTime".into()
-        }
-    } else if name.contains("mpegts") || name == "ts" {
-        "MPEG-TS".into()
-    } else if name == "avi" {
-        "AVI".into()
-    } else if name.contains("ogg") {
-        "Ogg".into()
-    } else if name.contains("wav") {
-        "WAV".into()
-    } else if !long.is_empty() {
-        long.to_string()
-    } else if !name.is_empty() {
-        name.to_string()
-    } else {
-        "Video file".into()
-    }
+    crate::ffmpeg::probe::container_label_short(info)
 }
 
 fn info_general(info: &MediaInfo) -> Vec<(String, String)> {
     let mut g = Vec::new();
-    if let Some(f) = info.format_long_name.as_ref().or(info.format_name.as_ref()) {
-        g.push(("Container".into(), f.clone()));
+    let container = crate::ffmpeg::probe::container_label(info);
+    if !container.is_empty() {
+        g.push(("Container".into(), container));
+    }
+    if let Some(b) = crate::ffmpeg::probe::compatible_brands_label(info) {
+        g.push(("Compatible brands".into(), b));
     }
     if let Some(d) = info.any_duration() {
         g.push(("Length".into(), fmt_clock(d)));
@@ -1834,9 +1824,9 @@ mod tests {
         let m = info_json();
         assert_eq!(info_summary(&m), "Matroska, 1:40, 1 video, 2 audio, 2 subtitle tracks");
         let video_only = parse_probe_json(r#"{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":2,"height":2}],"format":{"duration":"5","format_name":"mov,mp4,m4a,3gp,3g2,mj2","format_long_name":"QuickTime / MOV","tags":{"major_brand":"mp42"}}}"#).unwrap();
-        assert_eq!(info_summary(&video_only), "MP4, 0:05, 1 video track");
+        assert_eq!(info_summary(&video_only), "MP4 (brand mp42), 0:05, 1 video track");
         let qt = parse_probe_json(r#"{"streams":[{"index":0,"codec_type":"video","width":2,"height":2},{"index":1,"codec_type":"audio","codec_name":"aac"}],"format":{"duration":"60","format_name":"mov,mp4,m4a,3gp,3g2,mj2","format_long_name":"QuickTime / MOV","tags":{"major_brand":"qt"}}}"#).unwrap();
-        assert_eq!(info_summary(&qt), "QuickTime, 1:00, 1 video, 1 audio track");
+        assert_eq!(info_summary(&qt), "QuickTime MOV (brand qt), 1:00, 1 video, 1 audio track");
         let empty = parse_probe_json(r#"{"streams":[],"format":{"format_name":"matroska,webm"}}"#).unwrap();
         assert_eq!(info_summary(&empty), "Matroska, no streams found");
     }
@@ -1926,5 +1916,29 @@ mod tests {
         assert_eq!(r.angles.as_deref(), Some("Programs (2): News (program 1), BBC, 2 streams; Weather (program 2), 1 stream"));
         assert!(r.text().contains("Colour: transfer HLG, flagged as HLG"), "{}", r.text());
         assert_eq!(info_summary(&parse_probe_json(r#"{"streams":[{"index":0,"codec_type":"audio","codec_name":"aac"}],"format":{"duration":"3","format_name":"aac"}}"#).unwrap()), "aac, 0:03, 1 audio track");
+    }
+
+    #[test]
+    fn report_names_iso_bmff_by_brand_and_notes_a_mismatch() {
+        let m = parse_probe_json(r#"{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":2,"height":2}],
+            "format":{"duration":"5","format_name":"mov,mp4,m4a,3gp,3g2,mj2","format_long_name":"QuickTime / MOV",
+                      "tags":{"major_brand":"qt  ","compatible_brands":"qt  isom"}}}"#).unwrap();
+        let r = InfoReport::from_info_path(&m, Some(Path::new("holiday.mp4")));
+        assert_eq!(r.summary, "QuickTime MOV (brand qt), 0:05, 1 video track");
+        assert_eq!(r.general[0], ("Container".into(), "QuickTime MOV (brand qt)".into()));
+        assert_eq!(r.general[1], ("Compatible brands".into(), "qt, isom".into()));
+        assert_eq!(
+            r.notes,
+            vec!["This file is named .mp4 but is really a QuickTime MOV file. Some players may not like that. The Remux job with MP4 output rewrites it as a standard MP4 without re-encoding.".to_string()]
+        );
+        let t = r.text();
+        assert!(t.contains("Compatible brands: qt, isom"), "{t}");
+        assert!(t.contains("This file is named .mp4 but is really a QuickTime MOV file."), "{t}");
+        // a correctly named file is not flagged
+        assert!(InfoReport::from_info_path(&m, Some(Path::new("holiday.mov"))).notes.is_empty());
+        // no path: no note, but the container is still named by brand
+        let r = InfoReport::from_info(&m);
+        assert!(r.notes.is_empty());
+        assert_eq!(r.general[0].1, "QuickTime MOV (brand qt)");
     }
 }

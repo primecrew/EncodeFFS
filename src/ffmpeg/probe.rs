@@ -103,6 +103,8 @@ pub struct MediaInfo {
     pub title: Option<String>,
     /// `major_brand` tag (isom, mp42, qt, …), used to tell MP4 from QuickTime.
     pub brand: Option<String>,
+    /// `compatible_brands` tag, split into individual fourccs (normalised).
+    pub compatible_brands: Vec<String>,
     /// Programs (MPEG-TS and similar). Empty for MP4 and Matroska.
     pub programs: Vec<ProbeProgram>,
 }
@@ -298,8 +300,229 @@ pub fn parse_probe_json(json: &str) -> Result<MediaInfo, String> {
         bit_rate: f.as_ref().and_then(|f| num(&f.bit_rate)).map(|v| v as u64),
         title: f.as_ref().and_then(|f| tag(&f.tags, "title")),
         brand: f.as_ref().and_then(|f| tag(&f.tags, "major_brand")),
+        compatible_brands: f.as_ref().and_then(|f| tag(&f.tags, "compatible_brands")).map(|t| parse_compatible_brands(&t)).unwrap_or_default(),
         programs,
     })
+}
+
+/// Trim padding spaces and lowercase a brand fourcc: "qt  " → "qt".
+pub fn normalize_brand(s: &str) -> String {
+    s.trim().trim_matches(' ').to_ascii_lowercase()
+}
+
+/// Split a `compatible_brands` tag into fourccs. FFmpeg may emit "isomiso2mp41" or "isom iso2 mp41".
+pub fn parse_compatible_brands(s: &str) -> Vec<String> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    let push = |out: &mut Vec<String>, part: &str| {
+        let b = normalize_brand(part);
+        if !b.is_empty() && !out.iter().any(|x| x == &b) {
+            out.push(b);
+        }
+    };
+    if s.contains(char::is_whitespace) || s.contains(',') {
+        for part in s.split(|c: char| c.is_whitespace() || c == ',') {
+            push(&mut out, part);
+        }
+    } else if s.is_ascii() && s.len() >= 8 && s.len() % 4 == 0 {
+        for chunk in s.as_bytes().chunks(4) {
+            push(&mut out, std::str::from_utf8(chunk).unwrap_or(""));
+        }
+    } else {
+        push(&mut out, s);
+    }
+    out
+}
+
+fn is_isobmff(info: &MediaInfo) -> bool {
+    let n = info.format_name.as_deref().unwrap_or("").to_ascii_lowercase();
+    n.contains("mp4")
+        || n.contains("mov")
+        || n.contains("3gp")
+        || n.contains("3g2")
+        || n.contains("m4a")
+        || n.contains("m4v")
+        || n.contains("ismv")
+        || n.contains("mj2")
+        || n.contains("ipod")
+        || n.contains("psp")
+        || info.brand.as_deref().map(normalize_brand).is_some_and(|b| !b.is_empty())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IsoFlavour {
+    Mp4,
+    QuickTime,
+    M4a,
+    M4v,
+    ThreeGp,
+    ThreeG2,
+    F4v,
+    F4a,
+    Family,
+}
+
+fn iso_flavour(brand: &str) -> IsoFlavour {
+    let b = brand.trim();
+    if b == "qt" {
+        return IsoFlavour::QuickTime;
+    }
+    if matches!(b, "m4a" | "m4b" | "m4p") {
+        return IsoFlavour::M4a;
+    }
+    if b == "m4v" {
+        return IsoFlavour::M4v;
+    }
+    if b.starts_with("3gp") || b.starts_with("3ge") || b.starts_with("3gg") {
+        return IsoFlavour::ThreeGp;
+    }
+    if b.starts_with("3g2") {
+        return IsoFlavour::ThreeG2;
+    }
+    if matches!(b, "f4v" | "f4p") {
+        return IsoFlavour::F4v;
+    }
+    if matches!(b, "f4a" | "f4b") {
+        return IsoFlavour::F4a;
+    }
+    if matches!(
+        b,
+        "isom" | "iso2" | "iso3" | "iso4" | "iso5" | "iso6" | "iso7" | "iso8" | "iso9"
+            | "mp41" | "mp42" | "mp71" | "mp21" | "avc1" | "avc3" | "avc4" | "hev1" | "hvc1" | "av01" | "vp09"
+            | "dash" | "cmfc" | "cmfs" | "dby1" | "piff" | "msnv" | "isoa"
+    ) {
+        return IsoFlavour::Mp4;
+    }
+    IsoFlavour::Family
+}
+
+fn isobmff_label(brand: &str) -> String {
+    match iso_flavour(brand) {
+        IsoFlavour::Mp4 => format!("MP4 (brand {brand})"),
+        IsoFlavour::QuickTime => format!("QuickTime MOV (brand {brand})"),
+        IsoFlavour::M4a => format!("M4A audio (brand {brand})"),
+        IsoFlavour::M4v => format!("M4V (iTunes MP4) (brand {brand})"),
+        IsoFlavour::ThreeGp => format!("3GP (brand {brand})"),
+        IsoFlavour::ThreeG2 => format!("3GP2 (brand {brand})"),
+        IsoFlavour::F4v => format!("F4V (brand {brand})"),
+        IsoFlavour::F4a => format!("F4A audio (brand {brand})"),
+        IsoFlavour::Family => format!("MP4 family (brand {brand})"),
+    }
+}
+
+/// User-facing container name, using `major_brand` when ffprobe's long name would be "QuickTime / MOV" for every MP4.
+pub fn container_label(info: &MediaInfo) -> String {
+    if is_isobmff(info) {
+        if let Some(b) = info.brand.as_deref().map(normalize_brand).filter(|b| !b.is_empty()) {
+            return isobmff_label(&b);
+        }
+        return info
+            .format_long_name
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| info.format_name.clone())
+            .unwrap_or_else(|| "MP4 / QuickTime".into());
+    }
+    info.format_long_name
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| info.format_name.clone())
+        .unwrap_or_else(|| "Video file".into())
+}
+
+/// Shorter name for one-line summaries: "Matroska" rather than "Matroska / WebM". ISO-BMFF still uses the brand label.
+pub fn container_label_short(info: &MediaInfo) -> String {
+    if is_isobmff(info) {
+        return container_label(info);
+    }
+    let name = info.format_name.as_deref().unwrap_or("").to_ascii_lowercase();
+    let long = info.format_long_name.as_deref().unwrap_or("");
+    if name == "webm" || (name.contains("webm") && !name.contains("matroska")) || long.to_ascii_lowercase().starts_with("webm") {
+        "WebM".into()
+    } else if name.contains("matroska") {
+        "Matroska".into()
+    } else if name.contains("mpegts") || name == "ts" {
+        "MPEG-TS".into()
+    } else if name == "avi" {
+        "AVI".into()
+    } else if name.contains("ogg") {
+        "Ogg".into()
+    } else if name.contains("wav") {
+        "WAV".into()
+    } else if !long.is_empty() {
+        long.to_string()
+    } else if !name.is_empty() {
+        name.to_string()
+    } else {
+        "Video file".into()
+    }
+}
+
+/// "isom, iso2, avc1, mp41", when the file lists compatible brands.
+pub fn compatible_brands_label(info: &MediaInfo) -> Option<String> {
+    if info.compatible_brands.is_empty() {
+        None
+    } else {
+        Some(info.compatible_brands.join(", "))
+    }
+}
+
+fn flavour_phrase(brand: &str) -> String {
+    match iso_flavour(brand) {
+        IsoFlavour::Mp4 => "an MP4 file".into(),
+        IsoFlavour::QuickTime => "a QuickTime MOV file".into(),
+        IsoFlavour::M4a => "an M4A audio file".into(),
+        IsoFlavour::M4v => "an M4V (iTunes MP4) file".into(),
+        IsoFlavour::ThreeGp => "a 3GP file".into(),
+        IsoFlavour::ThreeG2 => "a 3GP2 file".into(),
+        IsoFlavour::F4v => "an F4V file".into(),
+        IsoFlavour::F4a => "an F4A audio file".into(),
+        IsoFlavour::Family => format!("an MP4-family file (brand {brand})"),
+    }
+}
+
+fn expected_exts(f: IsoFlavour) -> &'static [&'static str] {
+    match f {
+        IsoFlavour::QuickTime => &["mov", "qt"],
+        IsoFlavour::Mp4 => &["mp4", "m4v", "m4a", "m4b", "m4p"],
+        IsoFlavour::M4a => &["m4a", "m4b", "m4p"],
+        IsoFlavour::M4v => &["m4v", "mp4"],
+        IsoFlavour::ThreeGp => &["3gp", "3gpp"],
+        IsoFlavour::ThreeG2 => &["3g2", "3gp2"],
+        IsoFlavour::F4v => &["f4v", "f4p"],
+        IsoFlavour::F4a => &["f4a", "f4b"],
+        IsoFlavour::Family => &["mp4", "m4v", "m4a", "m4b", "m4p"],
+    }
+}
+
+fn remux_to_mp4_helps(f: IsoFlavour) -> bool {
+    matches!(f, IsoFlavour::QuickTime | IsoFlavour::ThreeGp | IsoFlavour::ThreeG2 | IsoFlavour::F4v | IsoFlavour::Family)
+}
+
+/// When the file name's extension does not match the brand (for example a QuickTime MOV named .mp4).
+/// This is information only: it does not block anything.
+pub fn container_mismatch_note(path: &Path, info: &MediaInfo) -> Option<String> {
+    if !is_isobmff(info) {
+        return None;
+    }
+    let brand = info.brand.as_deref().map(normalize_brand).filter(|b| !b.is_empty())?;
+    let ext = crate::util::ext_lower(path);
+    if ext.is_empty() {
+        return None;
+    }
+    let flavour = iso_flavour(&brand);
+    if expected_exts(flavour).iter().any(|e| *e == ext) {
+        return None;
+    }
+    let mut note = format!("This file is named .{ext} but is really {}.", flavour_phrase(&brand));
+    note.push_str(" Some players may not like that.");
+    if remux_to_mp4_helps(flavour) {
+        note.push_str(" The Remux job with MP4 output rewrites it as a standard MP4 without re-encoding.");
+    }
+    Some(note)
 }
 
 fn round2(v: f64) -> f64 {
@@ -630,6 +853,83 @@ mod tests {
         assert_eq!(att.mimetype.as_deref(), Some("application/x-truetype-font"));
         assert_eq!(parse_probe_json(r#"{"streams":[],"format":{}}"#).unwrap().title, None);
         assert!(parse_probe_json(r#"{"programs":[],"streams":[]}"#).unwrap().programs.is_empty());
+    }
+
+    fn iso(brand: &str, compat: &str) -> MediaInfo {
+        let tags = if compat.is_empty() {
+            format!(r#"{{"major_brand":"{brand}"}}"#)
+        } else {
+            format!(r#"{{"major_brand":"{brand}","compatible_brands":"{compat}"}}"#)
+        };
+        parse_probe_json(&format!(
+            r#"{{"streams":[{{"index":0,"codec_type":"video","width":2,"height":2}}],"format":{{"format_name":"mov,mp4,m4a,3gp,3g2,mj2","format_long_name":"QuickTime / MOV","tags":{tags}}}}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn iso_bmff_container_uses_major_brand() {
+        assert_eq!(normalize_brand("qt  "), "qt");
+        assert_eq!(normalize_brand(" isom "), "isom");
+        assert_eq!(parse_compatible_brands("isomiso2avc1mp41"), ["isom", "iso2", "avc1", "mp41"]);
+        assert_eq!(parse_compatible_brands("isom iso2 mp41"), ["isom", "iso2", "mp41"]);
+        assert_eq!(parse_compatible_brands("qt  isom"), ["qt", "isom"]);
+
+        assert_eq!(container_label(&iso("isom", "")), "MP4 (brand isom)");
+        assert_eq!(container_label(&iso("iso2", "")), "MP4 (brand iso2)");
+        assert_eq!(container_label(&iso("iso6", "")), "MP4 (brand iso6)");
+        assert_eq!(container_label(&iso("mp41", "")), "MP4 (brand mp41)");
+        assert_eq!(container_label(&iso("mp42", "")), "MP4 (brand mp42)");
+        assert_eq!(container_label(&iso("avc1", "")), "MP4 (brand avc1)");
+        assert_eq!(container_label(&iso("dash", "")), "MP4 (brand dash)");
+        assert_eq!(container_label(&iso("qt  ", "")), "QuickTime MOV (brand qt)");
+        assert_eq!(container_label(&iso("qt", "qt  ")), "QuickTime MOV (brand qt)");
+        assert_eq!(container_label(&iso("M4A ", "")), "M4A audio (brand m4a)");
+        assert_eq!(container_label(&iso("M4V", "")), "M4V (iTunes MP4) (brand m4v)");
+        assert_eq!(container_label(&iso("3gp4", "")), "3GP (brand 3gp4)");
+        assert_eq!(container_label(&iso("3g2a", "")), "3GP2 (brand 3g2a)");
+        assert_eq!(container_label(&iso("f4v", "")), "F4V (brand f4v)");
+        assert_eq!(container_label(&iso("xyz1", "")), "MP4 family (brand xyz1)");
+
+        let no_brand = parse_probe_json(r#"{"streams":[],"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2","format_long_name":"QuickTime / MOV"}}"#).unwrap();
+        assert_eq!(container_label(&no_brand), "QuickTime / MOV");
+        assert_eq!(container_label_short(&no_brand), "QuickTime / MOV");
+
+        let mkv = parse_probe_json(r#"{"streams":[],"format":{"format_name":"matroska,webm","format_long_name":"Matroska / WebM"}}"#).unwrap();
+        assert_eq!(container_label(&mkv), "Matroska / WebM");
+        assert_eq!(container_label_short(&mkv), "Matroska");
+
+        let with = iso("isom", "isomiso2avc1mp41");
+        assert_eq!(compatible_brands_label(&with).as_deref(), Some("isom, iso2, avc1, mp41"));
+        assert_eq!(container_label_short(&with), "MP4 (brand isom)");
+    }
+
+    #[test]
+    fn extension_mismatch_note_is_plain_and_does_not_block() {
+        let qt = iso("qt  ", "qt  ");
+        let note = container_mismatch_note(Path::new("clip.mp4"), &qt).unwrap();
+        assert_eq!(
+            note,
+            "This file is named .mp4 but is really a QuickTime MOV file. Some players may not like that. The Remux job with MP4 output rewrites it as a standard MP4 without re-encoding."
+        );
+        assert!(container_mismatch_note(Path::new("clip.mov"), &qt).is_none());
+        assert!(container_mismatch_note(Path::new("clip.qt"), &qt).is_none());
+
+        let mp4 = iso("mp42", "isomiso2mp42");
+        assert!(container_mismatch_note(Path::new("a.mp4"), &mp4).is_none());
+        assert!(container_mismatch_note(Path::new("a.m4v"), &mp4).is_none());
+        let mov_name = container_mismatch_note(Path::new("a.mov"), &mp4).unwrap();
+        assert_eq!(mov_name, "This file is named .mov but is really an MP4 file. Some players may not like that.");
+        assert!(!mov_name.contains("Remux"), "{mov_name}");
+
+        let three = iso("3gp4", "");
+        let n = container_mismatch_note(Path::new("clip.mp4"), &three).unwrap();
+        assert!(n.starts_with("This file is named .mp4 but is really a 3GP file."), "{n}");
+        assert!(n.contains("The Remux job with MP4 output"), "{n}");
+
+        let mkv = parse_probe_json(r#"{"streams":[],"format":{"format_name":"matroska,webm"}}"#).unwrap();
+        assert!(container_mismatch_note(Path::new("a.mp4"), &mkv).is_none());
+        assert!(container_mismatch_note(Path::new("a.mp4"), &iso("isom", "")).is_none());
     }
 
 }

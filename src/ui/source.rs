@@ -16,6 +16,7 @@ pub struct Summary {
     pub subtitles: Vec<String>,
     pub chapters: Vec<String>,
     pub attachments: usize,
+    pub notes: Vec<String>,
 }
 
 pub fn fmt_size(b: u64) -> String {
@@ -81,8 +82,12 @@ pub fn interlace_text(field_order: Option<&str>, by_scan: bool) -> String {
 pub fn summarize(path: &Path, i: &MediaInfo) -> Summary {
     let mut s = Summary::default();
     s.general.push(("File".into(), path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
-    if let Some(f) = i.format_long_name.as_ref().or(i.format_name.as_ref()) {
-        s.general.push(("Container".into(), f.clone()));
+    s.general.push(("Container".into(), ffenc::ffmpeg::probe::container_label(i)));
+    if let Some(b) = ffenc::ffmpeg::probe::compatible_brands_label(i) {
+        s.general.push(("Compatible brands".into(), b));
+    }
+    if let Some(n) = ffenc::ffmpeg::probe::container_mismatch_note(path, i) {
+        s.notes.push(n);
     }
     if let Some(d) = i.any_duration() {
         s.general.push(("Duration".into(), fmt_ms((d * 1000.0).round() as i64)));
@@ -200,6 +205,9 @@ impl SourcePanel {
         let s = summarize(&path, &info);
         egui::ScrollArea::vertical().id_salt("source_scroll").auto_shrink([false, false]).show(ui, |ui| {
             kv(ui, "src_g", &s.general);
+            for n in &s.notes {
+                ui.colored_label(crate::ui::theme::c().warn, n);
+            }
             if !s.video.is_empty() {
                 head(ui, "Video");
                 kv(ui, "src_v", &s.video);
@@ -279,5 +287,24 @@ mod tests {
         assert_eq!(interlace_text(Some("progressive"), true), "interlaced (detected by frame scan)");
         assert_eq!(fmt_size(2_147_483_648), "2.00 GiB");
         assert_eq!(fmt_rate(8_500_000), "8.5 Mb/s");
+    }
+
+    #[test]
+    fn mp4_container_uses_brand_not_quicktime_long_name() {
+        let j = r#"{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":640,"height":360,"duration":"1"}],
+          "format":{"duration":"1","format_name":"mov,mp4,m4a,3gp,3g2,mj2","format_long_name":"QuickTime / MOV",
+                    "size":"1000","bit_rate":"8000","tags":{"major_brand":"isom","compatible_brands":"isomiso2avc1mp41"}}}"#;
+        let s = summarize(Path::new("/v/clip.mp4"), &parse_probe_json(j).unwrap());
+        let g: Vec<String> = s.general.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        assert!(g.contains(&"Container=MP4 (brand isom)".into()), "{g:?}");
+        assert!(g.contains(&"Compatible brands=isom, iso2, avc1, mp41".into()), "{g:?}");
+        assert!(s.notes.is_empty());
+        let qt = r#"{"streams":[{"index":0,"codec_type":"video","width":2,"height":2,"duration":"1"}],
+          "format":{"duration":"1","format_name":"mov,mp4,m4a,3gp,3g2,mj2","format_long_name":"QuickTime / MOV",
+                    "tags":{"major_brand":"qt  ","compatible_brands":"qt  "}}}"#;
+        let s = summarize(Path::new("/v/clip.mp4"), &parse_probe_json(qt).unwrap());
+        assert_eq!(s.general.iter().find(|(k,_)| k=="Container").map(|(_,v)| v.as_str()), Some("QuickTime MOV (brand qt)"));
+        assert_eq!(s.notes.len(), 1);
+        assert!(s.notes[0].starts_with("This file is named .mp4 but is really a QuickTime MOV file."), "{}", s.notes[0]);
     }
 }

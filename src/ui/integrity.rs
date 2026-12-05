@@ -355,7 +355,8 @@ impl IntegrityUi {
         }
         h.show(ui, |ui| {
             hint(ui, "This is information only; it is not a judgment of the file.");
-            let report = ck::InfoReport::from_info(info);
+            let path = Path::new(self.path.trim());
+            let report = ck::InfoReport::from_info_path(info, if path.as_os_str().is_empty() { None } else { Some(path) });
             ui.add_space(4.0);
             egui::Grid::new("integrity_info_general").num_columns(2).spacing([8.0, 2.0]).show(ui, |ui| {
                 for (k, v) in &report.general {
@@ -364,6 +365,10 @@ impl IntegrityUi {
                     ui.end_row();
                 }
             });
+            for n in &report.notes {
+                ui.add_space(4.0);
+                ui.colored_label(theme::c().warn, n);
+            }
             for sec in &report.sections {
                 ui.add_space(6.0);
                 ui.label(RichText::new(&sec.title).strong());
