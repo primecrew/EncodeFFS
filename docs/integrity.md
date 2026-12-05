@@ -10,12 +10,29 @@ Open it from **File › Check a video's integrity…**. You can also drop a vide
 
 1. Open **File › Check a video's integrity…**.
 2. Pick a video with **Browse…**, or drop one on the window. Any video file works.
-3. The window shows what is inside: the container, the length, and each video, audio and subtitle stream with its codec, size and language.
+3. A one-line summary appears, for example "Matroska, 1:00, 1 video, 2 audio, 2 subtitle tracks".
 4. Press **Check**.
 5. A progress bar shows how far it has got and how much time is left. **Cancel** stops it at once.
-6. Read the result.
+6. Read the result. Open **Show video information** (below the result) for a full report of what is in the file.
 
 You can run a check while other jobs are running. The app shows a short warning, but it does not stop you.
+
+## Video information
+
+**Show video information** is collapsed until you open it. It always sits below the integrity result (or below the Check button, if you have not run a check yet). It is information only: it is not a judgment of the file.
+
+The report includes:
+
+- The container, length, size, overall bitrate, and the title tag if the file has one.
+- Each video track: codec and profile, resolution, frame rate, bit depth and pixel format, colour (range, primaries, transfer), HDR10 or HLG when those are flagged, bitrate if known, title, and whether it is the default track.
+- A count of audio tracks, then each one: title or name if present, language, codec, channels, sample rate, bitrate, and default or forced flags.
+- A count of subtitle tracks, then each one: title, language, format in plain words (text SRT, styled ASS, picture PGS, VobSub), and default or forced flags.
+- Chapters (the list folds up when there are many), attachments such as fonts in an MKV, and data streams.
+- Programs, if the file has them (MPEG-TS and similar). MP4 and Matroska do not have DVD-style angles; in that case the report says "Angles: not used in this kind of file".
+
+**Copy video information** copies the whole report as plain text.
+
+![The integrity window with Show video information open, listing the container, video, audio and subtitle tracks under the result.](images/integrity-info.png)
 
 ## Reading the result
 

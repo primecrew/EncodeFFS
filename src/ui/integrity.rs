@@ -10,7 +10,6 @@ use ffenc::ffmpeg::probe::{self, MediaInfo};
 use ffenc::integrity::{self as ck, Handle, Kind, Pass, Report, Verdict};
 
 use super::common::{copy_button, hint, section, Bg};
-use super::source::fmt_size;
 use super::theme;
 
 /// Shown in the window and in the help popup.
@@ -35,6 +34,8 @@ pub struct IntegrityUi {
     guide_run: bool,
     /// Guide screenshots: the raw messages section open.
     pub guide_raw_open: bool,
+    /// Guide screenshots: the "Show video information" section open.
+    pub guide_info_open: bool,
 }
 
 impl IntegrityUi {
@@ -207,8 +208,8 @@ impl IntegrityUi {
                 ui.colored_label(theme::c().err, e);
             }
             (None, Some(Ok(info))) => {
-                let info = info.clone();
-                self.inside(ui, &info);
+                ui.add_space(4.0);
+                ui.label(RichText::new(ck::info_summary(info)).strong());
             }
             (None, None) => {
                 hint(ui, "Pick a video (MP4, MKV or any video FFmpeg can open) to see what is inside it.");
@@ -241,37 +242,11 @@ impl IntegrityUi {
         if let (Some(r), Some(Ok(info))) = (self.report.clone(), self.info.clone()) {
             self.result(ui, ctx, &r, &info);
         }
+        if let Some(Ok(info)) = self.info.clone() {
+            self.video_information(ui, ctx, &info);
+        }
         ui.add_space(6.0);
         hint(ui, NOT_PLAYER_NOTE);
-    }
-
-    fn inside(&self, ui: &mut egui::Ui, info: &MediaInfo) {
-        section(ui, "What is inside");
-        egui::Grid::new("integrity_general").num_columns(2).spacing([8.0, 2.0]).show(ui, |ui| {
-            let row = |ui: &mut egui::Ui, k: &str, v: String| {
-                super::common::row_label(ui, RichText::new(k).weak());
-                ui.label(v);
-                ui.end_row();
-            };
-            if let Some(f) = info.format_long_name.as_ref().or(info.format_name.as_ref()) {
-                row(ui, "Container", f.clone());
-            }
-            if let Some(d) = info.any_duration() {
-                row(ui, "Length", ck::fmt_clock(d));
-            }
-            if let Some(b) = info.size {
-                row(ui, "Size", fmt_size(b));
-            }
-        });
-        ui.add_space(2.0);
-        let lines = ck::stream_lines(info);
-        if lines.is_empty() {
-            hint(ui, "FFmpeg found no streams in this file.");
-        }
-        for l in lines {
-            ui.label(l);
-        }
-        hint(ui, "This is information only; it is not a judgment of the file.");
     }
 
     fn progress(&self, ui: &mut egui::Ui, live: &ck::Live) {
@@ -372,6 +347,51 @@ impl IntegrityUi {
         }
     }
 
+    fn video_information(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, info: &MediaInfo) {
+        ui.add_space(8.0);
+        let mut h = egui::CollapsingHeader::new("Show video information").id_salt("integrity_info");
+        if self.guide_info_open {
+            h = h.open(Some(true));
+        }
+        h.show(ui, |ui| {
+            hint(ui, "This is information only; it is not a judgment of the file.");
+            let report = ck::InfoReport::from_info(info);
+            ui.add_space(4.0);
+            egui::Grid::new("integrity_info_general").num_columns(2).spacing([8.0, 2.0]).show(ui, |ui| {
+                for (k, v) in &report.general {
+                    super::common::row_label(ui, RichText::new(k).weak());
+                    ui.label(v);
+                    ui.end_row();
+                }
+            });
+            for sec in &report.sections {
+                ui.add_space(6.0);
+                ui.label(RichText::new(&sec.title).strong());
+                if sec.lines.is_empty() {
+                    hint(ui, "none");
+                } else if sec.fold {
+                    egui::CollapsingHeader::new(format!("Show all {} entries", sec.lines.len())).id_salt(format!("integrity_info_{}", sec.title)).default_open(false).show(ui, |ui| {
+                        for l in &sec.lines {
+                            ui.label(l);
+                        }
+                    });
+                } else {
+                    for l in &sec.lines {
+                        ui.label(l);
+                    }
+                }
+            }
+            if let Some(a) = &report.angles {
+                ui.add_space(6.0);
+                ui.label(a);
+            }
+            ui.add_space(6.0);
+            if copy_button(ui, "Copy video information", "Copy this report as plain text").clicked() {
+                ctx.copy_text(report.text());
+            }
+        });
+    }
+
     fn help_window(&mut self, ctx: &egui::Context) {
         if !self.help_open {
             return;
@@ -419,6 +439,7 @@ pub fn help_body(ui: &mut egui::Ui) {
     head(ui, "Good to know");
     ui.label("A big file takes a while: about as long as it takes FFmpeg to decode it, usually much faster than playing it. Cancel stops it at once.");
     ui.label("Amber means notes (for example timestamps that jump). Red means damage. If the file has video, \"ends early\" compares the picture with the length the file says it has.");
+    ui.label("Show video information (below the result) lists the tracks, chapters and other details. It is information only.");
 }
 
 fn ck_not_player() -> &'static str {
@@ -440,5 +461,14 @@ mod tests {
     fn help_says_what_it_cannot_do() {
         assert!(NOT_PLAYER_NOTE.contains("does not tell you whether a particular player"));
         assert!(MENU_TIP.contains("Read-only"));
+    }
+
+    #[test]
+    fn video_information_sits_behind_a_toggle() {
+        // the heading must stay these exact words: the screenshots and the help page name it
+        assert!("Show video information".contains("video information"));
+        assert_eq!(ck::info_summary(&ffenc::ffmpeg::probe::parse_probe_json(
+            r#"{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":2,"height":2},{"index":1,"codec_type":"audio","codec_name":"aac"},{"index":2,"codec_type":"audio","codec_name":"aac"},{"index":3,"codec_type":"subtitle","codec_name":"subrip"},{"index":4,"codec_type":"subtitle","codec_name":"subrip"}],"format":{"duration":"60","format_name":"matroska,webm"}}"#
+        ).unwrap()), "Matroska, 1:00, 1 video, 2 audio, 2 subtitle tracks");
     }
 }

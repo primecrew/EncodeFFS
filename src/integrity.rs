@@ -219,6 +219,615 @@ pub fn stream_name(info: &MediaInfo, index: u32) -> String {
     }
 }
 
+// ------------------------------------------------------------------ detailed file report (plain words)
+
+/// A heading and its lines, for the window and for "Copy video information".
+#[derive(Debug, Clone, PartialEq)]
+pub struct InfoSection {
+    pub title: String,
+    pub lines: Vec<String>,
+    /// When true the UI starts with the list folded (many chapters).
+    pub fold: bool,
+}
+
+/// The detailed file report shown under "Show video information".
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct InfoReport {
+    pub summary: String,
+    pub general: Vec<(String, String)>,
+    pub sections: Vec<InfoSection>,
+    /// Present for ordinary video files (MP4, MKV and the like) or when the file has programs.
+    pub angles: Option<String>,
+}
+
+impl InfoReport {
+    pub fn from_info(info: &MediaInfo) -> Self {
+        let mut r = InfoReport { summary: info_summary(info), general: info_general(info), sections: Vec::new(), angles: angles_line(info) };
+        r.sections.extend(video_sections(info));
+        r.sections.push(list_section("Audio tracks", audio_lines(info)));
+        r.sections.push(list_section("Subtitle tracks", subtitle_info_lines(info)));
+        let ch = chapter_lines(info);
+        r.sections.push(InfoSection { title: format!("Chapters ({})", info.chapters.len()), lines: ch.clone(), fold: ch.len() > 8 });
+        let att = attachment_lines(info);
+        if !att.is_empty() {
+            r.sections.push(InfoSection { title: format!("Attachments ({})", att.len()), lines: att, fold: false });
+        }
+        let data = data_lines(info);
+        if !data.is_empty() {
+            r.sections.push(InfoSection { title: format!("Data streams ({})", data.len()), lines: data, fold: false });
+        }
+        r
+    }
+
+    /// The whole report as plain text, for the copy button.
+    pub fn text(&self) -> String {
+        let mut o = String::new();
+        o.push_str(&self.summary);
+        o.push('\n');
+        if !self.general.is_empty() {
+            o.push('\n');
+            for (k, v) in &self.general {
+                o.push_str(&format!("{k}: {v}\n"));
+            }
+        }
+        for s in &self.sections {
+            o.push('\n');
+            o.push_str(&s.title);
+            o.push('\n');
+            if s.lines.is_empty() {
+                o.push_str("  none\n");
+            } else {
+                for l in &s.lines {
+                    o.push_str("  ");
+                    o.push_str(l);
+                    o.push('\n');
+                }
+            }
+        }
+        if let Some(a) = &self.angles {
+            o.push('\n');
+            o.push_str(a);
+            o.push('\n');
+        }
+        o
+    }
+}
+
+/// One-line summary, for example "Matroska, 1:00, 1 video, 2 audio, 2 subtitle tracks".
+pub fn info_summary(info: &MediaInfo) -> String {
+    let mut parts = vec![container_short(info)];
+    if let Some(d) = info.any_duration() {
+        parts.push(fmt_clock(d));
+    }
+    let v = info.of_type("video").filter(|s| !s.attached_pic).count();
+    let a = info.audio_count();
+    let s = info.of_type("subtitle").count();
+    let mut items: Vec<(usize, &'static str)> = Vec::new();
+    if v > 0 {
+        items.push((v, "video"));
+    }
+    if a > 0 {
+        items.push((a, "audio"));
+    }
+    if s > 0 {
+        items.push((s, "subtitle"));
+    }
+    if items.is_empty() {
+        if info.of_type("video").any(|s| s.attached_pic) {
+            parts.push("cover picture only".into());
+        } else if !info.streams.is_empty() {
+            parts.push("no video, audio or subtitle tracks".into());
+        } else {
+            parts.push("no streams found".into());
+        }
+    } else {
+        let mut bits = Vec::new();
+        for (i, (n, kind)) in items.iter().enumerate() {
+            let last = i + 1 == items.len();
+            let word = if last { if *n == 1 { "track" } else { "tracks" } } else { "" };
+            if word.is_empty() {
+                bits.push(format!("{n} {kind}"));
+            } else {
+                bits.push(format!("{n} {kind} {word}"));
+            }
+        }
+        parts.push(bits.join(", "));
+    }
+    parts.join(", ")
+}
+
+fn container_short(info: &MediaInfo) -> String {
+    let name = info.format_name.as_deref().unwrap_or("").to_ascii_lowercase();
+    let long = info.format_long_name.as_deref().unwrap_or("");
+    let brand = info.brand.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+    if name == "webm" || (name.contains("webm") && !name.contains("matroska")) || long.to_ascii_lowercase().starts_with("webm") {
+        "WebM".into()
+    } else if name.contains("matroska") {
+        "Matroska".into()
+    } else if name.contains("mp4") || name.contains("mov") || name.contains("3gp") || name.contains("ismv") {
+        // ffprobe uses the same long name "QuickTime / MOV" for both .mp4 and .mov
+        if brand == "qt" {
+            "QuickTime".into()
+        } else if !brand.is_empty() {
+            "MP4".into()
+        } else if long.to_ascii_lowercase().contains("mp4") || long.to_ascii_lowercase().contains("iso base") || long.to_ascii_lowercase().contains("bmff") {
+            "MP4".into()
+        } else {
+            "MP4 / QuickTime".into()
+        }
+    } else if name.contains("mpegts") || name == "ts" {
+        "MPEG-TS".into()
+    } else if name == "avi" {
+        "AVI".into()
+    } else if name.contains("ogg") {
+        "Ogg".into()
+    } else if name.contains("wav") {
+        "WAV".into()
+    } else if !long.is_empty() {
+        long.to_string()
+    } else if !name.is_empty() {
+        name.to_string()
+    } else {
+        "Video file".into()
+    }
+}
+
+fn info_general(info: &MediaInfo) -> Vec<(String, String)> {
+    let mut g = Vec::new();
+    if let Some(f) = info.format_long_name.as_ref().or(info.format_name.as_ref()) {
+        g.push(("Container".into(), f.clone()));
+    }
+    if let Some(d) = info.any_duration() {
+        g.push(("Length".into(), fmt_clock(d)));
+    }
+    if let Some(b) = info.size {
+        g.push(("Size".into(), fmt_bytes(b)));
+    }
+    if let Some(b) = info.bit_rate.filter(|b| *b > 0) {
+        g.push(("Overall bitrate".into(), fmt_bitrate(b)));
+    }
+    if let Some(t) = info.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        g.push(("Title".into(), t.to_string()));
+    }
+    g
+}
+
+fn list_section(kind: &str, lines: Vec<String>) -> InfoSection {
+    InfoSection { title: format!("{kind} ({})", lines.len()), lines, fold: false }
+}
+
+fn video_sections(info: &MediaInfo) -> Vec<InfoSection> {
+    let tracks: Vec<_> = info.of_type("video").filter(|s| !s.attached_pic).collect();
+    let covers: Vec<_> = info.of_type("video").filter(|s| s.attached_pic).collect();
+    let mut out = Vec::new();
+    let mut lines = Vec::new();
+    for (n, s) in tracks.iter().enumerate() {
+        lines.extend(video_lines(n + 1, s));
+    }
+    out.push(InfoSection { title: format!("Video tracks ({})", tracks.len()), lines, fold: false });
+    if !covers.is_empty() {
+        let mut lines = Vec::new();
+        for (n, s) in covers.iter().enumerate() {
+            let mut l = format!("Cover picture {}: {}", n + 1, codec_label(&s.codec_name, None));
+            if let (Some(w), Some(h)) = (s.width, s.height) {
+                l.push_str(&format!(", {w} × {h}"));
+            }
+            lines.push(l);
+        }
+        out.push(InfoSection { title: format!("Cover pictures ({})", covers.len()), lines, fold: false });
+    }
+    out
+}
+
+fn video_lines(n: usize, s: &StreamInfo) -> Vec<String> {
+    let mut head = format!("Video {n}: {}", codec_label(&s.codec_name, s.profile.as_deref()));
+    if let (Some(w), Some(h)) = (s.width, s.height) {
+        head.push_str(&format!(", {w} × {h}"));
+    }
+    if let Some(f) = s.fps.filter(|f| *f > 0.0) {
+        head.push_str(&format!(", {} fps", rate_text(f)));
+    }
+    if let Some(depth) = bit_depth(s) {
+        if let Some(p) = s.pix_fmt.as_deref().filter(|p| !p.is_empty()) {
+            head.push_str(&format!(", {depth}-bit {p}"));
+        } else {
+            head.push_str(&format!(", {depth}-bit"));
+        }
+    } else if let Some(p) = s.pix_fmt.as_deref().filter(|p| !p.is_empty()) {
+        head.push_str(&format!(", {p}"));
+    }
+    if let Some(b) = s.bit_rate.filter(|b| *b > 0) {
+        head.push_str(&format!(", {}", fmt_bitrate(b)));
+    }
+    let flags = flag_text(s);
+    if !flags.is_empty() {
+        head.push_str(", ");
+        head.push_str(&flags);
+    }
+    let mut lines = vec![head];
+    if let Some(t) = s.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        lines.push(format!("Title: {t}"));
+    }
+    if let Some(c) = colour_text(s) {
+        lines.push(c);
+    }
+    lines
+}
+
+fn audio_lines(info: &MediaInfo) -> Vec<String> {
+    info.of_type("audio")
+        .enumerate()
+        .map(|(n, s)| {
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(t) = s.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+                parts.push(t.to_string());
+            }
+            if let Some(l) = language_name(s.language.as_deref()) {
+                parts.push(l);
+            }
+            parts.push(codec_label(&s.codec_name, s.profile.as_deref()));
+            if let Some(c) = channel_text(s) {
+                parts.push(c);
+            }
+            if let Some(r) = s.sample_rate.filter(|r| *r > 0) {
+                parts.push(sample_rate_text(r));
+            }
+            if let Some(b) = s.bit_rate.filter(|b| *b > 0) {
+                parts.push(fmt_bitrate(b));
+            }
+            let flags = flag_text(s);
+            if !flags.is_empty() {
+                parts.push(flags);
+            }
+            format!("Audio {}: {}", n + 1, parts.join(", "))
+        })
+        .collect()
+}
+
+fn subtitle_info_lines(info: &MediaInfo) -> Vec<String> {
+    info.of_type("subtitle")
+        .enumerate()
+        .map(|(n, s)| {
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(t) = s.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+                parts.push(t.to_string());
+            }
+            if let Some(l) = language_name(s.language.as_deref()) {
+                parts.push(l);
+            }
+            parts.push(subtitle_format(&s.codec_name));
+            let flags = flag_text(s);
+            if !flags.is_empty() {
+                parts.push(flags);
+            }
+            format!("Subtitle {}: {}", n + 1, parts.join(", "))
+        })
+        .collect()
+}
+
+fn chapter_lines(info: &MediaInfo) -> Vec<String> {
+    info.chapters
+        .iter()
+        .enumerate()
+        .map(|(n, c)| {
+            let title = if c.title.trim().is_empty() { format!("Chapter {}", n + 1) } else { c.title.replace('\n', " ") };
+            format!("{}  {title}", fmt_clock(c.start))
+        })
+        .collect()
+}
+
+fn attachment_lines(info: &MediaInfo) -> Vec<String> {
+    info.of_type("attachment")
+        .enumerate()
+        .map(|(n, s)| {
+            let name = s.filename.as_deref().map(str::trim).filter(|n| !n.is_empty());
+            let kind = if s.codec_name.eq_ignore_ascii_case("ttf") || s.mimetype.as_deref().unwrap_or("").contains("font") || s.mimetype.as_deref().unwrap_or("").contains("truetype") || s.mimetype.as_deref().unwrap_or("").contains("opentype") || s.mimetype.as_deref().unwrap_or("").contains("woff") {
+                "font"
+            } else if s.codec_name.is_empty() {
+                "file"
+            } else {
+                s.codec_name.as_str()
+            };
+            match name {
+                Some(nme) => format!("Attachment {}: {nme} ({kind})", n + 1),
+                None => format!("Attachment {}: {kind}", n + 1),
+            }
+        })
+        .collect()
+}
+
+fn data_lines(info: &MediaInfo) -> Vec<String> {
+    info.of_type("data")
+        .enumerate()
+        .map(|(n, s)| {
+            let c = if s.codec_name.is_empty() { "unknown" } else { s.codec_name.as_str() };
+            format!("Data {}: {c}", n + 1)
+        })
+        .collect()
+}
+
+/// DVD-style angles are not a feature of MP4 or Matroska. MPEG-TS programs are listed when present.
+fn angles_line(info: &MediaInfo) -> Option<String> {
+    if !info.programs.is_empty() {
+        let mut bits = Vec::new();
+        for p in &info.programs {
+            let mut l = format!("program {}", p.id);
+            if let Some(n) = p.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                l = format!("{n} (program {})", p.id);
+            }
+            if let Some(pr) = p.provider.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                l.push_str(&format!(", {pr}"));
+            }
+            if p.nb_streams > 0 {
+                l.push_str(&format!(", {} stream{}", p.nb_streams, if p.nb_streams == 1 { "" } else { "s" }));
+            }
+            bits.push(l);
+        }
+        let n = info.programs.len();
+        return Some(format!("Programs ({n}): {}", bits.join("; ")));
+    }
+    let name = info.format_name.as_deref().unwrap_or("").to_ascii_lowercase();
+    if name.contains("mpegts") || name == "ts" || name.contains("mpeg") || name == "vob" || name.contains("dvd") {
+        return Some("Programs: none found in this file.".into());
+    }
+    if name.contains("matroska") || name.contains("webm") || name.contains("mp4") || name.contains("mov") || name.contains("3gp") || name == "avi" || name.contains("ismv") || name.is_empty() {
+        return Some("Angles: not used in this kind of file".into());
+    }
+    None
+}
+
+fn codec_label(name: &str, profile: Option<&str>) -> String {
+    let n = match name {
+        "h264" => "H.264",
+        "hevc" | "h265" => "H.265 (HEVC)",
+        "av1" => "AV1",
+        "mpeg2video" => "MPEG-2",
+        "mpeg4" => "MPEG-4",
+        "vp9" => "VP9",
+        "vp8" => "VP8",
+        "prores" => "ProRes",
+        "ffv1" => "FFV1",
+        "aac" => "AAC",
+        "ac3" => "AC-3",
+        "eac3" => "E-AC-3",
+        "truehd" => "TrueHD",
+        "dts" => "DTS",
+        "dca" => "DTS",
+        "flac" => "FLAC",
+        "alac" => "ALAC",
+        "mp3" => "MP3",
+        "opus" => "Opus",
+        "vorbis" => "Vorbis",
+        "pcm_s16le" | "pcm_s24le" | "pcm_s32le" | "pcm_s16be" => "PCM",
+        "" => "unknown",
+        other => other,
+    };
+    match profile.map(str::trim).filter(|p| !p.is_empty() && !p.eq_ignore_ascii_case("unknown")) {
+        Some(p) => format!("{n} ({p})"),
+        None => n.to_string(),
+    }
+}
+
+fn bit_depth(s: &StreamInfo) -> Option<u32> {
+    if let Some(b) = s.bits_per_raw_sample.filter(|b| *b > 0) {
+        return Some(b);
+    }
+    let p = s.pix_fmt.as_deref()?.to_ascii_lowercase();
+    for (pat, n) in [("p16", 16), ("16le", 16), ("16be", 16), ("p14", 14), ("p12", 12), ("12le", 12), ("p10", 10), ("10le", 10), ("10be", 10), ("p9", 9), ("9le", 9)] {
+        if p.contains(pat) {
+            return Some(n);
+        }
+    }
+    if p.contains("yuv") || p.contains("nv12") || p.contains("nv21") || p.contains("rgb") || p.contains("bgr") || p.contains("gbr") {
+        return Some(8);
+    }
+    None
+}
+
+fn colour_text(s: &StreamInfo) -> Option<String> {
+    let mut parts = Vec::new();
+    match s.color_range.as_deref().map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Some("tv") | Some("limited") => parts.push("limited (TV)".into()),
+        Some("pc") | Some("full") => parts.push("full (PC)".into()),
+        Some("unknown") | Some("unspecified") | Some("") | None => {}
+        Some(o) => parts.push(format!("range {o}")),
+    }
+    if let Some(p) = named_colour(s.color_primaries.as_deref(), false) {
+        parts.push(format!("primaries {p}"));
+    }
+    if let Some(t) = named_colour(s.color_transfer.as_deref(), true) {
+        parts.push(format!("transfer {t}"));
+    } else if let Some(c) = named_colour(s.color_space.as_deref(), false) {
+        // matrix only, when transfer was not reported
+        parts.push(format!("matrix {c}"));
+    }
+    if let Some(h) = hdr_flag(s) {
+        parts.push(format!("flagged as {h}"));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(format!("Colour: {}", parts.join(", ")))
+    }
+}
+
+fn named_colour(v: Option<&str>, _transfer: bool) -> Option<String> {
+    let v = v?.trim();
+    if v.is_empty() || v.eq_ignore_ascii_case("unknown") || v.eq_ignore_ascii_case("unspecified") || v.eq_ignore_ascii_case("reserved") {
+        return None;
+    }
+    let k = v.to_ascii_lowercase().replace('_', "-").replace('.', "");
+    let name = match k.as_str() {
+        "bt709" | "bt-709" => "BT.709",
+        "bt2020" | "bt-2020" | "bt2020-10" | "bt2020-12" | "bt2020-10bit" | "bt2020-12bit" => "BT.2020",
+        "bt601" | "bt-601" | "smpte170m" | "bt470bg" | "bt470m" => "BT.601",
+        "smpte240m" => "SMPTE 240M",
+        "smpte428" => "SMPTE 428",
+        "smpte431" | "smpte432" | "display-p3" => "Display P3",
+        "smpte2084" | "smpte-st-2084" | "pq" => "PQ (HDR10)",
+        "arib-std-b67" | "hlg" => "HLG",
+        "iec61966-2-1" => "sRGB",
+        "gamma22" => "gamma 2.2",
+        "gamma28" => "gamma 2.8",
+        "linear" => "linear",
+        "log" | "log-sqrt" => "log",
+        _ => v,
+    };
+    Some(name.to_string())
+}
+
+fn hdr_flag(s: &StreamInfo) -> Option<&'static str> {
+    let sides = s.side_data.join(" ").to_ascii_lowercase();
+    let trc = s.color_transfer.as_deref().unwrap_or("").to_ascii_lowercase().replace('_', "-");
+    if sides.contains("dolby vision") {
+        return Some("Dolby Vision");
+    }
+    if sides.contains("hdr10+") || sides.contains("smpte2094") || sides.contains("smpte 2094") {
+        return Some("HDR10+");
+    }
+    if trc.contains("arib-std-b67") || trc.contains("hlg") {
+        return Some("HLG");
+    }
+    if trc.contains("smpte2084") || trc.contains("smpte-st-2084") || sides.contains("mastering display") || sides.contains("content light level") {
+        return Some("HDR10");
+    }
+    None
+}
+
+fn channel_text(s: &StreamInfo) -> Option<String> {
+    if let Some(c) = s.channel_layout.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        let plain = match c {
+            "mono" => "mono",
+            "stereo" => "stereo",
+            "5.1" | "5.1(side)" | "5.1(back)" => "5.1",
+            "7.1" | "7.1(wide)" | "7.1(wide-side)" => "7.1",
+            "quad" => "quad",
+            "3.0" | "3.0(back)" => "3.0",
+            other => other,
+        };
+        return Some(plain.to_string());
+    }
+    match s.channels {
+        Some(1) => Some("mono".into()),
+        Some(2) => Some("stereo".into()),
+        Some(n) => Some(format!("{n} channels")),
+        None => None,
+    }
+}
+
+fn sample_rate_text(r: u32) -> String {
+    if r % 1000 == 0 {
+        format!("{} kHz", r / 1000)
+    } else if r % 100 == 0 {
+        format!("{:.1} kHz", r as f64 / 1000.0)
+    } else {
+        format!("{:.2} kHz", r as f64 / 1000.0)
+    }
+}
+
+fn fmt_bytes(b: u64) -> String {
+    let b = b as f64;
+    if b >= 1024.0 * 1024.0 * 1024.0 {
+        format!("{:.2} GiB", b / 1024.0 / 1024.0 / 1024.0)
+    } else if b >= 1024.0 * 1024.0 {
+        format!("{:.1} MiB", b / 1024.0 / 1024.0)
+    } else if b >= 1024.0 {
+        format!("{:.0} KiB", b / 1024.0)
+    } else {
+        format!("{b} B")
+    }
+}
+
+fn fmt_bitrate(bps: u64) -> String {
+    if bps >= 1_000_000 {
+        format!("{:.1} Mb/s", bps as f64 / 1e6)
+    } else {
+        format!("{} kb/s", (bps as f64 / 1e3).round())
+    }
+}
+
+fn flag_text(s: &StreamInfo) -> String {
+    let mut f = Vec::new();
+    if s.default {
+        f.push("default");
+    }
+    if s.forced {
+        f.push("forced");
+    }
+    f.join(", ")
+}
+
+fn language_name(code: Option<&str>) -> Option<String> {
+    let c = code?.trim();
+    if c.is_empty() || c.eq_ignore_ascii_case("und") {
+        return None;
+    }
+    let k = c.to_ascii_lowercase();
+    let name = match k.as_str() {
+        "eng" | "en" => "English",
+        "spa" | "es" | "esp" => "Spanish",
+        "fra" | "fre" | "fr" => "French",
+        "deu" | "ger" | "de" => "German",
+        "ita" | "it" => "Italian",
+        "por" | "pt" => "Portuguese",
+        "rus" | "ru" => "Russian",
+        "jpn" | "ja" => "Japanese",
+        "kor" | "ko" => "Korean",
+        "zho" | "chi" | "zh" | "cmn" => "Chinese",
+        "nld" | "dut" | "nl" => "Dutch",
+        "pol" | "pl" => "Polish",
+        "swe" | "sv" => "Swedish",
+        "nor" | "nob" | "nno" | "no" => "Norwegian",
+        "dan" | "da" => "Danish",
+        "fin" | "fi" => "Finnish",
+        "hun" | "hu" => "Hungarian",
+        "ces" | "cze" | "cs" => "Czech",
+        "ell" | "gre" | "el" => "Greek",
+        "tur" | "tr" => "Turkish",
+        "ara" | "ar" => "Arabic",
+        "heb" | "he" => "Hebrew",
+        "hin" | "hi" => "Hindi",
+        "tha" | "th" => "Thai",
+        "vie" | "vi" => "Vietnamese",
+        "ind" | "id" => "Indonesian",
+        "msa" | "may" | "ms" => "Malay",
+        "ron" | "rum" | "ro" => "Romanian",
+        "ukr" | "uk" => "Ukrainian",
+        "bul" | "bg" => "Bulgarian",
+        "hrv" | "hr" => "Croatian",
+        "srp" | "sr" => "Serbian",
+        "slk" | "slo" | "sk" => "Slovak",
+        "slv" | "sl" => "Slovenian",
+        "cat" | "ca" => "Catalan",
+        "isl" | "ice" | "is" => "Icelandic",
+        "est" | "et" => "Estonian",
+        "lav" | "lv" => "Latvian",
+        "lit" | "lt" => "Lithuanian",
+        "fil" | "tgl" | "tl" => "Filipino",
+        _ => return Some(c.to_string()),
+    };
+    Some(name.to_string())
+}
+
+/// Subtitle format in plain words: "text SRT", "styled ASS", "picture PGS", "VobSub".
+pub fn subtitle_format(codec: &str) -> String {
+    match codec {
+        "subrip" | "srt" => "text SRT".into(),
+        "ass" => "styled ASS".into(),
+        "ssa" => "styled SSA".into(),
+        "mov_text" => "text (MP4)".into(),
+        "webvtt" => "text WebVTT".into(),
+        "text" => "plain text".into(),
+        "hdmv_pgs_subtitle" => "picture PGS".into(),
+        "dvd_subtitle" => "VobSub".into(),
+        "dvb_subtitle" => "picture DVB".into(),
+        "xsub" => "picture XSUB".into(),
+        "eia_608" | "cc_dec" => "closed captions".into(),
+        "" => "unknown".into(),
+        other => other.to_string(),
+    }
+}
+
 /// "1:23" or "1:02:03" (position in the video).
 pub fn fmt_clock(secs: f64) -> String {
     let t = secs.max(0.0).round() as u64;
@@ -1218,5 +1827,104 @@ mod tests {
         assert!(duration_check(None, 5.0).is_none());
         assert!(duration_check(Some(100.0), 96.0).is_some_and(|d| d.short), "4 s of 100 s is over the 3 s / 3% line");
         assert!(duration_check(Some(100.0), 97.5).is_some_and(|d| !d.short));
+    }
+
+    #[test]
+    fn summary_line_counts_tracks_in_plain_words() {
+        let m = info_json();
+        assert_eq!(info_summary(&m), "Matroska, 1:40, 1 video, 2 audio, 2 subtitle tracks");
+        let video_only = parse_probe_json(r#"{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":2,"height":2}],"format":{"duration":"5","format_name":"mov,mp4,m4a,3gp,3g2,mj2","format_long_name":"QuickTime / MOV","tags":{"major_brand":"mp42"}}}"#).unwrap();
+        assert_eq!(info_summary(&video_only), "MP4, 0:05, 1 video track");
+        let qt = parse_probe_json(r#"{"streams":[{"index":0,"codec_type":"video","width":2,"height":2},{"index":1,"codec_type":"audio","codec_name":"aac"}],"format":{"duration":"60","format_name":"mov,mp4,m4a,3gp,3g2,mj2","format_long_name":"QuickTime / MOV","tags":{"major_brand":"qt"}}}"#).unwrap();
+        assert_eq!(info_summary(&qt), "QuickTime, 1:00, 1 video, 1 audio track");
+        let empty = parse_probe_json(r#"{"streams":[],"format":{"format_name":"matroska,webm"}}"#).unwrap();
+        assert_eq!(info_summary(&empty), "Matroska, no streams found");
+    }
+
+    #[test]
+    fn video_information_is_plain_and_complete() {
+        let m = parse_probe_json(r#"{
+          "streams":[
+            {"index":0,"codec_type":"video","codec_name":"hevc","profile":"Main 10","width":3840,"height":2160,
+             "avg_frame_rate":"24000/1001","pix_fmt":"yuv420p10le","bits_per_raw_sample":"10",
+             "bit_rate":"12000000","color_range":"tv","color_primaries":"bt2020","color_transfer":"smpte2084",
+             "disposition":{"default":1},
+             "tags":{"title":"Feature"},
+             "side_data_list":[{"side_data_type":"Mastering display metadata"}]},
+            {"index":1,"codec_type":"video","codec_name":"mjpeg","width":300,"height":300,"disposition":{"attached_pic":1}},
+            {"index":2,"codec_type":"audio","codec_name":"aac","profile":"LC","channels":2,"channel_layout":"stereo",
+             "sample_rate":"48000","bit_rate":"192000","tags":{"language":"eng","title":"English commentary"},
+             "disposition":{"default":1}},
+            {"index":3,"codec_type":"audio","codec_name":"ac3","channels":6,"channel_layout":"5.1(side)",
+             "sample_rate":"44100","bit_rate":"448000","tags":{"language":"spa"}},
+            {"index":4,"codec_type":"subtitle","codec_name":"subrip","tags":{"language":"eng","title":"English"},
+             "disposition":{"default":1}},
+            {"index":5,"codec_type":"subtitle","codec_name":"ass","tags":{"language":"spa"}},
+            {"index":6,"codec_type":"subtitle","codec_name":"hdmv_pgs_subtitle","tags":{"language":"jpn"}},
+            {"index":7,"codec_type":"subtitle","codec_name":"dvd_subtitle","tags":{"language":"fra"},
+             "disposition":{"forced":1}},
+            {"index":8,"codec_type":"attachment","codec_name":"ttf","tags":{"filename":"Arial.ttf","mimetype":"application/x-truetype-font"}},
+            {"index":9,"codec_type":"data","codec_name":"bin_data"}
+          ],
+          "chapters":[
+            {"start_time":"0","end_time":"60","tags":{"title":"Opening"}},
+            {"start_time":"60","end_time":"120","tags":{"title":"Chapter 2"}}
+          ],
+          "format":{"duration":"120","format_name":"matroska,webm","format_long_name":"Matroska / WebM",
+                    "size":"10485760","bit_rate":"699050","tags":{"title":"Family trip"}}
+        }"#).unwrap();
+        let r = InfoReport::from_info(&m);
+        assert_eq!(r.summary, "Matroska, 2:00, 1 video, 2 audio, 4 subtitle tracks");
+        assert_eq!(r.general, [
+            ("Container".into(), "Matroska / WebM".into()),
+            ("Length".into(), "2:00".into()),
+            ("Size".into(), "10.0 MiB".into()),
+            ("Overall bitrate".into(), "699 kb/s".into()),
+            ("Title".into(), "Family trip".into()),
+        ]);
+        let text = r.text();
+        assert!(text.contains("Video 1: H.265 (HEVC) (Main 10), 3840 × 2160, 23.976 fps, 10-bit yuv420p10le, 12.0 Mb/s, default"), "{text}");
+        assert!(text.contains("Title: Feature"), "{text}");
+        assert!(text.contains("Colour: limited (TV), primaries BT.2020, transfer PQ (HDR10), flagged as HDR10"), "{text}");
+        assert!(text.contains("Cover picture 1: mjpeg, 300 × 300"), "{text}");
+        assert!(text.contains("Audio 1: English commentary, English, AAC (LC), stereo, 48 kHz, 192 kb/s, default"), "{text}");
+        assert!(text.contains("Audio 2: Spanish, AC-3, 5.1, 44.1 kHz, 448 kb/s"), "{text}");
+        assert!(text.contains("Subtitle 1: English, English, text SRT, default"), "{text}");
+        assert!(text.contains("Subtitle 2: Spanish, styled ASS"), "{text}");
+        assert!(text.contains("Subtitle 3: Japanese, picture PGS"), "{text}");
+        assert!(text.contains("Subtitle 4: French, VobSub, forced"), "{text}");
+        assert!(text.contains("Chapters (2)"), "{text}");
+        assert!(text.contains("0:00  Opening"), "{text}");
+        assert!(text.contains("1:00  Chapter 2"), "{text}");
+        assert!(!r.sections.iter().any(|s| s.title.starts_with("Chapters") && s.fold));
+        assert!(text.contains("Attachment 1: Arial.ttf (font)"), "{text}");
+        assert!(text.contains("Data 1: bin_data"), "{text}");
+        assert_eq!(r.angles.as_deref(), Some("Angles: not used in this kind of file"));
+        assert!(text.contains("Angles: not used in this kind of file"), "{text}");
+        assert_eq!(subtitle_format("subrip"), "text SRT");
+        assert_eq!(subtitle_format("ass"), "styled ASS");
+        assert_eq!(subtitle_format("hdmv_pgs_subtitle"), "picture PGS");
+        assert_eq!(subtitle_format("dvd_subtitle"), "VobSub");
+    }
+
+    #[test]
+    fn many_chapters_are_folded_and_programs_are_listed() {
+        let mut chapters = String::new();
+        for i in 0..10 {
+            if i > 0 { chapters.push(','); }
+            chapters.push_str(&format!(r#"{{"start_time":"{0}","end_time":"{1}","tags":{{"title":"C{0}"}}}}"#, i, i + 1));
+        }
+        let j = format!(r#"{{"streams":[{{"index":0,"codec_type":"video","codec_name":"h264","width":2,"height":2,"color_transfer":"arib-std-b67"}}],
+            "chapters":[{chapters}],
+            "programs":[{{"program_num":1,"nb_streams":2,"tags":{{"service_name":"News","service_provider":"BBC"}}}},
+                        {{"program_num":2,"nb_streams":1,"tags":{{"service_name":"Weather"}}}}],
+            "format":{{"duration":"10","format_name":"mpegts","format_long_name":"MPEG-TS (MPEG-2 Transport Stream)"}}}}"#);
+        let r = InfoReport::from_info(&parse_probe_json(&j).unwrap());
+        let ch = r.sections.iter().find(|s| s.title == "Chapters (10)").unwrap();
+        assert!(ch.fold);
+        assert_eq!(ch.lines.len(), 10);
+        assert_eq!(r.angles.as_deref(), Some("Programs (2): News (program 1), BBC, 2 streams; Weather (program 2), 1 stream"));
+        assert!(r.text().contains("Colour: transfer HLG, flagged as HLG"), "{}", r.text());
+        assert_eq!(info_summary(&parse_probe_json(r#"{"streams":[{"index":0,"codec_type":"audio","codec_name":"aac"}],"format":{"duration":"3","format_name":"aac"}}"#).unwrap()), "aac, 0:03, 1 audio track");
     }
 }

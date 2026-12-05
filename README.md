@@ -458,7 +458,8 @@ Settings defaults) accepts plain seconds or **mm:ss** / **hh:mm:ss**: `84.5` = 8
 
 ## Check a video's integrity
 **File › Check a video's integrity…** opens a small window. Pick or drop any video, read the plain summary of what
-is inside, then press **Check**. FFmpeg reads and decodes the whole file (`-f null -`), keeps going after errors,
+is inside (a one-line summary, and a full report under **Show video information**, collapsed until you open it),
+then press **Check**. FFmpeg reads and decodes the whole file (`-f null -`), keeps going after errors,
 and the window shows a progress bar with time remaining and **Cancel**. Nothing is changed or written. The result is
 a green "No errors found. This file decoded cleanly from start to finish." or a red/amber list of grouped,
 counted problems (damaged video frames, damaged audio or subtitles, broken timestamps, a damaged header or index,

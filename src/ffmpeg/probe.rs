@@ -42,6 +42,14 @@ pub struct StreamInfo {
     pub forced: bool,
     /// Cover art stored as a video stream.
     pub attached_pic: bool,
+    /// Bit depth from ffprobe (`bits_per_raw_sample`), when reported and not zero.
+    pub bits_per_raw_sample: Option<u32>,
+    /// Attachment file name (from the `filename` tag), when present.
+    pub filename: Option<String>,
+    /// Attachment MIME type (from the `mimetype` tag), when present.
+    pub mimetype: Option<String>,
+    /// Names of per-stream side data (HDR10 mastering metadata, Dolby Vision, and so on).
+    pub side_data: Vec<String>,
 }
 
 impl StreamInfo {
@@ -73,6 +81,15 @@ pub struct ProbeChapter {
     pub title: String,
 }
 
+/// A program in a container that has them (MPEG-TS, some broadcast files). Not DVD/Blu-ray angles.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ProbeProgram {
+    pub id: i64,
+    pub name: Option<String>,
+    pub provider: Option<String>,
+    pub nb_streams: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MediaInfo {
     pub streams: Vec<StreamInfo>,
@@ -82,6 +99,12 @@ pub struct MediaInfo {
     pub format_long_name: Option<String>,
     pub size: Option<u64>,
     pub bit_rate: Option<u64>,
+    /// Container title tag, when the file has one.
+    pub title: Option<String>,
+    /// `major_brand` tag (isom, mp42, qt, …), used to tell MP4 from QuickTime.
+    pub brand: Option<String>,
+    /// Programs (MPEG-TS and similar). Empty for MP4 and Matroska.
+    pub programs: Vec<ProbeProgram>,
 }
 
 /// The facts the re-encode modes need (script: Get-VideoInfo).
@@ -106,6 +129,8 @@ struct RawProbe {
     format: Option<RawFormat>,
     #[serde(default)]
     chapters: Vec<RawChapter>,
+    #[serde(default)]
+    programs: Vec<RawProgram>,
 }
 #[derive(Deserialize)]
 struct RawFormat {
@@ -114,6 +139,22 @@ struct RawFormat {
     format_long_name: Option<String>,
     size: Option<serde_json::Value>,
     bit_rate: Option<serde_json::Value>,
+    #[serde(default)]
+    tags: HashMap<String, String>,
+}
+#[derive(Deserialize, Default)]
+struct RawProgram {
+    program_id: Option<i64>,
+    program_num: Option<i64>,
+    nb_streams: Option<i64>,
+    #[serde(default)]
+    tags: HashMap<String, String>,
+    #[serde(default)]
+    streams: Vec<RawStream>,
+}
+#[derive(Deserialize, Default)]
+struct RawSideData {
+    side_data_type: Option<String>,
 }
 #[derive(Deserialize)]
 struct RawChapter {
@@ -156,6 +197,9 @@ struct RawStream {
     r_frame_rate: Option<String>,
     bit_rate: Option<serde_json::Value>,
     channel_layout: Option<String>,
+    bits_per_raw_sample: Option<serde_json::Value>,
+    #[serde(default)]
+    side_data_list: Vec<RawSideData>,
     #[serde(default)]
     disposition: RawDisposition,
 }
@@ -213,12 +257,35 @@ pub fn parse_probe_json(json: &str) -> Result<MediaInfo, String> {
             default: s.disposition.default != 0,
             forced: s.disposition.forced != 0,
             attached_pic: s.disposition.attached_pic != 0,
+            bits_per_raw_sample: num(&s.bits_per_raw_sample).map(|v| v as u32).filter(|b| *b > 0),
+            filename: tag(&s.tags, "filename"),
+            mimetype: tag(&s.tags, "mimetype"),
+            side_data: s
+                .side_data_list
+                .into_iter()
+                .filter_map(|d| d.side_data_type)
+                .filter(|t| !t.trim().is_empty())
+                .collect(),
         })
         .collect();
     let chapters = raw
         .chapters
         .into_iter()
         .map(|c| ProbeChapter { start: num(&c.start_time).unwrap_or(0.0), end: num(&c.end_time).unwrap_or(0.0), title: tag(&c.tags, "title").unwrap_or_default() })
+        .collect();
+    let programs = raw
+        .programs
+        .into_iter()
+        .map(|p| {
+            let nested = p.streams.len();
+            ProbeProgram {
+                id: p.program_num.or(p.program_id).unwrap_or(0),
+                name: tag(&p.tags, "service_name").or_else(|| tag(&p.tags, "title")).or_else(|| tag(&p.tags, "name")),
+                provider: tag(&p.tags, "service_provider"),
+                nb_streams: p.nb_streams.map(|n| n as usize).filter(|n| *n > 0).unwrap_or(nested),
+            }
+        })
+        .filter(|p| p.id != 0 || p.name.is_some() || p.nb_streams > 0)
         .collect();
     let f = raw.format;
     Ok(MediaInfo {
@@ -229,6 +296,9 @@ pub fn parse_probe_json(json: &str) -> Result<MediaInfo, String> {
         format_long_name: f.as_ref().and_then(|f| f.format_long_name.clone()),
         size: f.as_ref().and_then(|f| num(&f.size)).map(|v| v as u64),
         bit_rate: f.as_ref().and_then(|f| num(&f.bit_rate)).map(|v| v as u64),
+        title: f.as_ref().and_then(|f| tag(&f.tags, "title")),
+        brand: f.as_ref().and_then(|f| tag(&f.tags, "major_brand")),
+        programs,
     })
 }
 
@@ -321,8 +391,10 @@ pub fn probe_args(path: &Path) -> Vec<String> {
     let mut a = vec![
         "-v".into(),
         "error".into(),
-        "-show_entries".into(),
-        "stream=index,codec_type,codec_name,profile,width,height,duration,field_order,sample_aspect_ratio,display_aspect_ratio,sample_rate,channels,channel_layout,avg_frame_rate,r_frame_rate,pix_fmt,bit_rate,color_range,color_space,color_primaries,color_transfer:stream_tags=language,title:stream_disposition=default,forced,attached_pic:format=duration,format_name,format_long_name,size,bit_rate:chapter=start_time,end_time:chapter_tags=title".into(),
+        "-show_format".into(),
+        "-show_streams".into(),
+        "-show_chapters".into(),
+        "-show_programs".into(),
         "-of".into(),
         "json".into(),
     ];
@@ -496,12 +568,11 @@ mod tests {
         let missing = r#"{"streams":[{"index":0,"codec_type":"video","width":640,"height":360,"duration":"1"}]}"#;
         assert_eq!(parse_probe_json(missing).unwrap().video_color_range(), None);
 
-        let args = probe_args(Path::new("clip.mp4")).join(" ");
-        assert!(args.contains("color_range"), "{args}");
-        assert!(args.contains("color_space"), "{args}");
-        assert!(args.contains("color_primaries"), "{args}");
-        assert!(args.contains("color_transfer"), "{args}");
-        assert!(!args.contains("-f avisynth"), "{args}");
+        let args = probe_args(Path::new("clip.mp4"));
+        for flag in ["-show_format", "-show_streams", "-show_chapters", "-show_programs"] {
+            assert!(args.iter().any(|a| a == flag), "missing {flag} in {args:?}");
+        }
+        assert!(!args.windows(2).any(|w| w == ["-f", "avisynth"]), "{args:?}");
         let avs = probe_args(Path::new(r"C:\Temp\ffenc_frameserve_1.avs"));
         assert!(avs.windows(2).any(|w| w == ["-f", "avisynth"]), "{avs:?}");
         assert_eq!(avs.last().map(String::as_str), Some(r"C:\Temp\ffenc_frameserve_1.avs"));
@@ -527,6 +598,38 @@ mod tests {
         let s = m.video_summary().unwrap();
         assert!(s.interlaced);
         assert!(s.interlaced_by_scan);
+    }
+
+    #[test]
+    fn title_bit_depth_programs_and_side_data() {
+        let j = r#"{
+          "programs":[
+            {"program_id":1,"program_num":1,"nb_streams":2,"tags":{"service_name":"News","service_provider":"BBC"}},
+            {"program_id":2,"program_num":2,"nb_streams":1,"tags":{"service_name":"Weather"}}
+          ],
+          "streams":[
+            {"index":0,"codec_type":"video","codec_name":"hevc","width":3840,"height":2160,"duration":"1",
+             "bits_per_raw_sample":"10","pix_fmt":"yuv420p10le","color_transfer":"smpte2084",
+             "side_data_list":[{"side_data_type":"Mastering display metadata"}]},
+            {"index":1,"codec_type":"attachment","codec_name":"ttf","tags":{"filename":"Arial.ttf","mimetype":"application/x-truetype-font"}}
+          ],
+          "format":{"duration":"1","format_name":"mpegts","format_long_name":"MPEG-TS (MPEG-2 Transport Stream)",
+                    "tags":{"title":"Evening news"}}
+        }"#;
+        let m = parse_probe_json(j).unwrap();
+        assert_eq!(m.title.as_deref(), Some("Evening news"));
+        assert_eq!(m.programs.len(), 2);
+        assert_eq!(m.programs[0], ProbeProgram { id: 1, name: Some("News".into()), provider: Some("BBC".into()), nb_streams: 2 });
+        assert_eq!(m.programs[1].name.as_deref(), Some("Weather"));
+        let v = m.video().unwrap();
+        assert_eq!(v.bits_per_raw_sample, Some(10));
+        assert_eq!(v.side_data, ["Mastering display metadata"]);
+        assert_eq!(v.color_transfer.as_deref(), Some("smpte2084"));
+        let att = m.of_type("attachment").next().unwrap();
+        assert_eq!(att.filename.as_deref(), Some("Arial.ttf"));
+        assert_eq!(att.mimetype.as_deref(), Some("application/x-truetype-font"));
+        assert_eq!(parse_probe_json(r#"{"streams":[],"format":{}}"#).unwrap().title, None);
+        assert!(parse_probe_json(r#"{"programs":[],"streams":[]}"#).unwrap().programs.is_empty());
     }
 
 }
