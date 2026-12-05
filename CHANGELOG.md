@@ -6,6 +6,10 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+## 1.3.0-test3 (2026-12-05)
+
+Private test build of the next version. Not a public release.
+
 - **Check a video's integrity:** **File › Check a video's integrity…** opens a small window. Pick or drop any video. A one-line summary (for example "Matroska, 1:00, 1 video, 2 audio, 2 subtitle tracks") stays visible so the window is not empty before you press **Check**. **Show video information** (collapsed by default) unfolds below the result and lists the container, length, size, overall bitrate and title; each video, audio and subtitle track in plain words (codec, language, title, default/forced flags, and for video: resolution, frame rate, bit depth, colour and HDR10/HLG when present); chapters, attachments and data streams; and programs when the file has them. MP4 and Matroska do not have DVD-style angles, and the report says so. **Copy video information** copies the report as plain text. **Check** then reads and decodes the whole file with the FFmpeg the app uses. It is read-only: it never changes or renames your file, and it writes no output file (the decoded data is discarded with `-f null -`). It does not stop at the first error. A progress bar shows time remaining, and **Cancel** stops it. The result is plain English: a green "No errors found. This file decoded cleanly from start to finish." or a red or amber list of grouped, counted problems (damaged video frames, damaged audio or subtitles, broken timestamps, a damaged header or index, a file that ends early), each with an approximate time in the video. It also compares the length the file reports with the length that decoded. **Show FFmpeg's raw messages** and **Copy** keep the exact FFmpeg output. A **?** button explains what it checks. It checks that the file decodes cleanly, not whether a particular player, TV or app supports it. It warns but never blocks, even while jobs are running. The User Guide has a new page for it. Nothing else changes, including encode output.
 
 ## 1.3.0-test2 (2026-12-03)

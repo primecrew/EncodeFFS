@@ -25,7 +25,7 @@ INSTALLER="${INSTALLER:-1}"
 TARGET=x86_64-pc-windows-gnu
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-# 0.6.0-dev.1 / 1.3.0-test1 / 1.3.0-test2 -> 0.6.0.1 / 1.3.0.1 / 1.3.0.2 (Windows needs four numbers)
+# 0.6.0-dev.1 / 1.3.0-test1 / 1.3.0-test2 / 1.3.0-test3 -> 0.6.0.1 / 1.3.0.1 / 1.3.0.2 / 1.3.0.3 (Windows needs four numbers)
 VERSION4=$(python3 -c "
 import re, sys
 v = sys.argv[1]
