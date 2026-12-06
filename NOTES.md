@@ -5,6 +5,26 @@ The Codecs edition (HEVC/AV1/AC3, hover help, one-click conflict fixes, PC.709 F
 
 Detailed implementation notes. The user-facing history is in [CHANGELOG.md](CHANGELOG.md).
 
+## Unreleased — Join audio files
+- Preset `builtin-join-audio` (kind `join_audio`): `src/cmd/audio_join.rs` (pure builders), `src/ui/modes/join_audio.rs` (form),
+  `util::JOIN_AUDIO_EXTS` / `is_join_audio` (accepted inputs; `ANY_AUDIO_EXTS` and the other modes are untouched).
+  The video Join UI helpers `drag_handle`, `modified` and `move_item` are shared; the file-row loop is repeated, not factored out.
+- `plan()` decides lossless vs re-encode once; the form note, the preview warning and `build()` all use it. Lossless = concat demuxer
+  `-map 0:a:0 -c:a copy`; it needs one codec / rate / channel count across files, a container that holds the codec
+  (`AudioFormat::holds`) and no filter chain. Method has only Auto and Always re-encode (processing always forces a re-encode, so a
+  "lossless only" choice would contradict the gain/loudness/limiter rule).
+- Re-encode: `aresample,aformat` per file to the highest input rate (Opus: next of 8/12/16/24/48 kHz, MP3: at most 48 kHz), mono only if
+  every file is mono, `concat v=0 a=1`, then `AudioEncode::filter_chain()` (gain, compressor, loudness, limiter) and the existing
+  two-pass `with_loudnorm`. `source_sample_rate` is set to the join's rate for the loudness resample. The codec fields of
+  `AudioEncode` are unused here (its AAC/AC3/Copy list does not fit); the format picks the encoder.
+- `Same` -> WAV (PCM), FLAC, MP3, M4A (AAC/ALAC), Opus from the first file's codec; anything else (AMR, Vorbis, AC3, WMA) -> M4A (AAC).
+  Only MKA copies AMR losslessly. AMR is never an output.
+- Chapters (ffmetadata, same writer as video Join) for M4A, MP3, Opus, MKA; checked with ffprobe. M4A also gets a small "data" chapter text track.
+- Tests: unit tests in `audio_join.rs`, `join_audio.rs` and `util.rs`; `tests/audio_join_ffmpeg.rs` runs real FFmpeg through the job queue
+  (wav, mp3, m4a with cover art, a hand-written AMR-NB stream because common FFmpeg builds have no AMR encoder, audio-only 3GP;
+  lossless and re-encoded to M4A / MP3 / Opus / FLAC / WAV; gain measured with volumedetect; loudness two-pass).
+- Dropping a voice note on this preset does not show the "isn't a usual video extension" note (`route_paths`).
+
 ## Unreleased — product name, app updater, crash log
 
 - Crate/bin `encode-ffs` (Cargo emits `encode-ffs.exe`); `scripts/build-release.sh` still copies it to `Encode FFS.exe`.

@@ -79,12 +79,12 @@ pub fn move_item<T>(v: &mut Vec<T>, from: usize, before: usize) {
     v.insert(to, item);
 }
 
-fn modified(p: &str) -> std::time::SystemTime {
+pub(super) fn modified(p: &str) -> std::time::SystemTime {
     std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH)
 }
 
 /// Six-dot grip; returns the drag response.
-fn drag_handle(ui: &mut egui::Ui) -> egui::Response {
+pub(super) fn drag_handle(ui: &mut egui::Ui) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(12.0, 18.0), egui::Sense::drag());
     let c = if resp.hovered() || resp.dragged() { ui.visuals().strong_text_color() } else { ui.visuals().weak_text_color() };
     for i in 0..3 {

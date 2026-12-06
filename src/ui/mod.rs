@@ -2139,7 +2139,7 @@ impl App {
             self.remember_used_folders();
         }
         let name = self.pre.cur().name.clone();
-        let unusual = paths.iter().any(|p| ffenc::util::unusual_video_ext(p));
+        let unusual = self.pre.cur().kind != "join_audio" && paths.iter().any(|p| ffenc::util::unusual_video_ext(p));
         self.drop_note = Some((
             if accepted && unusual {
                 format!("Added to “{name}”. This isn't a usual video extension; FFmpeg will check the file.")

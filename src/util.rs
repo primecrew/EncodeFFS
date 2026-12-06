@@ -24,6 +24,22 @@ pub const AUDIO_EXTS: &[&str] = &["wav", "mp3", "flac", "m4a"];
 pub const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg"];
 /// Audio files accepted by custom presets (inputs and replace / add-track files).
 pub const ANY_AUDIO_EXTS: &[&str] = &["wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "mka", "ac3", "wma"];
+/// Audio files accepted ONLY by the "Join audio files" preset: common audio plus phone
+/// voice-note formats (iPhone Voice Memos and the Samsung recorder save .m4a; older Android
+/// and Samsung recorders .amr / .awb / .3ga / .3gp; WhatsApp .opus / .ogg; Apple .caf).
+/// Every other mode keeps using [`ANY_AUDIO_EXTS`] and [`AUDIO_EXTS`].
+pub const JOIN_AUDIO_EXTS: &[&str] = &[
+    "wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "mka", "ac3", "wma", "aiff", "aif",
+    "amr", "awb", "3ga", "3gp", "3g2", "caf",
+];
+/// File-dialog filter label for [`JOIN_AUDIO_EXTS`].
+pub const JOIN_AUDIO_FILTER_NAME: &str = "Audio and voice-note files";
+
+/// True for a file the "Join audio files" preset takes (extension, case-insensitive).
+pub fn is_join_audio(path: &Path) -> bool {
+    has_ext(path, JOIN_AUDIO_EXTS)
+}
+
 /// Subtitle files that can be imported.
 pub const SUB_EXTS: &[&str] = &["srt", "ass", "ssa", "vtt", "sup", "mks"];
 
@@ -254,6 +270,23 @@ pub fn expand_dropped(paths: &[PathBuf]) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn join_audio_accepts_voice_note_formats_only_there() {
+        for e in ["wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "mka", "ac3", "wma", "aiff", "aif", "amr", "awb", "3ga", "3gp", "3g2", "caf"] {
+            assert!(is_join_audio(Path::new(&format!("note.{}", e.to_uppercase()))), "{e}");
+        }
+        assert!(!is_join_audio(Path::new("clip.mp4")));
+        assert!(!is_join_audio(Path::new("clip")));
+        // the app-wide lists are untouched
+        assert_eq!(ANY_AUDIO_EXTS, &["wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "mka", "ac3", "wma"]);
+        assert_eq!(AUDIO_EXTS, &["wav", "mp3", "flac", "m4a"]);
+        assert!(!has_ext(Path::new("a.amr"), ANY_AUDIO_EXTS));
+        let mut seen = std::collections::HashSet::new();
+        for e in JOIN_AUDIO_EXTS {
+            assert!(seen.insert(*e), "duplicate {e}");
+        }
+    }
     #[test]
     fn fmt_num_matches_powershell_style() {
         assert_eq!(fmt_num(2.0), "2");
