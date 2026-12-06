@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::chapters;
+use super::codecs::Encoders;
 use super::common::*;
 use super::join::{concat_list, file_chapters};
 use super::{p, ArgVec, BuiltCommand};
@@ -115,6 +116,28 @@ pub fn same_format_for(codec: &str) -> AudioFormat {
         // amr, vorbis, ac3, wma ...: no matching output, so AAC in an M4A
         _ => AudioFormat::M4a,
     }
+}
+
+
+/// Amber warning when a re-encode needs MP3 or Opus and this FFmpeg has no matching encoder.
+/// Returns `None` when the encoder is present, the format does not need one, the join is a
+/// lossless copy, or the encoder list is not known yet. Warn, don't block: the job can still run.
+pub fn missing_encoder_warning(format: AudioFormat, will_encode: bool, encoders: Option<&Encoders>) -> Option<String> {
+    if !will_encode {
+        return None;
+    }
+    let enc = encoders?;
+    let (label, name, has) = match format {
+        AudioFormat::Mp3 => ("MP3", "libmp3lame", enc.libmp3lame),
+        AudioFormat::Opus => ("Opus", "libopus", enc.libopus),
+        _ => return None,
+    };
+    if has {
+        return None;
+    }
+    Some(format!(
+        "Your FFmpeg doesn't include the {label} encoder ({name}), so this job will fail. Pick another format or use an FFmpeg build that has it, such as the one the app can download."
+    ))
 }
 
 /// Resolve `Same` against the inputs; other formats stay as chosen.
@@ -662,5 +685,35 @@ mod tests {
         let v = vec![inp("one.m4a", 10.0004, "aac", 44100, 1), inp("two.m4a", 5.0004, "aac", 44100, 1)];
         let c = file_chapters_audio(&v);
         assert_eq!(c.iter().map(|c| (c.start_ms, c.end_ms, c.title.as_str())).collect::<Vec<_>>(), [(0, 10000, "one"), (10000, 15001, "two")]);
+    }
+
+    fn none_enc() -> Encoders {
+        Encoders::default()
+    }
+    fn both_enc() -> Encoders {
+        Encoders { libmp3lame: true, libopus: true, ..Default::default() }
+    }
+
+    #[test]
+    fn warns_when_mp3_or_opus_encoder_is_missing() {
+        let mp3 = "Your FFmpeg doesn't include the MP3 encoder (libmp3lame), so this job will fail. Pick another format or use an FFmpeg build that has it, such as the one the app can download.";
+        let opus = "Your FFmpeg doesn't include the Opus encoder (libopus), so this job will fail. Pick another format or use an FFmpeg build that has it, such as the one the app can download.";
+        assert_eq!(missing_encoder_warning(AudioFormat::Mp3, true, Some(&none_enc())).as_deref(), Some(mp3));
+        assert_eq!(missing_encoder_warning(AudioFormat::Opus, true, Some(&none_enc())).as_deref(), Some(opus));
+        assert_eq!(missing_encoder_warning(AudioFormat::Mp3, true, Some(&both_enc())), None);
+        assert_eq!(missing_encoder_warning(AudioFormat::Opus, true, Some(&both_enc())), None);
+        // lossless copy does not need the encoder
+        assert_eq!(missing_encoder_warning(AudioFormat::Mp3, false, Some(&none_enc())), None);
+        assert_eq!(missing_encoder_warning(AudioFormat::Opus, false, Some(&none_enc())), None);
+        // unknown FFmpeg: no warning yet
+        assert_eq!(missing_encoder_warning(AudioFormat::Mp3, true, None), None);
+        // other formats never need libmp3lame / libopus
+        for f in [AudioFormat::M4a, AudioFormat::Flac, AudioFormat::Wav, AudioFormat::Mka, AudioFormat::Same] {
+            assert_eq!(missing_encoder_warning(f, true, Some(&none_enc())), None, "{f:?}");
+        }
+        // only the missing one warns
+        let lame_only = Encoders { libmp3lame: true, libopus: false, ..Default::default() };
+        assert_eq!(missing_encoder_warning(AudioFormat::Mp3, true, Some(&lame_only)), None);
+        assert_eq!(missing_encoder_warning(AudioFormat::Opus, true, Some(&lame_only)).as_deref(), Some(opus));
     }
 }

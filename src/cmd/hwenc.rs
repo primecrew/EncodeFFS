@@ -393,16 +393,16 @@ mod tests {
     #[test]
     fn support_line_wording() {
         use crate::cmd::codecs::Encoders;
-        let all = Encoders { libx265: true, libsvtav1: true, ac3: true };
+        let all = Encoders { libx265: true, libsvtav1: true, ac3: true, ..Default::default()};
         let nv = det(&[
             (VideoCodec::H264, HwVendor::Nvidia, true, true),
             (VideoCodec::Hevc, HwVendor::Nvidia, true, true),
             (VideoCodec::Av1, HwVendor::Nvidia, true, false),
         ]);
         assert_eq!(support_line(Some(&all), Some(&nv)), "Has HEVC, AV1 and AC3 · GPU: NVIDIA NVENC (H.264, HEVC, AV1)");
-        let some = Encoders { libx265: true, libsvtav1: false, ac3: true };
+        let some = Encoders { libx265: true, libsvtav1: false, ac3: true, ..Default::default()};
         assert_eq!(support_line(Some(&some), Some(&det(&[]))), "Has HEVC and AC3, no AV1 · GPU: none");
-        let one = Encoders { libx265: false, libsvtav1: false, ac3: true };
+        let one = Encoders { libx265: false, libsvtav1: false, ac3: true, ..Default::default()};
         let failed = det(&[(VideoCodec::H264, HwVendor::Intel, false, false)]);
         assert_eq!(support_line(Some(&one), Some(&failed)), "Has AC3, no HEVC or AV1 · GPU: none");
         assert_eq!(support_line(Some(&Encoders::default()), None), "No HEVC, AV1 or AC3 · GPU: not checked yet");

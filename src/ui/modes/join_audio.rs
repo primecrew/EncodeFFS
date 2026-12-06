@@ -317,6 +317,10 @@ impl Mode for JoinAudioMode {
                 if self.st.format == AudioFormat::Same && !self.st.files.is_empty() {
                     hint(ui, format!("Will be {}", fmt_now.short()));
                 }
+                let will_encode = !plan_now.as_ref().is_some_and(|p| p.copy);
+                if let Some(msg) = audio_join::missing_encoder_warning(fmt_now, will_encode, cx.encoders.as_ref()) {
+                    warn(ui, msg);
+                }
             });
             ui.end_row();
             // nothing is encoded in a lossless join, and FLAC / WAV have no bitrate
@@ -347,7 +351,7 @@ impl Mode for JoinAudioMode {
             self.update_name();
         }
     }
-    fn build(&mut self, _cx: &Ctx) -> Result<Plan, String> {
+    fn build(&mut self, cx: &Ctx) -> Result<Plan, String> {
         if self.st.files.len() < 2 {
             return Err("Add at least two files to join.".into());
         }
@@ -374,7 +378,11 @@ impl Mode for JoinAudioMode {
             list_file: ffenc::cmd::join::temp_list_path(),
             chapter_file: ffenc::cmd::chapters::temp_chapter_path(),
         };
-        let cmd = audio_join::build(&pr)?;
+        let mut cmd = audio_join::build(&pr)?;
+        let will_encode = !audio_join::plan(&pr.inputs, pr.format, pr.method, &pr.audio).copy;
+        if let Some(msg) = audio_join::missing_encoder_warning(format, will_encode, cx.encoders.as_ref()) {
+            cmd.warnings.push(msg);
+        }
         Ok(Plan {
             jobs: vec![JobSpec::new(format!("Join {} audio files -> {name}", pr.inputs.len()), cmd, output.clone(), log_path_for(&output), Some(pr.output_duration()))],
             cpu_only: true,

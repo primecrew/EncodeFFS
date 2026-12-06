@@ -139,8 +139,8 @@ impl Live {
         let ffprobe = self.ff.as_ref().map(|f| f.ffprobe.clone());
         let get = std::cell::Cell::new(None);
         let no_av1 = match kind {
-            "codec-missing" => Some(ffenc::cmd::codecs::Encoders { libx265: true, libsvtav1: false, ac3: true }),
-            "codec-gpu" => Some(ffenc::cmd::codecs::Encoders { libx265: true, libsvtav1: true, ac3: true }),
+            "codec-missing" => Some(ffenc::cmd::codecs::Encoders { libx265: true, libsvtav1: false, ac3: true, ..Default::default()}),
+            "codec-gpu" => Some(ffenc::cmd::codecs::Encoders { libx265: true, libsvtav1: true, ac3: true, ..Default::default()}),
             _ => None,
         };
         let cx = super::modes::Ctx { settings: &self.settings, ffprobe: ffprobe.as_deref(), egui: ctx, has_xfade: None, encoders: no_av1, ff: self.ff.as_ref(), managed_encoders: None, switch_to_managed: None, get_managed: Some(&get) };

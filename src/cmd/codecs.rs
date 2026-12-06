@@ -302,12 +302,14 @@ pub struct Encoders {
     pub libx265: bool,
     pub libsvtav1: bool,
     pub ac3: bool,
+    pub libmp3lame: bool,
+    pub libopus: bool,
 }
 
 impl Encoders {
     pub fn from_list(encoders_output: &str) -> Self {
         let has = |n: &str| crate::ffmpeg::version::has_encoder(encoders_output, n);
-        Encoders { libx265: has("libx265"), libsvtav1: has("libsvtav1"), ac3: has("ac3") }
+        Encoders { libx265: has("libx265"), libsvtav1: has("libsvtav1"), ac3: has("ac3"), libmp3lame: has("libmp3lame"), libopus: has("libopus") }
     }
     pub fn video(&self, c: VideoCodec) -> bool {
         match c {
@@ -603,7 +605,7 @@ mod tests {
     #[test]
     fn missing_codecs_stay_selectable_with_a_label() {
         let none = Encoders::default();
-        let all = Encoders { libx265: true, libsvtav1: true, ac3: true };
+        let all = Encoders { libx265: true, libsvtav1: true, ac3: true, ..Default::default()};
         // unknown encoders (not probed yet): plain labels
         for (c, l) in video_choices(None) {
             assert_eq!(l, c.label());
@@ -650,7 +652,7 @@ mod tests {
             source: crate::ffmpeg::locate::FfSource::Configured,
         };
         let mine = Encoders { libx265: true, ..Default::default() };
-        let managed = Encoders { libx265: true, libsvtav1: true, ac3: true };
+        let managed = Encoders { libx265: true, libsvtav1: true, ac3: true, ..Default::default()};
         assert_eq!(encoder_runtime(&["libsvtav1"], Some(&own), Some(&mine), None, false), EncoderRuntime::NeedDownload { short: "AV1" });
         assert_eq!(encoder_runtime(&["libsvtav1"], Some(&own), Some(&mine), Some(&managed), true), EncoderRuntime::UseManaged { short: "AV1" });
         assert_eq!(encoder_runtime(&["libx264"], Some(&own), Some(&mine), None, false), EncoderRuntime::Current);
@@ -767,10 +769,13 @@ mod tests {
     fn encoder_detection_parsing() {
         let out = " V....D libx264              libx264 H.264\n V....D libx265              libx265 H.265 / HEVC (codec hevc)\n A....D ac3                  ATSC A/52A (AC-3)\n A....D ac3_fixed            ATSC A/52A (AC-3) (codec ac3)\n";
         let e = Encoders::from_list(out);
-        assert_eq!(e, Encoders { libx265: true, libsvtav1: false, ac3: true });
+        assert_eq!(e, Encoders { libx265: true, libsvtav1: false, ac3: true, ..Default::default()});
         assert!(e.video(VideoCodec::H264) && e.video(VideoCodec::Hevc) && !e.video(VideoCodec::Av1));
         let none = Encoders::from_list(" A....D ac3_fixed ATSC (codec ac3)\n");
         assert!(!none.ac3, "ac3_fixed is not ac3");
+        assert!(!none.libmp3lame && !none.libopus);
+        let audio = Encoders::from_list(" A....D libmp3lame           libmp3lame MP3 (MPEG audio layer 3)\n A....D libopus              libopus Opus\n A....D aac                  AAC (Advanced Audio Coding)\n");
+        assert!(audio.libmp3lame && audio.libopus && !audio.ac3);
     }
 
     #[test]
@@ -799,8 +804,8 @@ mod tests {
             bin_dir: std::path::PathBuf::from(r"D:\mine\bin"),
             source: crate::ffmpeg::locate::FfSource::Configured,
         };
-        let thin = Encoders { libx265: false, libsvtav1: false, ac3: false };
-        let full = Encoders { libx265: true, libsvtav1: true, ac3: true };
+        let thin = Encoders { libx265: false, libsvtav1: false, ac3: false, ..Default::default()};
+        let full = Encoders { libx265: true, libsvtav1: true, ac3: true, ..Default::default()};
         assert!(can_switch_to_managed(Some(&own), Some(&thin), Some(&full), "libx265"));
         assert!(can_switch_to_managed_for_any(Some(&own), Some(&thin), Some(&full)));
         assert!(!can_switch_to_managed(Some(&own), Some(&thin), Some(&thin), "libx265"), "managed also lacks it");
@@ -814,10 +819,10 @@ mod tests {
         // One button per form: prefer the video picker; only AC3 missing → audio picker.
         assert!(switch_under_video(Some(&own), Some(&thin), Some(&full)));
         assert!(!switch_under_audio(Some(&own), Some(&thin), Some(&full)), "video takes priority when both are missing");
-        let no_video = Encoders { libx265: true, libsvtav1: true, ac3: false };
+        let no_video = Encoders { libx265: true, libsvtav1: true, ac3: false, ..Default::default()};
         assert!(!switch_under_video(Some(&own), Some(&no_video), Some(&full)));
         assert!(switch_under_audio(Some(&own), Some(&no_video), Some(&full)));
-        let hevc_only = Encoders { libx265: false, libsvtav1: true, ac3: true };
+        let hevc_only = Encoders { libx265: false, libsvtav1: true, ac3: true, ..Default::default()};
         assert!(switch_under_video(Some(&own), Some(&hevc_only), Some(&full)));
         assert!(!switch_under_audio(Some(&own), Some(&hevc_only), Some(&full)));
     }
@@ -855,8 +860,8 @@ mod tests {
     fn encoder_runtime_uses_managed_when_current_lacks_av1() {
         use crate::ffmpeg::locate::{FfPaths, FfSource};
         let own = FfPaths { ffmpeg: "D:\\Tools\\FFmpeg\\bin\\ffmpeg.exe".into(), ffprobe: "D:\\Tools\\FFmpeg\\bin\\ffprobe.exe".into(), bin_dir: "D:\\Tools\\FFmpeg\\bin".into(), source: FfSource::Configured };
-        let thin = Encoders { libx265: false, libsvtav1: false, ac3: false };
-        let full = Encoders { libx265: true, libsvtav1: true, ac3: true };
+        let thin = Encoders { libx265: false, libsvtav1: false, ac3: false, ..Default::default()};
+        let full = Encoders { libx265: true, libsvtav1: true, ac3: true, ..Default::default()};
         assert_eq!(
             encoder_runtime(&["libsvtav1"], Some(&own), Some(&thin), Some(&full), true),
             EncoderRuntime::UseManaged { short: "AV1" }
