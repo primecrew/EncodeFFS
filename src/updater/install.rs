@@ -97,10 +97,11 @@ pub fn extract_binaries(archive: &Path, kind: ArchiveKind, out_dir: &Path, wante
             let mut z = zip::ZipArchive::new(f).map_err(|e| format!("Not a valid zip: {e}"))?;
             for i in 0..z.len() {
                 let mut entry = z.by_index(i).map_err(|e| e.to_string())?;
-                if entry.is_dir() {
+                if entry.is_dir() || entry.is_symlink() {
                     continue;
                 }
-                let name = base_name(entry.name()).to_string();
+                let Ok(entry_name) = entry.name() else { continue };
+                let name = base_name(&entry_name).to_string();
                 if wanted.iter().any(|w| w.eq_ignore_ascii_case(&name)) && !got.iter().any(|g| g.eq_ignore_ascii_case(&name)) {
                     let mut out = File::create(out_dir.join(&name)).map_err(|e| e.to_string())?;
                     std::io::copy(&mut entry, &mut out).map_err(|e| format!("Extracting {name} failed: {e}"))?;
@@ -566,6 +567,24 @@ mod tests {
         assert_eq!(verify_sha256("aa", Some("AA")), Ok(true));
         assert_eq!(verify_sha256("aa", None), Ok(false));
         assert!(verify_sha256("aa", Some("bb")).is_err());
+    }
+
+    #[test]
+    fn extract_binaries_skips_symlinks() {
+        let d = tmp();
+        let zip_path = d.join("b.zip");
+        let f = File::create(&zip_path).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+        z.add_symlink("ffmpeg-x/bin/ffmpeg.exe", "/tmp/evil", opts).unwrap();
+        z.start_file("ffmpeg-x/bin/ffprobe.exe", opts).unwrap();
+        z.write_all(b"probe").unwrap();
+        z.finish().unwrap();
+        let new_dir = d.join("new");
+        let err = extract_binaries(&zip_path, ArchiveKind::Zip, &new_dir, &WANTED).unwrap_err();
+        assert!(err.contains("ffmpeg.exe"), "{err}");
+        assert!(!new_dir.join("ffmpeg.exe").exists());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

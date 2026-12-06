@@ -6,6 +6,8 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+- **Updates:** the library that unpacks the portable update zip (and the FFmpeg download zip) was updated to close three known security holes in the older version. A zip that tries to write outside the extract folder is still refused, and a zip that contains a shortcut or link is now refused as well. This does not change how videos are encoded.
+
 ## 1.3.0 (2026-12-05)
 
 Loudness normalisation and a peak limiter, better handling of DVD rips, FFmpeg 9.1 frameserve support, FFmpeg rollback, and a read-only integrity checker.
