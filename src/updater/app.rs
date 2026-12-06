@@ -374,6 +374,9 @@ fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
     let mut archive = zip::ZipArchive::new(f).map_err(|e| format!("The zip could not be opened: {e}"))?;
     for i in 0..archive.len() {
         let mut item = archive.by_index(i).map_err(|e| e.to_string())?;
+        if item.is_symlink() {
+            return Err("The zip has a shortcut or link.".to_string());
+        }
         let name = item.enclosed_name().ok_or_else(|| "The zip has an unsafe path.".to_string())?;
         let out = dest.join(name);
         if item.is_dir() {
@@ -392,6 +395,27 @@ fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+
+    fn tmp() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("app_upd_{}", crate::util::unique_id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn make_zip(path: &Path, files: &[(&str, &[u8])], symlinks: &[(&str, &str)]) {
+        let f = std::fs::File::create(path).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default();
+        for (n, data) in files {
+            z.start_file(*n, opts).unwrap();
+            z.write_all(data).unwrap();
+        }
+        for (n, target) in symlinks {
+            z.add_symlink(*n, *target, opts).unwrap();
+        }
+        z.finish().unwrap();
+    }
 
     #[test]
     fn version_order() {
@@ -445,5 +469,50 @@ fbf3a7e5203c63efa13e1152128e7933332d2287dd5cfe512f1b8fdc2e127439  EncodeFFS-v1.1
         assert!(parse_latest(&draft, "1.1.0").unwrap().is_none());
         let pre = json.replace(r#""prerelease": false"#, r#""prerelease": true"#);
         assert!(parse_latest(&pre, "1.1.0").unwrap().is_none());
+    }
+
+    #[test]
+    fn extract_zip_writes_files_and_folders() {
+        let d = tmp();
+        let zip_path = d.join("app.zip");
+        make_zip(
+            &zip_path,
+            &[
+                ("Encode FFS.exe", b"new-exe"),
+                ("docs/readme.txt", b"hello"),
+            ],
+            &[],
+        );
+        let dest = d.join("out");
+        extract_zip(&zip_path, &dest).unwrap();
+        assert_eq!(std::fs::read(dest.join("Encode FFS.exe")).unwrap(), b"new-exe");
+        assert_eq!(std::fs::read(dest.join("docs/readme.txt")).unwrap(), b"hello");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn extract_zip_rejects_path_traversal() {
+        let d = tmp();
+        let zip_path = d.join("bad.zip");
+        make_zip(&zip_path, &[("../../evil.txt", b"nope"), ("ok.txt", b"ok")], &[]);
+        let dest = d.join("out");
+        let err = extract_zip(&zip_path, &dest).unwrap_err();
+        assert!(err.contains("unsafe path"), "{err}");
+        assert!(!d.join("evil.txt").exists());
+        assert!(!d.parent().unwrap().join("evil.txt").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn extract_zip_rejects_symlinks() {
+        let d = tmp();
+        let zip_path = d.join("link.zip");
+        make_zip(&zip_path, &[("ok.txt", b"ok")], &[("Encode FFS.exe", "/tmp/evil")]);
+        let dest = d.join("out");
+        let err = extract_zip(&zip_path, &dest).unwrap_err();
+        assert!(err.contains("shortcut or link"), "{err}");
+        let exe = dest.join("Encode FFS.exe");
+        assert!(!exe.exists() || !exe.is_symlink());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }
