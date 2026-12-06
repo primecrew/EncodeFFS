@@ -21,6 +21,7 @@ pub mod subs;       // mode 8
 pub mod remux;      // mode 9
 pub mod custom;     // composable "custom" preset type
 pub mod join;       // join / stitch files
+pub mod audio_join; // join audio files (audio-only join)
 pub mod tracks;     // audio & subtitles tool (0.4)
 pub mod frameserve; // AviSynth frameserving (0.5)
 pub mod slideshow;  // Create Slideshow (slideshow branch)

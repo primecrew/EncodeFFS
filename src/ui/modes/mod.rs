@@ -15,6 +15,7 @@ pub mod custom;
 pub mod extract;
 pub mod frameserve;
 pub mod join;
+pub mod join_audio;
 pub mod mix;
 pub mod reencode;
 pub mod remux;
@@ -179,6 +180,7 @@ pub fn all_modes() -> Vec<Box<dyn Mode>> {
         Box::new(subs::SubsMode::default()),
         Box::new(remux::RemuxMode::default()),
         Box::new(join::JoinMode::default()),
+        Box::new(join_audio::JoinAudioMode::default()),
         Box::new(watermark::WatermarkMode::default()),
         Box::new(frameserve::FrameserveMode::default()),
         Box::new(custom::CustomMode::default()),

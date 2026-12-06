@@ -87,6 +87,8 @@ note says "Added to …" or that nothing in the drop fits that preset.
 - **Folder presets** (Batch re-encode, Remux, Custom pipeline in batch mode) use the dropped folder (or the folder of a
   dropped file).
 - **Join / stitch files** takes every video in the drop (folders expanded), sorted naturally, duplicates ignored.
+- **Join audio files** takes every audio file in the drop (folders expanded; WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA, AIFF and the phone
+  voice-note types AMR, AWB, 3GA, 3GP/3G2 and CAF), sorted naturally, duplicates ignored. Those extra types are accepted only there.
 - **Video files:** the usual containers FFmpeg can read are accepted, including MP4, MKV, MOV, AVI, FLV, WebM, MPEG/TS, WMV, VOB, 3GP, OGV, RM, MXF and others, plus AviSynth and VapourSynth scripts (`.avs`, `.vpy`). The file picker lists them under **Video files**, with **All files (*.*)** as well. If you drop or open a file whose extension isn't in that list (and isn't a known audio, image or subtitle type), it is still added, with a note that FFmpeg will check the file. Folder scans (and dropping a folder on a folder-based preset) only list the usual video extensions. Remux does not take AviSynth or VapourSynth scripts. The Frameserver preset still takes only the DebugMode signpost `.avi`.
 
 ## Join / stitch files
@@ -110,6 +112,31 @@ Built-in preset (type "Join / stitch files", editable like any other) that joins
   the probed durations, accumulated in milliseconds; written with the same FFMETADATA1 writer as the chapter creator.
 - Output: folder, name (auto `<first file><suffix>.<container>`, suffix `_joined`), container mp4 / mkv / mov,
   faststart.
+
+## Join audio files
+Built-in preset (type "Join audio files") that joins several audio files into one, top to bottom. It is the audio-only
+counterpart of Join / stitch files and has its own preset because it takes audio and offers audio-only choices.
+- **Inputs:** WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA, AIFF/AIF and phone voice notes: `.m4a` (iPhone Voice Memos,
+  Samsung), `.amr`, `.awb`, `.3ga`, `.3gp` / `.3g2` (audio only), `.opus` / `.ogg` (WhatsApp) and `.caf`. This list
+  (`util::JOIN_AUDIO_EXTS`) applies only to this preset; `ANY_AUDIO_EXTS` and the other presets are unchanged. The file list,
+  drag-and-drop, sorting and chapters work as in Join / stitch files.
+- **Which path (shown under the list before you run):**
+  - **Lossless** (concat demuxer, `-f concat -safe 0 -i <list> -map 0:a:0 -c:a copy`) when every file has the same codec,
+    sample rate and channel count, the output format can hold that codec, and no processing is on.
+  - **Re-encode** (concat filter) otherwise. The note says why; the per-file differences are under **Why it can't be
+    lossless**. The job still runs.
+  - **Method:** *Lossless when possible, otherwise re-encode* (default) or *Always re-encode*.
+- **Output format:** *Same as the first file* (WAV for PCM, FLAC, MP3, M4A for AAC/ALAC, Opus; anything else, including
+  AMR, becomes M4A with AAC), or M4A (AAC), MP3, Opus, FLAC, WAV, MKA (AAC). Re-encode encoders: `aac`, `libmp3lame`,
+  `libopus`, `flac`, `pcm_s16le` (`pcm_s24le` / 24-bit FLAC when a source is deeper than 16 bits). Only MKA can hold AMR
+  without re-encoding. The app never encodes AMR.
+- **Re-encode details:** each file is `aresample`d and `aformat`ted to one sample rate (the highest among the files; 48 kHz or
+  lower for Opus, at most 48 kHz for MP3) and mono (only if every file is mono) or stereo, then joined with `concat`. Only the
+  first audio track of each file is used and cover art is dropped.
+- **Advanced audio:** the shared Gain / Compressor / Loudness / Limiter section. Anything on forces a re-encode (the form says
+  so). Loudness is the usual two-pass `loudnorm`.
+- **Chapters:** one per file for M4A, MP3, Opus and MKA; WAV and FLAC have none (a note says so).
+- Output: folder, name (auto `<first file><suffix>.<format>`, suffix `_joined`).
 - The confirmation shows the full command plus the temp list and chapter file contents. The copied PowerShell command
   writes both files first, so it runs on its own.
 
@@ -228,8 +255,8 @@ Re-encode.
 ## Presets
 Everything in the preset panel is a **preset**: a named, saved set of options for an operation **type**.
 
-- Ships with 19 **built-in** presets: the 9 script modes, **Create Slideshow**, **Audio & subtitles**,
-  **Join / stitch files**, **Frameserver (AviSynth script)**, **Custom pipeline**, **Add chapters (no re-encode)**,
+- Ships with 21 **built-in** presets: the 9 script modes, **Create Slideshow**, **Audio & subtitles**,
+  **Join / stitch files**, **Join audio files**, **Frameserver (AviSynth script)**, **Custom pipeline**, **Add chapters (no re-encode)**,
   and four **Archive** HEVC/AV1 presets in the **Archive codecs** folder.
 - **Built-in presets are read-only.** They show a padlock and “Built-in, read-only” (screen readers hear
   “built-in, read-only” in the preset list), and they always have the values that ship with the app, so an update
@@ -272,6 +299,7 @@ Everything in the preset panel is a **preset**: a named, saved set of options fo
 | Copy subtitle tracks | Re-mux or re-encode with chosen subtitle tracks from a second file; MP4 converts text subs to mov_text (or try copy). |
 | Remux | Stream copy into MKV, MP4, MOV, WebM or TS (never re-encodes). Never overwrites; files already in the chosen container are skipped. Warns when a video, audio or subtitle track (or attachments) cannot be copied into the chosen container. For MP4, FLAC/Opus/Vorbis/PCM get a note that many players will not play them. MPEG-TS notes that chapters and track names are mostly lost. Optional delete of source only after the output verifies. Older “Remux MKV → MP4” presets still load as Remux with MP4. |
 | **Join / stitch files** | Concatenate several videos: lossless concat demuxer or re-encode with the concat filter, chapter per file (see above). |
+| **Join audio files** | Concatenate several audio files (WAV, MP3, FLAC, M4A, Opus, phone voice notes such as AMR): lossless when they match, otherwise re-encoded; gain, loudness and limiter; chapter per file (see above). |
 | **Audio & subtitles** | Keep/remove/rename/reorder tracks, add commentary or second-language audio, replace audio, add/remove subtitles, extract audio or subtitles (see above). |
 | **Create Slideshow** | Still images → H.264/AAC MP4 by default, with optional HEVC / AV1 / AC3, audio and crossfades (see above). |
 | **Frameserver (AviSynth script)** | DebugMode FrameServer signpost .avi → generated AviSynth script → H.264/AAC (default) or HEVC / AV1, MP4/MKV (see above). |
@@ -621,6 +649,7 @@ Live network tests: `cargo test --lib live -- --ignored` (`FFENC_LIVE=btbn-stabl
 - `src/cmd/tracks.rs` – Audio & subtitles: track mapping, codecs per container, delays/trim/pad/mix, extract commands.
 - `src/cmd/frameserve.rs` – AviSynth script generator (quoting, colour/matrix/bit depth/trim/fps/audio) and the encode command; `src/ffmpeg/avisynth.rs` – avisynth demuxer and avisynth.dll (32/64-bit) checks.
 - `src/cmd/join.rs` – join/stitch: concat list writer, compatibility check, chapter-per-file math, both command builders.
+- `src/cmd/audio_join.rs` – Join audio files: lossless-or-re-encode plan, output formats, the lossless and concat-filter command builders.
 - `src/cmdline.rs` – Windows cmd / PowerShell quoting for the copied commands.
 - `assets/` – `icon-source.png` (app artwork), `make_icon.py` → `app.ico` (16–256 px), `app.rc`, manifest.
 - `src/cmd/chapters.rs` – chapter list building, validation, FFMETADATA1 writer/parser, timestamp/list parsing, temp files.

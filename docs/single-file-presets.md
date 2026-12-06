@@ -51,6 +51,23 @@ Joins several videos into one, top to bottom.
 - **Re-encode** scales every file to the first one's size and frame rate, so mixed sources work.
 - **One chapter per source file** is on by default, named after each file.
 
+## Join audio files
+
+Joins several audio files into one, top to bottom: WAV, MP3, FLAC, M4A, AAC, Opus, OGG, WMA, AC3, AIFF and phone voice notes. Voice notes include the M4A files that iPhone Voice Memos and the Samsung recorder save, older Android and Samsung `.amr`, `.awb`, `.3ga` and `.3gp` recordings, WhatsApp `.opus` and `.ogg`, and Apple `.caf`. These voice-note formats are accepted here only. Other presets work as before.
+
+![The Join audio files form with three voice notes in the list: an AMR phone recording, an iPhone-style M4A memo and a WhatsApp Opus file. An amber note says the files will be re-encoded to M4A (AAC) because they differ in codec, sample rate or channels, with a Why it can't be lossless section below it.](images/join-audio.png)
+
+- Add files by dropping them, **Add files…** or **Add folder…**. Reorder by dragging or with the arrows, or sort by name or by modified date (oldest first, handy for voice notes in the order you recorded them).
+- A line under the list says how the files will be joined, before you run anything. **Lossless** means the audio is copied exactly. It needs every file to have the same codec, sample rate and channels, and the output format to be able to hold that audio. If not, the note turns amber, says why (the details are under **Why it can't be lossless**) and the job is re-encoded. Nothing is blocked.
+- **Method:** **Lossless when possible, otherwise re-encode** is the default. **Always re-encode** converts even matching files.
+- **Output format:** **Same as the first file** keeps WAV, FLAC, MP3, M4A or Opus as they are, so matching files can be joined losslessly. Anything else, such as AMR, becomes M4A (AAC). You can also choose M4A (AAC), MP3, Opus, FLAC, WAV or MKA (Matroska audio, AAC) yourself. MKA is the one place a lossless join of AMR voice notes is possible.
+- When it re-encodes, every file is first converted to the same sample rate (the highest among the files) and channels (mono only if every file is mono, otherwise stereo). **Bitrate** applies to M4A, MP3, Opus and MKA. WAV is 16-bit (24-bit when a source is deeper) and FLAC keeps the same depth.
+- **Advanced audio** is the same section as in the video presets: gain, compressor, loudness normalisation and the peak limiter. They change the sound, so turning any of them on re-encodes the join, and the note under the list says so.
+- **One chapter per source file** is on by default, named after each file. M4A, MP3, Opus and MKA hold chapters; WAV and FLAC cannot, and the form says so.
+- Only the first audio track of each file is used. A picture stored in a file (cover art) is not carried over.
+- FFmpeg reads AMR itself. The app never writes AMR, so an AMR file is always an input, never the result.
+- The length of an `.amr` file is estimated from its size, so chapter times for AMR files can be off by a fraction of a second.
+
 ## Other single-file presets
 
 | Preset | What it does |
