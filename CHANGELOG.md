@@ -6,6 +6,10 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+## 1.4.0-test1 (2026-12-06)
+
+Private test build of the next version. Not a public release.
+
 - **Join audio files:** a new built-in preset that joins several audio files into one. It takes WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA and AIFF, plus phone voice notes: the M4A files from iPhone Voice Memos and the Samsung recorder, older `.amr`, `.awb`, `.3ga` and `.3gp` recordings, WhatsApp `.opus` and `.ogg`, and Apple `.caf`. Those voice-note types are accepted only in this preset. A line under the list says whether the join will be lossless (the audio is copied exactly) or re-encoded, and why. It is lossless when every file has the same codec, sample rate and channels and the output format can hold that audio. Otherwise the files are converted to one sample rate and channel layout and re-encoded, and the job still runs. **Output format** is the same as the first file by default, or M4A (AAC), MP3, Opus, FLAC, WAV or MKA. The gain, compressor, loudness and limiter controls are the same **Advanced audio** section as elsewhere; turning any of them on re-encodes the join. Chapters are written per file for M4A, MP3, Opus and MKA. AMR is only ever read, never written.
 - **Updates:** the library that unpacks the portable update zip (and the FFmpeg download zip) was updated to close three known security holes in the older version. A zip that tries to write outside the extract folder is still refused, and a zip that contains a shortcut or link is now refused as well. This does not change how videos are encoded.
 

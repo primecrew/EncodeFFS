@@ -8,7 +8,7 @@ const ICON_PNG: &[u8] = include_bytes!("../../assets/icon-256.png");
 /// Icon size in points; the pixel size follows the text size (pixels per point).
 pub const ICON_POINTS: f32 = 32.0;
 
-/// "Encode FFS v1.3.0".
+/// "Encode FFS v1.4.0-test1".
 pub fn title() -> String {
     format!("{} v{}", ffenc::APP_NAME, ffenc::APP_VERSION)
 }
