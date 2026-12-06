@@ -6,6 +6,8 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+- **Join audio files:** when the output is MP3 and the join is a re-encode, you can choose **Constant bitrate (CBR)** (the same fixed bitrate as before, and still the default) or **Variable bitrate (VBR) quality** (LAME V0 best, about 245 kbps average, through V9 smallest; V2, about 190 kbps, is the default quality). A **(?)** next to the choice opens a short note: CBR spends the same bits every second, so the size is predictable and it plays in the most places; VBR spends bits where the sound needs them, so you get better quality per megabyte, and lower V numbers mean better quality and a bigger file. V0 and V2 are transparent for most listeners.
+
 ## 1.4.0-test1 (2026-12-06)
 
 Private test build of the next version. Not a public release.

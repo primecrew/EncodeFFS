@@ -128,7 +128,9 @@ counterpart of Join / stitch files and has its own preset because it takes audio
   - **Method:** *Lossless when possible, otherwise re-encode* (default) or *Always re-encode*.
 - **Output format:** *Same as the first file* (WAV for PCM, FLAC, MP3, M4A for AAC/ALAC, Opus; anything else, including
   AMR, becomes M4A with AAC), or M4A (AAC), MP3, Opus, FLAC, WAV, MKA (AAC). Re-encode encoders: `aac`, `libmp3lame`,
-  `libopus`, `flac`, `pcm_s16le` (`pcm_s24le` / 24-bit FLAC when a source is deeper than 16 bits). Only MKA can hold AMR
+  `libopus`, `flac`, `pcm_s16le` (`pcm_s24le` / 24-bit FLAC when a source is deeper than 16 bits). An MP3 re-encode is
+  constant bitrate (`-b:a`) by default; **Variable bitrate (VBR) quality** uses `libmp3lame -q:a 0–9` (V0 best, about
+  245 kbps average; V2, the default quality, about 190; V9 smallest) and does not set `-b:a`. Only MKA can hold AMR
   without re-encoding. The app never encodes AMR.
 - **Re-encode details:** each file is `aresample`d and `aformat`ted to one sample rate (the highest among the files; 48 kHz or
   lower for Opus, at most 48 kHz for MP3) and mono (only if every file is mono) or stereo, then joined with `concat`. Only the

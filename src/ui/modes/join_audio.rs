@@ -12,7 +12,7 @@ use super::join::{drag_handle, modified, move_item};
 use super::{default_audio, restore, Ctx, Mode, Plan};
 use crate::ui::common::*;
 use crate::ui::option_tips;
-use ffenc::cmd::audio_join::{self, AudioFormat, AudioJoinInput, AudioJoinMethod, AudioJoinParams};
+use ffenc::cmd::audio_join::{self, AudioFormat, AudioJoinInput, AudioJoinMethod, AudioJoinParams, Mp3RateMode, Mp3Settings};
 use ffenc::cmd::common::AudioEncode;
 use ffenc::ffmpeg::probe;
 use ffenc::ffmpeg::runner::JobSpec;
@@ -32,6 +32,9 @@ struct State {
     chapters_per_file: bool,
     /// Bitrate, gain, compressor, loudness and limiter. The codec fields are not used here.
     audio: AudioEncode,
+    /// CBR vs VBR quality, used only when the output is MP3 and the join is a re-encode.
+    #[serde(default)]
+    mp3: Mp3Settings,
 }
 
 impl Default for State {
@@ -46,6 +49,7 @@ impl Default for State {
             method: AudioJoinMethod::Auto,
             chapters_per_file: true,
             audio: AudioEncode::default(),
+            mp3: Mp3Settings::default(),
         }
     }
 }
@@ -270,7 +274,7 @@ impl Mode for JoinAudioMode {
                 if pending > 0 { format!(" ({pending} still probing or failed)") } else { String::new() }
             ));
         }
-        let plan_now = (all_ready && ready.len() >= 2).then(|| audio_join::plan(&ready, self.st.format, self.st.method, &self.st.audio));
+        let plan_now = (all_ready && ready.len() >= 2).then(|| audio_join::plan(&ready, self.st.format, self.st.method, &self.st.audio, self.st.mp3));
         if let Some(pl) = &plan_now {
             if pl.copy {
                 ui.label(RichText::new(format!("✔ {}", pl.summary(&self.st.audio))).color(crate::ui::theme::c().ok));
@@ -303,7 +307,7 @@ impl Mode for JoinAudioMode {
         hint(ui, "A lossless join copies the audio exactly. It needs files with the same codec, sample rate and channels; anything else is re-encoded, with every file converted to one sample rate and channel layout.");
 
         section(ui, "Audio");
-        hint(ui, "Gain, loudness and the limiter change the sound, so turning any of them on re-encodes the join. Bitrate only matters when it is re-encoded to a lossy format.");
+        hint(ui, "Gain, loudness and the limiter change the sound, so turning any of them on re-encodes the join. Bitrate (or, for MP3, a VBR quality) only matters when it is re-encoded to a lossy format.");
         let mut rename = false;
         let fmt_now = self.resolved_format();
         egui::Grid::new("joinaudio_a").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
@@ -324,7 +328,10 @@ impl Mode for JoinAudioMode {
             });
             ui.end_row();
             // nothing is encoded in a lossless join, and FLAC / WAV have no bitrate
-            if !matches!(fmt_now, AudioFormat::Flac | AudioFormat::Wav) && !plan_now.as_ref().is_some_and(|p| p.copy) {
+            let show_rate = !matches!(fmt_now, AudioFormat::Flac | AudioFormat::Wav) && !plan_now.as_ref().is_some_and(|p| p.copy);
+            if show_rate && fmt_now == AudioFormat::Mp3 {
+                mp3_rate_ui(ui, "joinaudio", &mut self.st.audio.bitrate_k, &mut self.st.mp3);
+            } else if show_rate {
                 bitrate_ui(ui, "Bitrate", &mut self.st.audio.bitrate_k);
             }
             audio_filters_ui(ui, "joinaudio", &mut self.st.audio);
@@ -375,11 +382,12 @@ impl Mode for JoinAudioMode {
             method: self.st.method,
             chapters_per_file: self.st.chapters_per_file,
             audio: self.st.audio.clone(),
+            mp3: self.st.mp3,
             list_file: ffenc::cmd::join::temp_list_path(),
             chapter_file: ffenc::cmd::chapters::temp_chapter_path(),
         };
         let mut cmd = audio_join::build(&pr)?;
-        let will_encode = !audio_join::plan(&pr.inputs, pr.format, pr.method, &pr.audio).copy;
+        let will_encode = !audio_join::plan(&pr.inputs, pr.format, pr.method, &pr.audio, pr.mp3).copy;
         if let Some(msg) = audio_join::missing_encoder_warning(format, will_encode, cx.encoders.as_ref()) {
             cmd.warnings.push(msg);
         }
@@ -402,6 +410,63 @@ impl Mode for JoinAudioMode {
     fn load(&mut self, v: &serde_json::Value, s: &Settings) {
         self.st = restore(v, State { out_dir: s.output_folder.clone(), audio: default_audio(s), ..Default::default() });
         self.probes.clear();
+    }
+}
+
+
+/// CBR / VBR choice for an MP3 re-encode, plus the matching bitrate or quality row.
+fn mp3_rate_ui(ui: &mut egui::Ui, id: &str, bitrate_k: &mut u32, mp3: &mut Mp3Settings) {
+    ui.horizontal(|ui| {
+        row_label_tip(ui, "MP3 encoding", option_tips::MP3_ENCODING);
+        mp3_help_button(ui, id);
+    });
+    ui.vertical(|ui| {
+        for m in [Mp3RateMode::Cbr, Mp3RateMode::Vbr] {
+            ui.radio_value(&mut mp3.mode, m, m.label());
+        }
+    });
+    ui.end_row();
+    match mp3.mode {
+        Mp3RateMode::Cbr => bitrate_ui(ui, "Bitrate", bitrate_k),
+        Mp3RateMode::Vbr => {
+            row_label_tip(ui, "VBR quality", option_tips::MP3_ENCODING);
+            let q = mp3.clamped_quality();
+            egui::ComboBox::from_id_salt(format!("{id}_mp3_vbr")).width(300.0).selected_text(Mp3Settings::quality_label(q)).show_ui(ui, |ui| {
+                for i in 0..=9u8 {
+                    if ui.selectable_label(q == i, Mp3Settings::quality_label(i)).clicked() {
+                        mp3.quality = i;
+                    }
+                }
+            });
+            ui.end_row();
+        }
+    }
+}
+
+/// Clickable (?) next to the MP3 CBR / VBR choice; opens a short pop-up. Never changes the value.
+fn mp3_help_button(ui: &mut egui::Ui, id: &str) {
+    let open_id = ui.id().with(("mp3_help", id));
+    let r = ui.add(egui::Button::new("(?)").small()).on_hover_text("What constant bitrate and VBR quality mean");
+    if r.clicked() {
+        ui.data_mut(|d| d.insert_temp(open_id, true));
+    }
+    let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+    if std::env::var("FFENC_GUIDE_MP3_HELP").ok().as_deref() == Some("1") {
+        open = true;
+    }
+    if open {
+        egui::Window::new("About MP3 bitrate and quality")
+            .id(open_id)
+            .collapsible(false)
+            .resizable(false)
+            .pivot(egui::Align2::LEFT_TOP)
+            .default_pos(r.rect.right_top() + egui::vec2(8.0, 0.0))
+            .open(&mut open)
+            .show(ui.ctx(), |ui| {
+                ui.set_max_width(420.0);
+                ui.label(option_tips::MP3_ENCODING);
+            });
+        ui.data_mut(|d| d.insert_temp(open_id, open));
     }
 }
 
@@ -451,6 +516,19 @@ mod tests {
         assert_eq!(v["format"], "Same");
         assert_eq!(v["method"], "Auto");
         assert_eq!(v["chapters_per_file"], true);
+        assert_eq!(v["mp3"]["mode"], "Cbr");
+        assert_eq!(v["mp3"]["quality"], 2);
         assert!(m.run_fields().contains(&"files"));
+
+        // a saved VBR choice comes back; an older preset without the field stays CBR at V2
+        m.load(&serde_json::json!({ "format": "Mp3", "mp3": { "mode": "Vbr", "quality": 0 } }), &Settings::default());
+        let v = m.save();
+        assert_eq!(v["format"], "Mp3");
+        assert_eq!(v["mp3"]["mode"], "Vbr");
+        assert_eq!(v["mp3"]["quality"], 0);
+        m.load(&serde_json::json!({ "format": "Mp3" }), &Settings::default());
+        let v = m.save();
+        assert_eq!(v["mp3"]["mode"], "Cbr");
+        assert_eq!(v["mp3"]["quality"], 2);
     }
 }

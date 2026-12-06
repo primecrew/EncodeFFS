@@ -634,6 +634,7 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_ADVANCED_AUDIO=1      expand the Advanced audio section (0 = keep it collapsed)
 //   FFENC_GUIDE_LOUDNESS_HELP=1       open the Loudness help popup
 //   FFENC_GUIDE_CRF_HELP=1            open the About CRF help popup
+//   FFENC_GUIDE_MP3_HELP=1            open the About MP3 bitrate and quality popup (Join audio files)
 //   FFENC_GUIDE_SCALE=<n>             UI text scale (1 or 1.0 = 100 %; 100 = 100 %)
 
 /// Run the real app for a guide screenshot.

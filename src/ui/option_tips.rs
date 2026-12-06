@@ -74,6 +74,8 @@ pub const INTERVAL: &str = "How often automatic chapters are added, in minutes. 
 
 pub const CHAPTERS_BATCH: &str = "Optionally add chapter markers to files that don't have any, at a set interval. Files that already have chapters keep theirs. Leave this off unless you want markers added.";
 
+pub const MP3_ENCODING: &str = "Constant bitrate (CBR) spends the same bits every second, so the file size is predictable and it plays in the most places. Variable bitrate (VBR) spends bits where the sound needs them, so you get better quality per megabyte; lower V numbers mean better quality and a bigger file. V0 (about 245 kbps) and V2 (about 190 kbps) are transparent for most listeners; V4 is about 165 kbps, V6 about 130 kbps, and V9 is the smallest.";
+
 pub const CHAPTERS_JOIN: &str = "Adds a chapter marker at the start of each source file, named after that file. This is on by default; turn it off if you don't want chapter markers.";
 
 /// Every required option-row label and the tip that must appear on it.
@@ -105,6 +107,7 @@ pub const LISTED_ROWS: &[(&str, &str)] = &[
     ("Audio", FRAMESERVE_AUDIO),
     ("Chapters", CHAPTERS),
     ("Interval", INTERVAL),
+    ("MP3 encoding", MP3_ENCODING),
 ];
 
 #[cfg(test)]
@@ -169,6 +172,7 @@ mod tests {
             ("Trim (frames)", TRIM_FRAMES),
             ("Chapters (batch)", CHAPTERS_BATCH),
             ("Chapters (join)", CHAPTERS_JOIN),
+            ("MP3 encoding", MP3_ENCODING),
             ("Denoise first", FILM_GRAIN_DENOISE),
             ("Denoise first (off)", FILM_GRAIN_DENOISE_OFF),
         ] {
@@ -264,6 +268,7 @@ mod tests {
             "option_tips::INTERVAL",
             "option_tips::CHAPTERS_BATCH",
             "option_tips::CHAPTERS_JOIN",
+            "option_tips::MP3_ENCODING",
         ] {
             assert!(joined.contains(name), "expected a call site to use {name}");
         }

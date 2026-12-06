@@ -105,6 +105,79 @@ impl AudioFormat {
     }
 }
 
+
+/// How an MP3 re-encode spends its bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Mp3RateMode {
+    /// Fixed bitrate (`-b:a`), the default, same as before.
+    #[default]
+    Cbr,
+    /// LAME VBR quality (`-q:a` 0–9). V0 is best, V9 is smallest.
+    Vbr,
+}
+
+impl Mp3RateMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Mp3RateMode::Cbr => "Constant bitrate (CBR)",
+            Mp3RateMode::Vbr => "Variable bitrate (VBR) quality",
+        }
+    }
+}
+
+/// MP3 rate settings for a re-encode. Unused when the output is not MP3, and when the join is lossless.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mp3Settings {
+    pub mode: Mp3RateMode,
+    /// LAME VBR quality 0–9 (V0 best). Used only when `mode` is [`Mp3RateMode::Vbr`]. Default is 2.
+    pub quality: u8,
+}
+
+impl Default for Mp3Settings {
+    fn default() -> Self {
+        Mp3Settings { mode: Mp3RateMode::Cbr, quality: 2 }
+    }
+}
+
+impl Mp3Settings {
+    /// Approximate average bitrate (kbps) for each VBR quality, typical stereo.
+    pub const VBR_KBPS: [u32; 10] = [245, 220, 190, 175, 165, 145, 130, 115, 100, 85];
+
+    pub fn clamped_quality(self) -> u8 {
+        self.quality.min(9)
+    }
+    pub fn is_vbr(self) -> bool {
+        self.mode == Mp3RateMode::Vbr
+    }
+    /// Drop-down label, e.g. `V2 (about 190 kbps average)`.
+    pub fn quality_label(q: u8) -> String {
+        let q = q.min(9);
+        let kbps = Self::VBR_KBPS[q as usize];
+        match q {
+            0 => format!("V0 (best, about {kbps} kbps average)"),
+            9 => format!("V9 (smallest, about {kbps} kbps average)"),
+            _ => format!("V{q} (about {kbps} kbps average)"),
+        }
+    }
+    /// Short phrase for the plan summary, e.g. `MP3 V2, about 190 kbps average` or `MP3 192 kbps`.
+    pub fn codec_label(self, bitrate_k: u32) -> String {
+        if self.is_vbr() {
+            let q = self.clamped_quality();
+            format!("MP3 V{q}, about {} kbps average", Self::VBR_KBPS[q as usize])
+        } else {
+            format!("MP3 {bitrate_k} kbps")
+        }
+    }
+    /// `-c:a libmp3lame` plus either `-q:a N` or `-b:a Nk`.
+    pub fn encoder_args(self, bitrate_k: u32) -> Vec<String> {
+        if self.is_vbr() {
+            vec!["-c:a".into(), "libmp3lame".into(), "-q:a".into(), self.clamped_quality().to_string()]
+        } else {
+            vec!["-c:a".into(), "libmp3lame".into(), "-b:a".into(), format!("{bitrate_k}k")]
+        }
+    }
+}
+
 /// The format `Same` stands for, from the first file's codec.
 pub fn same_format_for(codec: &str) -> AudioFormat {
     match codec {
@@ -245,6 +318,8 @@ pub struct JoinPlan {
     pub rate: u32,
     pub mono: bool,
     pub deep: bool,
+    /// How an MP3 re-encode spends its bits (ignored for other formats).
+    pub mp3: Mp3Settings,
 }
 
 /// Highest sample rate of the files that Opus accepts as is (8, 12, 16, 24, 48 kHz).
@@ -252,7 +327,7 @@ fn opus_rate(r: u32) -> u32 {
     [8000, 12000, 16000, 24000, 48000].into_iter().find(|s| *s >= r).unwrap_or(48000)
 }
 
-pub fn plan(inputs: &[AudioJoinInput], format: AudioFormat, method: AudioJoinMethod, audio: &AudioEncode) -> JoinPlan {
+pub fn plan(inputs: &[AudioJoinInput], format: AudioFormat, method: AudioJoinMethod, audio: &AudioEncode, mp3: Mp3Settings) -> JoinPlan {
     let format = resolve_format(format, inputs);
     let mut reasons = vec![];
     if method == AudioJoinMethod::Reencode {
@@ -280,7 +355,7 @@ pub fn plan(inputs: &[AudioJoinInput], format: AudioFormat, method: AudioJoinMet
     };
     let mono = !inputs.is_empty() && inputs.iter().all(|f| f.channels == Some(1));
     let deep = inputs.iter().any(|f| f.bits.is_some_and(|b| b > 16));
-    JoinPlan { format, copy, reasons, rate, mono, deep }
+    JoinPlan { format, copy, reasons, rate, mono, deep, mp3 }
 }
 
 impl JoinPlan {
@@ -291,7 +366,7 @@ impl JoinPlan {
         }
         let codec = match self.format {
             AudioFormat::M4a | AudioFormat::Mka => format!("AAC {} kbps", audio.bitrate_k),
-            AudioFormat::Mp3 => format!("MP3 {} kbps", audio.bitrate_k),
+            AudioFormat::Mp3 => self.mp3.codec_label(audio.bitrate_k),
             AudioFormat::Opus => format!("Opus {} kbps", audio.bitrate_k),
             AudioFormat::Flac => if self.deep { "FLAC 24-bit" } else { "FLAC 16-bit" }.to_string(),
             AudioFormat::Wav => if self.deep { "WAV 24-bit PCM" } else { "WAV 16-bit PCM" }.to_string(),
@@ -315,6 +390,8 @@ pub struct AudioJoinParams {
     pub chapters_per_file: bool,
     /// Bitrate, gain, compressor, loudness and limiter (the codec fields are not used here).
     pub audio: AudioEncode,
+    /// CBR vs VBR quality, used only when the output is MP3 and the join is a re-encode.
+    pub mp3: Mp3Settings,
     /// Temp concat list (lossless path).
     pub list_file: PathBuf,
     /// Temp chapter file (when chapters are written).
@@ -323,7 +400,7 @@ pub struct AudioJoinParams {
 
 impl AudioJoinParams {
     pub fn plan(&self) -> JoinPlan {
-        plan(&self.inputs, self.format, self.method, &self.audio)
+        plan(&self.inputs, self.format, self.method, &self.audio, self.mp3)
     }
     pub fn output_duration(&self) -> f64 {
         total_duration(&self.inputs)
@@ -335,7 +412,7 @@ fn encoder_args(pl: &JoinPlan, audio: &AudioEncode) -> Vec<String> {
     let mut a: Vec<String> = vec![];
     match pl.format {
         AudioFormat::M4a | AudioFormat::Mka | AudioFormat::Same => a.extend(audio.aac_args()),
-        AudioFormat::Mp3 => a.push_all(["-c:a", "libmp3lame", "-b:a", br.as_str()]),
+        AudioFormat::Mp3 => a.extend(pl.mp3.encoder_args(audio.bitrate_k)),
         AudioFormat::Opus => a.push_all(["-c:a", "libopus", "-b:a", br.as_str()]),
         AudioFormat::Flac => {
             if pl.deep {
@@ -366,7 +443,8 @@ pub fn build(pr: &AudioJoinParams) -> Result<BuiltCommand, String> {
     }
     if !pl.copy {
         match pl.format {
-            AudioFormat::Mp3 if pr.audio.bitrate_k > 320 => return Err(format!("MP3 tops out at 320 kbps (it is {}).", pr.audio.bitrate_k)),
+            AudioFormat::Mp3 if !pr.mp3.is_vbr() && pr.audio.bitrate_k > 320 => return Err(format!("MP3 tops out at 320 kbps (it is {}).", pr.audio.bitrate_k)),
+            AudioFormat::Mp3 if pr.mp3.is_vbr() && pr.mp3.quality > 9 => return Err(format!("MP3 VBR quality must be 0–9 (it is {}).", pr.mp3.quality)),
             AudioFormat::Opus if pr.audio.bitrate_k > 510 => return Err(format!("Opus tops out at 510 kbps (it is {}).", pr.audio.bitrate_k)),
             _ => {}
         }
@@ -458,6 +536,7 @@ mod tests {
             method,
             chapters_per_file: ch,
             audio: AudioEncode::default(),
+            mp3: Mp3Settings::default(),
             list_file: PathBuf::from("/tmp/ffenc_concat_1.txt"),
             chapter_file: PathBuf::from("/tmp/ffenc_chapters_1.ffmeta"),
         }
@@ -563,10 +642,10 @@ mod tests {
     fn all_amr_joins_losslessly_only_into_mka() {
         let v = vec![inp("a.amr", 2.0, "amr_nb", 8000, 1), inp("b.amr", 3.0, "amr_nb", 8000, 1)];
         // Same -> M4A, which can't hold AMR: re-encode, and the reason says so
-        let pl = plan(&v, AudioFormat::Same, AudioJoinMethod::Auto, &AudioEncode::default());
+        let pl = plan(&v, AudioFormat::Same, AudioJoinMethod::Auto, &AudioEncode::default(), Mp3Settings::default());
         assert!(!pl.copy);
         assert!(pl.reasons.iter().any(|r| r.contains("M4A (AAC) can't hold amr_nb audio without re-encoding it")), "{:?}", pl.reasons);
-        let pl = plan(&v, AudioFormat::Mka, AudioJoinMethod::Auto, &AudioEncode::default());
+        let pl = plan(&v, AudioFormat::Mka, AudioJoinMethod::Auto, &AudioEncode::default(), Mp3Settings::default());
         assert!(pl.copy);
         let b = build(&params(v.clone(), AudioFormat::Mka, AudioJoinMethod::Auto, true, "/o/x.mka")).unwrap();
         assert!(has(&b.args, ["-c:a", "copy"]) && has(&b.args, ["-map_chapters", "1"]));
@@ -668,6 +747,49 @@ mod tests {
         let mut pr = params(v, AudioFormat::Same, AudioJoinMethod::Auto, false, "/o/x.mp3");
         pr.audio.gain_db = 99.0;
         assert!(build(&pr).is_err());
+    }
+
+
+    #[test]
+    fn mp3_vbr_uses_quality_and_omits_bitrate() {
+        let v = vec![inp("a.wav", 3.0, "pcm_s16le", 44100, 2), inp("b.mp3", 4.0, "mp3", 44100, 2)];
+        let mut pr = params(v, AudioFormat::Mp3, AudioJoinMethod::Auto, false, "/o/x.mp3");
+        pr.mp3 = Mp3Settings { mode: Mp3RateMode::Vbr, quality: 2 };
+        let pl = pr.plan();
+        assert!(!pl.copy);
+        assert_eq!(pl.mp3.codec_label(pr.audio.bitrate_k), "MP3 V2, about 190 kbps average");
+        assert!(pl.summary(&pr.audio).starts_with("Re-encode (MP3 V2, about 190 kbps average, 44100 Hz stereo):"), "{}", pl.summary(&pr.audio));
+        let b = build(&pr).unwrap();
+        assert!(has(&b.args, ["-c:a", "libmp3lame"]) && has(&b.args, ["-q:a", "2"]), "{:?}", b.args);
+        assert!(!b.args.iter().any(|a| a == "-b:a"), "VBR must not set -b:a: {:?}", b.args);
+        // other qualities, including the ends
+        for q in [0u8, 4, 6, 9] {
+            pr.mp3.quality = q;
+            let a = build(&pr).unwrap().args;
+            assert!(has(&a, ["-q:a", &q.to_string()]) && !a.iter().any(|x| x == "-b:a"), "q={q}: {a:?}");
+        }
+        // a CBR join on the same files still uses -b:a and not -q:a
+        pr.mp3 = Mp3Settings::default();
+        let a = build(&pr).unwrap().args;
+        assert!(has(&a, ["-c:a", "libmp3lame"]) && has(&a, ["-b:a", "192k"]));
+        assert!(!a.iter().any(|x| x == "-q:a"));
+    }
+
+    #[test]
+    fn mp3_vbr_labels_and_checks() {
+        assert_eq!(Mp3Settings::quality_label(0), "V0 (best, about 245 kbps average)");
+        assert_eq!(Mp3Settings::quality_label(2), "V2 (about 190 kbps average)");
+        assert_eq!(Mp3Settings::quality_label(4), "V4 (about 165 kbps average)");
+        assert_eq!(Mp3Settings::quality_label(6), "V6 (about 130 kbps average)");
+        assert_eq!(Mp3Settings::quality_label(9), "V9 (smallest, about 85 kbps average)");
+        assert_eq!(Mp3Settings::default(), Mp3Settings { mode: Mp3RateMode::Cbr, quality: 2 });
+        let v = vec![inp("a.mp3", 3.0, "mp3", 44100, 2), inp("b.mp3", 4.0, "mp3", 44100, 2)];
+        let mut pr = params(v, AudioFormat::Mp3, AudioJoinMethod::Reencode, false, "/o/x.mp3");
+        pr.mp3 = Mp3Settings { mode: Mp3RateMode::Vbr, quality: 2 };
+        pr.audio.bitrate_k = 512; // ignored in VBR, must not fail the 320 cap
+        assert!(build(&pr).is_ok());
+        pr.mp3.quality = 10;
+        assert!(build(&pr).unwrap_err().contains("0–9"));
     }
 
     #[test]

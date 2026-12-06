@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use ffenc::cmd::audio_join::{self, AudioFormat, AudioJoinInput, AudioJoinMethod, AudioJoinParams};
+use ffenc::cmd::audio_join::{self, AudioFormat, AudioJoinInput, AudioJoinMethod, AudioJoinParams, Mp3RateMode, Mp3Settings};
 use ffenc::cmd::common::AudioEncode;
 use ffenc::ffmpeg::probe;
 use ffenc::ffmpeg::runner::{JobSpec, JobStatus, Queue};
@@ -92,6 +92,9 @@ impl Ctx {
     }
     /// Build and run one join; returns (plan, ffprobe json of the output, output path).
     fn join(&self, tag: &str, files: &[&Path], format: AudioFormat, method: AudioJoinMethod, audio: AudioEncode) -> (audio_join::JoinPlan, Value, PathBuf) {
+        self.join_mp3(tag, files, format, method, audio, Mp3Settings::default())
+    }
+    fn join_mp3(&self, tag: &str, files: &[&Path], format: AudioFormat, method: AudioJoinMethod, audio: AudioEncode, mp3: Mp3Settings) -> (audio_join::JoinPlan, Value, PathBuf) {
         let inputs: Vec<AudioJoinInput> = files.iter().map(|p| self.input(p)).collect();
         let fmt = audio_join::resolve_format(format, &inputs);
         let output = self.out_dir.join(format!("joined it's {tag}.{}", fmt.ext()));
@@ -102,6 +105,7 @@ impl Ctx {
             method,
             chapters_per_file: true,
             audio,
+            mp3,
             list_file: ffenc::cmd::join::temp_list_path(),
             chapter_file: ffenc::cmd::chapters::temp_chapter_path(),
         };
@@ -209,6 +213,27 @@ fn join_audio_real_ffmpeg() {
     let (pl, v, _) = cx.join("forced reencode", &[&p("mp3 one.mp3"), &p("mp3 two.mp3")], AudioFormat::Same, AudioJoinMethod::Reencode, AudioEncode::default());
     assert!(!pl.copy);
     assert_eq!(stream0(&v)["codec_name"], "mp3");
+
+    // 8b. VBR quality (V2): libmp3lame -q:a 2, no -b:a, and a real encode
+    let mp3 = Mp3Settings { mode: Mp3RateMode::Vbr, quality: 2 };
+    let argv = audio_join::build(&AudioJoinParams {
+        inputs: [&p("wav one 'a'.wav"), &p("wav two.wav")].iter().map(|f| cx.input(f)).collect(),
+        output: cx.out_dir.join("argv-only.mp3"),
+        format: AudioFormat::Mp3,
+        method: AudioJoinMethod::Auto,
+        chapters_per_file: false,
+        audio: AudioEncode::default(),
+        mp3,
+        list_file: ffenc::cmd::join::temp_list_path(),
+        chapter_file: ffenc::cmd::chapters::temp_chapter_path(),
+    }).unwrap().args;
+    assert!(argv.windows(2).any(|w| w == ["-c:a", "libmp3lame"]), "{argv:?}");
+    assert!(argv.windows(2).any(|w| w == ["-q:a", "2"]), "{argv:?}");
+    assert!(!argv.iter().any(|a| a == "-b:a"), "{argv:?}");
+    let (pl, v, out) = cx.join_mp3("vbr q2", &[&p("wav one 'a'.wav"), &p("wav two.wav")], AudioFormat::Mp3, AudioJoinMethod::Auto, AudioEncode::default(), mp3);
+    assert!(!pl.copy);
+    assert_eq!(stream0(&v)["codec_name"], "mp3");
+    assert!(out.metadata().unwrap().len() > 1000);
 
     // 9. gain +6 dB forces a re-encode and is audible; the limiter and loudness run
     let (_, _, plain) = cx.join("gain base", &[&p("wav one 'a'.wav"), &p("wav two.wav")], AudioFormat::Same, AudioJoinMethod::Auto, AudioEncode::default());

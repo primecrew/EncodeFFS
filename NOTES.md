@@ -24,6 +24,8 @@ Detailed implementation notes. The user-facing history is in [CHANGELOG.md](CHAN
   (wav, mp3, m4a with cover art, a hand-written AMR-NB stream because common FFmpeg builds have no AMR encoder, audio-only 3GP;
   lossless and re-encoded to M4A / MP3 / Opus / FLAC / WAV; gain measured with volumedetect; loudness two-pass).
 - Dropping a voice note on this preset does not show the "isn't a usual video extension" note (`route_paths`).
+- MP3 re-encode: `Mp3Settings` (`Cbr` default / `Vbr` + quality 0–9, default V2) lives on the Join audio state and `AudioJoinParams`, not on `AudioEncode`, so other modes are unchanged. VBR is `-c:a libmp3lame -q:a N` with no `-b:a`. The (?) pop-up uses the same click-to-open pattern as About CRF (`FFENC_GUIDE_MP3_HELP=1` opens it for screenshots).
+
 
 ## Unreleased — product name, app updater, crash log
 
