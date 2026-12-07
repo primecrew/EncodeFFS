@@ -639,6 +639,33 @@ pub fn crf_help_button(ui: &mut Ui, id: &str, codec: VideoCodec, height: Option<
     }
 }
 
+/// Clickable (?) next to an encoder Preset, Speed or Tune row; opens a short pop-up. Never changes the value.
+pub fn encoder_help_button(ui: &mut Ui, id: &str, which: crate::ui::option_tips::EncoderHelp) {
+    let open_id = ui.id().with(("encoder_help", id, which.popup_title(), which.text()));
+    let r = ui.add(egui::Button::new("(?)").small()).on_hover_text(which.hover());
+    if r.clicked() {
+        ui.data_mut(|d| d.insert_temp(open_id, true));
+    }
+    let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+    if std::env::var(which.guide_env()).ok().as_deref() == Some("1") {
+        open = true;
+    }
+    if open {
+        egui::Window::new(which.popup_title())
+            .id(open_id)
+            .collapsible(false)
+            .resizable(false)
+            .pivot(egui::Align2::LEFT_TOP)
+            .default_pos(r.rect.right_top() + egui::vec2(8.0, 0.0))
+            .open(&mut open)
+            .show(ui.ctx(), |ui| {
+                ui.set_max_width(420.0);
+                ui.label(which.text());
+            });
+        ui.data_mut(|d| d.insert_temp(open_id, open));
+    }
+}
+
 /// CRF / preset / tune rows (inside a Grid).
 pub fn video_encode_ui(ui: &mut Ui, id: &str, v: &mut VideoEncode, show_tune: bool, show_output_fps: bool, src_height: Option<u32>) {
     row_label_tip(ui, "CRF", option_tips::CRF);
@@ -648,23 +675,29 @@ pub fn video_encode_ui(ui: &mut Ui, id: &str, v: &mut VideoEncode, show_tune: bo
         hint(ui, "lower = better quality / bigger file");
     });
     ui.end_row();
-    row_label_tip(ui, "Preset", "x264 speed preset: slower presets compress better (smaller file at the same CRF) but take longer. Does not change the quality target.");
-    egui::ComboBox::from_id_salt(format!("{id}_preset")).selected_text(v.preset.clone()).show_ui(ui, |ui| {
-        for (i, p) in PRESETS.iter().enumerate() {
-            ui.selectable_value(&mut v.preset, p.to_string(), format!("{}: {}", i + 1, p));
-        }
+    row_label_tip(ui, "Preset", crate::ui::option_tips::X264_PRESET);
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt(format!("{id}_preset")).selected_text(v.preset.clone()).show_ui(ui, |ui| {
+            for (i, p) in PRESETS.iter().enumerate() {
+                ui.selectable_value(&mut v.preset, p.to_string(), format!("{}: {}", i + 1, p));
+            }
+        });
+        encoder_help_button(ui, id, crate::ui::option_tips::EncoderHelp::X264Preset);
     });
     ui.end_row();
     if show_tune {
-        row_label_tip(ui, "Tune", "Optional x264 tuning for a kind of content (e.g. film, animation, grain). Leave at none if unsure.");
-        let txt = v.tune.clone().unwrap_or_else(|| "none".into());
-        egui::ComboBox::from_id_salt(format!("{id}_tune")).selected_text(txt).show_ui(ui, |ui| {
-            ui.selectable_value(&mut v.tune, None, "none");
-            let extra = v.tune.as_ref().filter(|t| !TUNES.contains(&t.as_str()) && !t.is_empty()).cloned();
-            let tuns: Vec<String> = extra.into_iter().chain(TUNES.iter().map(|s| s.to_string())).collect();
-            for (i, tn) in tuns.iter().enumerate() {
-                ui.selectable_value(&mut v.tune, Some(tn.clone()), format!("{}: {}", i + 1, tn));
-            }
+        row_label_tip(ui, "Tune", crate::ui::option_tips::X264_TUNE);
+        ui.horizontal(|ui| {
+            let txt = v.tune.clone().unwrap_or_else(|| "none".into());
+            egui::ComboBox::from_id_salt(format!("{id}_tune")).selected_text(txt).show_ui(ui, |ui| {
+                ui.selectable_value(&mut v.tune, None, "none");
+                let extra = v.tune.as_ref().filter(|t| !TUNES.contains(&t.as_str()) && !t.is_empty()).cloned();
+                let tuns: Vec<String> = extra.into_iter().chain(TUNES.iter().map(|s| s.to_string())).collect();
+                for (i, tn) in tuns.iter().enumerate() {
+                    ui.selectable_value(&mut v.tune, Some(tn.clone()), format!("{}: {}", i + 1, tn));
+                }
+            });
+            encoder_help_button(ui, id, crate::ui::option_tips::EncoderHelp::X264Tune);
         });
         ui.end_row();
     }

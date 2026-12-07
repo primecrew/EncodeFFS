@@ -76,7 +76,71 @@ pub const CHAPTERS_BATCH: &str = "Optionally add chapter markers to files that d
 
 pub const MP3_ENCODING: &str = "Constant bitrate (CBR) spends the same bits every second, so the file size is predictable and it plays in the most places. Variable bitrate (VBR) spends bits where the sound needs them, so you get better quality per megabyte; lower V numbers mean better quality and a bigger file. V0 (about 245 kbps) and V2 (about 190 kbps) are transparent for most listeners; V4 is about 165 kbps, V6 about 130 kbps, and V9 is the smallest.";
 
+/// x264 encoder Preset (speed). Shown by the (?) next to Preset.
+pub const X264_PRESET: &str = "The Preset trades encoding speed for compression efficiency. A slower preset gives a smaller file at the same quality, but takes longer; with CRF it does not change the quality by itself, just the size and the time. Medium or slow is a good pick for most videos.";
+
+/// x264 encoder Tune. Shown by the (?) next to Tune.
+pub const X264_TUNE: &str = "Tune adjusts x264 for the kind of content: film, animation, grain, stillimage, fastdecode or zerolatency. none is fine for most footage; pick grain for an old camcorder tape or film grain. stillimage is for a still picture, as in MP4 from still image; fastdecode is easier to play on weak devices, and zerolatency is for live streaming.";
+
+/// x265 encoder Speed (the x265 preset). Shown by the (?) next to Speed when HEVC is selected.
+pub const X265_SPEED: &str = "Speed is the x265 preset, and it trades encoding speed for compression efficiency. A slower speed gives a smaller file at the same quality, but takes longer; with CRF it does not change the quality by itself, just the size and the time. Medium or slow is a good pick; placebo is the slowest and rarely worth the extra time.";
+
+/// SVT-AV1 encoder Speed (the SVT-AV1 preset). Shown by the (?) next to Speed when AV1 is selected.
+pub const SVT_AV1_SPEED: &str = "Speed is the SVT-AV1 preset, a number from 0 (slowest) to 13 (fastest). A lower number gives a smaller file at the same CRF, but takes longer, and does not change the quality by itself. 5 is the archive default, 8 is faster, and 12 and 13 are the fastest, for tests.";
+
+/// x265 encoder Tune. Shown by the (?) next to Tune when HEVC is selected.
+pub const X265_TUNE: &str = "Tune adjusts x265 for the kind of content: grain, animation, fastdecode or zerolatency. none is fine for most footage; pick grain for an old camcorder tape or film grain.";
+
 pub const CHAPTERS_JOIN: &str = "Adds a chapter marker at the start of each source file, named after that file. This is on by default; turn it off if you don't want chapter markers.";
+
+/// Which encoder a Preset / Speed / Tune (?) describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncoderHelp {
+    /// x264 Preset row.
+    X264Preset,
+    /// x264 Tune row.
+    X264Tune,
+    /// HEVC Speed row (x265 preset).
+    X265Speed,
+    /// AV1 Speed row (SVT-AV1 preset).
+    SvtAv1Speed,
+    /// HEVC Tune row (x265).
+    X265Tune,
+}
+
+impl EncoderHelp {
+    pub fn popup_title(self) -> &'static str {
+        match self {
+            EncoderHelp::X264Preset => "About Preset",
+            EncoderHelp::X264Tune => "About Tune",
+            EncoderHelp::X265Speed | EncoderHelp::SvtAv1Speed => "About Speed",
+            EncoderHelp::X265Tune => "About Tune",
+        }
+    }
+    pub fn hover(self) -> &'static str {
+        match self {
+            EncoderHelp::X264Preset => "What the encoder Preset means",
+            EncoderHelp::X264Tune | EncoderHelp::X265Tune => "What the encoder Tune means",
+            EncoderHelp::X265Speed | EncoderHelp::SvtAv1Speed => "What the encoder Speed means",
+        }
+    }
+    pub fn text(self) -> &'static str {
+        match self {
+            EncoderHelp::X264Preset => X264_PRESET,
+            EncoderHelp::X264Tune => X264_TUNE,
+            EncoderHelp::X265Speed => X265_SPEED,
+            EncoderHelp::SvtAv1Speed => SVT_AV1_SPEED,
+            EncoderHelp::X265Tune => X265_TUNE,
+        }
+    }
+    /// Environment flag that opens this popup for a guide screenshot.
+    pub fn guide_env(self) -> &'static str {
+        match self {
+            EncoderHelp::X264Preset | EncoderHelp::X265Speed | EncoderHelp::SvtAv1Speed => "FFENC_GUIDE_ENCODER_PRESET_HELP",
+            EncoderHelp::X264Tune | EncoderHelp::X265Tune => "FFENC_GUIDE_ENCODER_TUNE_HELP",
+        }
+    }
+}
 
 /// Every required option-row label and the tip that must appear on it.
 /// “Audio” is Frameserver only; “Chapters” and “Interval” include the chapter creator.
@@ -275,5 +339,45 @@ mod tests {
         // Both CRF rows (H.264 form and HEVC/AV1 form) must use the shared string.
         let crf_uses = joined.matches("option_tips::CRF").count();
         assert!(crf_uses >= 2, "CRF tip must be used in common.rs and codecs_ui.rs, found {crf_uses}");
+    }
+
+    #[test]
+    fn encoder_preset_and_tune_tips_match_the_encoder() {
+        assert_eq!(EncoderHelp::X264Preset.popup_title(), "About Preset");
+        assert!(EncoderHelp::X264Preset.text().contains("Medium or slow"));
+        assert!(EncoderHelp::X264Preset.text().contains("CRF"));
+        assert!(!EncoderHelp::X264Preset.text().contains("placebo"));
+        assert!(!EncoderHelp::X264Preset.text().contains("NVENC"));
+
+        assert!(EncoderHelp::X264Tune.text().contains("film, animation, grain, stillimage, fastdecode or zerolatency"));
+        assert!(EncoderHelp::X264Tune.text().contains("none is fine"));
+        assert!(EncoderHelp::X264Tune.text().contains("grain"));
+
+        assert!(EncoderHelp::X265Speed.text().contains("x265 preset"));
+        assert!(EncoderHelp::X265Speed.text().contains("placebo"));
+        assert!(!EncoderHelp::X265Speed.text().contains("stillimage"));
+
+        assert!(EncoderHelp::SvtAv1Speed.text().contains("SVT-AV1 preset"));
+        assert!(EncoderHelp::SvtAv1Speed.text().contains("0 (slowest)"));
+        assert!(EncoderHelp::SvtAv1Speed.text().contains("13 (fastest)"));
+        assert!(EncoderHelp::SvtAv1Speed.text().contains("5 is the archive default"));
+
+        assert!(EncoderHelp::X265Tune.text().contains("grain, animation, fastdecode or zerolatency"));
+        assert!(!EncoderHelp::X265Tune.text().contains("film,"));
+        assert!(!EncoderHelp::X265Tune.text().contains("stillimage"));
+        assert!(!EncoderHelp::X265Tune.text().contains("stillimage"));
+
+        // GPU encoders have no Preset or Tune control in the app, so there is no tip for them.
+        for tip in [
+            EncoderHelp::X264Preset,
+            EncoderHelp::X264Tune,
+            EncoderHelp::X265Speed,
+            EncoderHelp::SvtAv1Speed,
+            EncoderHelp::X265Tune,
+        ] {
+            assert!(!tip.text().to_lowercase().contains("nvenc"));
+            assert!(!tip.text().to_lowercase().contains("qsv"));
+            assert!(!tip.text().to_lowercase().contains("amf"));
+        }
     }
 }

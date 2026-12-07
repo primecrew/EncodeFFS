@@ -310,16 +310,24 @@ pub fn video_codec_ui_ex(ui: &mut Ui, id: &str, v: &mut VideoEncode, src_pix_fmt
                 });
             });
             ui.end_row();
-            crate::ui::common::row_label_tip(ui, "Speed", option_tips::SPEED);
-            if v.codec == VideoCodec::Hevc {
-                egui::ComboBox::from_id_salt(format!("{id}_x265p")).selected_text(v.preset.clone()).show_ui(ui, |ui| {
-                    for p in X265_PRESETS {
-                        ui.selectable_value(&mut v.preset, p.to_string(), p);
-                    }
-                });
+            let speed_help = if v.codec == VideoCodec::Hevc {
+                option_tips::EncoderHelp::X265Speed
             } else {
-                av1_speed_ui(ui, id, &mut v.svt_preset);
-            }
+                option_tips::EncoderHelp::SvtAv1Speed
+            };
+            crate::ui::common::row_label_tip(ui, "Speed", option_tips::SPEED);
+            ui.horizontal(|ui| {
+                if v.codec == VideoCodec::Hevc {
+                    egui::ComboBox::from_id_salt(format!("{id}_x265p")).selected_text(v.preset.clone()).show_ui(ui, |ui| {
+                        for p in X265_PRESETS {
+                            ui.selectable_value(&mut v.preset, p.to_string(), p);
+                        }
+                    });
+                } else {
+                    av1_speed_ui(ui, id, &mut v.svt_preset);
+                }
+                crate::ui::common::encoder_help_button(ui, id, speed_help);
+            });
             ui.end_row();
             crate::ui::common::row_label_tip(ui, "10-bit", option_tips::TEN_BIT);
             ui.vertical(|ui| {
@@ -335,13 +343,16 @@ pub fn video_codec_ui_ex(ui: &mut Ui, id: &str, v: &mut VideoEncode, src_pix_fmt
             });
             ui.end_row();
             if v.codec == VideoCodec::Hevc {
-                crate::ui::common::row_label_tip(ui, "Tune", "Optional x265 tuning for a kind of content (e.g. grain, animation). Leave at none if unsure.");
-                let txt = v.tune.clone().unwrap_or_else(|| "none".into());
-                egui::ComboBox::from_id_salt(format!("{id}_x265t")).selected_text(txt).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut v.tune, None, "none");
-                    for t in X265_TUNES {
-                        ui.selectable_value(&mut v.tune, Some(t.to_string()), t);
-                    }
+                crate::ui::common::row_label_tip(ui, "Tune", option_tips::X265_TUNE);
+                ui.horizontal(|ui| {
+                    let txt = v.tune.clone().unwrap_or_else(|| "none".into());
+                    egui::ComboBox::from_id_salt(format!("{id}_x265t")).selected_text(txt).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut v.tune, None, "none");
+                        for t in X265_TUNES {
+                            ui.selectable_value(&mut v.tune, Some(t.to_string()), t);
+                        }
+                    });
+                    crate::ui::common::encoder_help_button(ui, id, option_tips::EncoderHelp::X265Tune);
                 });
                 ui.end_row();
             } else {

@@ -6,6 +6,8 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+- **Preset and Tune help:** a **(?)** next to the encoder **Preset** (H.264), **Speed** (the x265 and SVT-AV1 preset) and **Tune** opens a short note. Preset and Speed trade encoding time for file size and do not change the quality target when you use CRF. Tune adjusts for the kind of content; **none** is fine for most footage, and **grain** suits an old camcorder tape or film grain. GPU encoding has no Preset or Tune choice, so there is no **(?)** there.
+
 - **Join audio files:** when the output is MP3 and the join is a re-encode, you can choose **Constant bitrate (CBR)** (the same fixed bitrate as before, and still the default) or **Variable bitrate (VBR) quality** (LAME V0 best, about 245 kbps average, through V9 smallest; V2, about 190 kbps, is the default quality). A **(?)** next to the choice opens a short note: CBR spends the same bits every second, so the size is predictable and it plays in the most places; VBR spends bits where the sound needs them, so you get better quality per megabyte, and lower V numbers mean better quality and a bigger file. V0 and V2 are transparent for most listeners.
 
 ## 1.4.0-test1 (2026-12-06)
