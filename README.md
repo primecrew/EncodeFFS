@@ -486,16 +486,24 @@ Settings defaults) accepts plain seconds or **mm:ss** / **hh:mm:ss**: `84.5` = 8
   good value. A trim that removes the whole video gets the same pop-up.
 - Frameserver Trim stays in frames.
 
-## Check a video's integrity
-**File › Check a video's integrity…** opens a small window. Pick or drop any video, read the plain summary of what
-is inside (a one-line summary, and a full report under **Show video information**, collapsed until you open it),
-then press **Check**. FFmpeg reads and decodes the whole file (`-f null -`), keeps going after errors,
-and the window shows a progress bar with time remaining and **Cancel**. Nothing is changed or written. The result is
-a green "No errors found. This file decoded cleanly from start to finish." or a red/amber list of grouped,
-counted problems (damaged video frames, damaged audio or subtitles, broken timestamps, a damaged header or index,
-a file that ends early) with an approximate time for each, plus the reported length against the decoded length.
-**Show FFmpeg's raw messages** and the copy buttons keep the exact output. It checks that the file decodes
-cleanly, not whether a given player, TV or app supports it. See `docs/integrity.md`.
+## Analyze / check video
+**File › Analyze / check video…** (formerly **Check a video's integrity…**) opens one small window that does both.
+Pick or drop any video, and a plain-English summary appears straight away, for example "A 7-minute 11-second MKV with
+one DV video track, 720×480 widescreen (16:9), at 29.97 fps, interlaced (bottom field first), and one stereo 32 kHz
+PCM audio track. 8 chapters, no subtitles." It only reads the file's details with ffprobe, so it is quick. The
+**Details** section below lists the container, each video track (codec, profile and level, size and shape, frame rate
+and variable frame rate, bit depth, chroma, colour and HDR, the scan type the file claims, rotation), each audio track
+(codec, channels, sample rate, bit depth, language, title, default), subtitles (text or picture), chapters,
+attachments and data streams. **Scan to be sure** runs a short, cancellable `idet` pass on about 500 frames from a bit
+into the video and says in plain words whether it looks interlaced (and which field comes first) or progressive, and
+when that disagrees with what the file says. **Check integrity** runs the full-decode check: FFmpeg reads and decodes
+the whole file (`-f null -`), keeps going after errors, and the window shows a progress bar with time remaining and
+**Cancel check**. Nothing is changed or written. The result is a green "No errors found. This file decoded cleanly
+from start to finish." or a red/amber list of grouped, counted problems (damaged video frames, damaged audio or
+subtitles, broken timestamps, a damaged header or index, a file that ends early) with an approximate time for each,
+plus the reported length against the decoded length. **Copy report** copies the summary, the details, the scan result
+and the integrity result as plain text. The integrity check is about damage, not whether a given player, TV or app
+supports the file. See `docs/integrity.md`.
 
 ## Job history (0.5.4)
 **File › Job history…** lists every **successful** job, newest at the bottom: when it finished, the job,

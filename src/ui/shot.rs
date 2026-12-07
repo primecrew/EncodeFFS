@@ -617,7 +617,8 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_VIEW=settings|history|preview|time-popup|about|help|rollback|integrity   open that window too
 //   FFENC_GUIDE_INTEGRITY_FILE=<path> video for the integrity window; FFENC_GUIDE_INTEGRITY_RUN=1 runs the check
 //   FFENC_GUIDE_INTEGRITY_RAW=1       open 'Show FFmpeg's raw messages' in the result
-//   FFENC_GUIDE_INTEGRITY_INFO=1      open 'Show video information'
+//   FFENC_GUIDE_INTEGRITY_INFO=1      kept for older scripts (the details are always shown now)
+//   FFENC_GUIDE_ANALYZE_SCAN=1       run "Scan to be sure" once the file has been read
 //   FFENC_GUIDE_SIZE=<w>x<h>          window size in points (default 1280x800)
 //   FFENC_GUIDE_WAIT=<seconds>        time for probes and checks before the picture (default 5)
 //   FFENC_GUIDE_GPU=1                 show a working (sample) NVIDIA detection (GPU encoding off)
@@ -758,9 +759,11 @@ impl GuideShot {
             "help" => app.show_help = true,
             "rollback" => app.rollback_confirm = true,
             "integrity" => {
-                app.integrity.open_window();
+                let ff = app.ff.clone();
+                app.integrity.open_window(ctx, ff.as_ref(), None);
                 app.integrity.guide_raw_open = env("FFENC_GUIDE_INTEGRITY_RAW") == "1";
                 app.integrity.guide_info_open = env("FFENC_GUIDE_INTEGRITY_INFO") == "1";
+                app.integrity.guide_scan = env("FFENC_GUIDE_ANALYZE_SCAN") == "1";
                 let f = env("FFENC_GUIDE_INTEGRITY_FILE");
                 if !f.is_empty() {
                     let ff = app.ff.clone();

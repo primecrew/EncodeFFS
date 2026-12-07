@@ -1,38 +1,47 @@
-# Check a video's integrity
+# Analyze / check video
 
-This tool checks that a video file is not damaged. It reads the whole file and decodes it, then tells you in plain words what it found.
+This tool describes a video in plain words: what kind of file it is, how long it is, the video and audio tracks, the frame rate, whether the picture is interlaced or progressive, subtitles and chapters. It can also check that the file is not damaged, by reading the whole file and decoding it.
 
 It does not change your file. It does not make an output file.
 
-Open it from **File › Check a video's integrity…**. You can also drop a video on the window once it is open.
+Open it from **File › Analyze / check video…** (this was **Check a video's integrity…** before). You can also drop a video on the window once it is open. If the window is empty and the selected preset has an input file, that file is used, and a **Use the preset's input file** button offers it again if you clear the box.
 
 ## How to use it
 
-1. Open **File › Check a video's integrity…**.
+1. Open **File › Analyze / check video…**.
 2. Pick a video with **Browse…**, or drop one on the window. Any video file works.
-3. A one-line summary appears, for example "Matroska, 1:00, 1 video, 2 audio, 2 subtitle tracks".
-4. Press **Check**.
-5. A progress bar shows how far it has got and how much time is left. **Cancel** stops it at once.
-6. Read the result. Open **Show video information** (below the result) for a full report of what is in the file.
+3. A plain-English summary appears straight away, for example: "A 7-minute 11-second MKV with one DV video track, 720×480 widescreen (16:9), at 29.97 fps, interlaced (bottom field first), and one stereo 32 kHz PCM audio track. 8 chapters, no subtitles." This only reads the file's details with ffprobe, so it is quick.
+4. The **Details** section below lists everything in more detail (see below).
+5. To check for damage, press **Check integrity**. A progress bar shows how far it has got and how much time is left. **Cancel check** stops it at once.
+6. Read the integrity result, which appears between the buttons and the details.
 
-You can run a check while other jobs are running. The app shows a short warning, but it does not stop you.
+You can run an integrity check while other jobs are running. The app shows a short warning, but it does not stop you.
 
-## Video information
+## Details
 
-**Show video information** is collapsed until you open it. It always sits below the integrity result (or below the Check button, if you have not run a check yet). It is information only: it is not a judgment of the file.
+**Details** is always shown once a file has been read. It replaces the old **Show video information** fold-out, so there is only one report of what is in the file. It is information only: it is not a judgment of the file.
 
-The report includes:
-
-- The container, length, size, overall bitrate, and the title tag if the file has one. For MP4 and QuickTime files the container is named from the file's brand (for example "MP4 (brand isom)" or "QuickTime MOV (brand qt)"), not FFmpeg's generic "QuickTime / MOV" label, and compatible brands are listed. If the file's name does not match the brand (a QuickTime MOV named .mp4, for example), a note says so. It does not block you. The Remux job with MP4 output can rewrite it as a standard MP4 without re-encoding.
-- Each video track: codec and profile, resolution, frame rate, bit depth and pixel format, colour (range, primaries, transfer), HDR10 or HLG when those are flagged, bitrate if known, title, and whether it is the default track.
-- A count of audio tracks, then each one: title or name if present, language, codec, channels, sample rate, bitrate, and default or forced flags.
-- A count of subtitle tracks, then each one: title, language, format in plain words (text SRT, styled ASS, picture PGS, VobSub), and default or forced flags.
-- Chapters (the list folds up when there are many), attachments such as fonts in an MKV, and data streams.
+- **Container:** the kind of file, length, size, overall bitrate, and the title tag if the file has one. For MP4 and QuickTime files the container is named from the file's brand (for example "MP4 (brand isom)" or "QuickTime MOV (brand qt)"), not FFmpeg's generic "QuickTime / MOV" label, and compatible brands are listed. If the file's name does not match the brand (a QuickTime MOV named .mp4, for example), a note says so. It does not block you. The Remux job with MP4 output can rewrite it as a standard MP4 without re-encoding.
+- **Video** (one block per video track): codec, profile and level, resolution, pixel and display shape (SAR and DAR), frame rate (and a note when the frame rate is variable, that is, when the frames are not evenly spaced), bit depth, pixel format and chroma subsampling, colour (range, primaries, transfer, matrix), HDR10, HDR10+ or HLG in plain words when flagged, the scan type the file claims (progressive, interlaced top field first, interlaced bottom field first, or not stated), bitrate, rotation, language and title.
+- **Audio** (one block per audio track): codec, channels and layout, sample rate, bit depth where known, bitrate, language, title, and whether it is the default track.
+- **Subtitles** (one block per subtitle track): format, whether it is text or picture, language, title, and default or forced flags.
+- **Chapters** (the list folds up when there are many), attachments such as fonts in an MKV, and data streams.
 - Programs, if the file has them (MPEG-TS and similar). MP4 and Matroska do not have DVD-style angles; in that case the report says "Angles: not used in this kind of file".
 
-**Copy video information** copies the whole report as plain text.
+### Scan to be sure
 
-![The integrity window with Show video information open, listing the container, video, audio and subtitle tracks under the result.](images/integrity-info.png)
+Files sometimes say the wrong thing about interlacing, or say nothing. **Scan to be sure** (under the video details) decodes about 500 frames from a bit into the video (10 % in, between 2 and 60 seconds) with FFmpeg's `idet` filter and says what it saw:
+
+- "Looks interlaced, top field first."
+- "Looks interlaced, bottom field first."
+- "Looks progressive."
+- "Couldn't tell for sure." For example a still or very dark scene.
+
+If the scan disagrees with what the file says, it tells you so, for example "The file says it is progressive, but the scan found interlaced video, bottom field first. Trust the scan." The scan is read-only and can be cancelled with **Cancel scan**.
+
+![The Analyze / check video window: a plain-English summary at the top, Check integrity, and the Details section with the video and audio tracks and the "Scan to be sure" result.](images/analyze-video.png)
+
+**Copy report** copies the summary, the details, the scan result and, if you ran it, the integrity check result as plain text.
 
 ## Reading the result
 

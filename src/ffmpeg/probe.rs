@@ -50,6 +50,16 @@ pub struct StreamInfo {
     pub mimetype: Option<String>,
     /// Names of per-stream side data (HDR10 mastering metadata, Dolby Vision, and so on).
     pub side_data: Vec<String>,
+    /// Codec level as ffprobe reports it (H.264 40 = 4.0, HEVC 120 = 4.0, MPEG-2 8 = Main).
+    pub level: Option<i64>,
+    /// `r_frame_rate`: the lowest rate that can represent every timestamp exactly.
+    pub r_fps: Option<f64>,
+    /// `avg_frame_rate`: frames divided by duration.
+    pub avg_fps: Option<f64>,
+    /// Rotation in degrees from the Display Matrix side data (or the old `rotate` tag), when present and not 0.
+    pub rotation: Option<f64>,
+    /// Audio bit depth from ffprobe (`bits_per_sample`), when reported and not zero.
+    pub bits_per_sample: Option<u32>,
 }
 
 impl StreamInfo {
@@ -157,6 +167,8 @@ struct RawProgram {
 #[derive(Deserialize, Default)]
 struct RawSideData {
     side_data_type: Option<String>,
+    #[serde(default)]
+    rotation: Option<serde_json::Value>,
 }
 #[derive(Deserialize)]
 struct RawChapter {
@@ -200,6 +212,8 @@ struct RawStream {
     bit_rate: Option<serde_json::Value>,
     channel_layout: Option<String>,
     bits_per_raw_sample: Option<serde_json::Value>,
+    bits_per_sample: Option<serde_json::Value>,
+    level: Option<i64>,
     #[serde(default)]
     side_data_list: Vec<RawSideData>,
     #[serde(default)]
@@ -264,10 +278,21 @@ pub fn parse_probe_json(json: &str) -> Result<MediaInfo, String> {
             mimetype: tag(&s.tags, "mimetype"),
             side_data: s
                 .side_data_list
-                .into_iter()
-                .filter_map(|d| d.side_data_type)
+                .iter()
+                .filter_map(|d| d.side_data_type.clone())
                 .filter(|t| !t.trim().is_empty())
                 .collect(),
+            level: s.level.filter(|l| *l > 0 && *l < 1000),
+            r_fps: s.r_frame_rate.as_deref().and_then(parse_rate),
+            avg_fps: s.avg_frame_rate.as_deref().and_then(parse_rate),
+            rotation: s
+                .side_data_list
+                .iter()
+                .filter(|d| d.side_data_type.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("Display Matrix")))
+                .find_map(|d| num(&d.rotation))
+                .or_else(|| tag(&s.tags, "rotate").and_then(|t| t.trim().parse::<f64>().ok()))
+                .filter(|r| r.abs() > 0.01),
+            bits_per_sample: num(&s.bits_per_sample).map(|v| v as u32).filter(|b| *b > 0),
         })
         .collect();
     let chapters = raw
@@ -411,6 +436,28 @@ fn isobmff_label(brand: &str) -> String {
         IsoFlavour::F4a => format!("F4A audio (brand {brand})"),
         IsoFlavour::Family => format!("MP4 family (brand {brand})"),
     }
+}
+
+/// Brand-aware short name for plain-English sentences: "MP4", "QuickTime MOV", "M4A audio".
+pub fn isobmff_short(info: &MediaInfo) -> Option<String> {
+    if !is_isobmff(info) {
+        return None;
+    }
+    let b = info.brand.as_deref().map(normalize_brand).filter(|b| !b.is_empty())?;
+    Some(
+        match iso_flavour(&b) {
+            IsoFlavour::Mp4 => "MP4",
+            IsoFlavour::QuickTime => "QuickTime MOV",
+            IsoFlavour::M4a => "M4A audio",
+            IsoFlavour::M4v => "M4V (iTunes MP4)",
+            IsoFlavour::ThreeGp => "3GP",
+            IsoFlavour::ThreeG2 => "3GP2",
+            IsoFlavour::F4v => "F4V",
+            IsoFlavour::F4a => "F4A audio",
+            IsoFlavour::Family => "MP4-family",
+        }
+        .to_string(),
+    )
 }
 
 /// User-facing container name, using `major_brand` when ffprobe's long name would be "QuickTime / MOV" for every MP4.

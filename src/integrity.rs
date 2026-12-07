@@ -1,4 +1,4 @@
-//! File › Check a video's integrity: a read-only, full decode of every stream.
+//! File › Analyze / check video (the integrity check): a read-only, full decode of every stream.
 //!
 //! The check runs `ffmpeg … -map 0:N … -f null -`, which decodes the streams and throws the
 //! result away. There is no output file, so nothing is ever written, renamed or modified.
@@ -122,7 +122,7 @@ fn subtitle_kind(codec: &str) -> &'static str {
     }
 }
 
-fn rate_text(f: f64) -> String {
+pub(crate) fn rate_text(f: f64) -> String {
     let r = (f * 1000.0).round() / 1000.0;
     if (r - r.round()).abs() < 1e-9 {
         format!("{}", r.round() as i64)
@@ -358,7 +358,7 @@ fn container_short(info: &MediaInfo) -> String {
     crate::ffmpeg::probe::container_label_short(info)
 }
 
-fn info_general(info: &MediaInfo) -> Vec<(String, String)> {
+pub(crate) fn info_general(info: &MediaInfo) -> Vec<(String, String)> {
     let mut g = Vec::new();
     let container = crate::ffmpeg::probe::container_label(info);
     if !container.is_empty() {
@@ -495,7 +495,7 @@ fn subtitle_info_lines(info: &MediaInfo) -> Vec<String> {
         .collect()
 }
 
-fn chapter_lines(info: &MediaInfo) -> Vec<String> {
+pub(crate) fn chapter_lines(info: &MediaInfo) -> Vec<String> {
     info.chapters
         .iter()
         .enumerate()
@@ -506,7 +506,7 @@ fn chapter_lines(info: &MediaInfo) -> Vec<String> {
         .collect()
 }
 
-fn attachment_lines(info: &MediaInfo) -> Vec<String> {
+pub(crate) fn attachment_lines(info: &MediaInfo) -> Vec<String> {
     info.of_type("attachment")
         .enumerate()
         .map(|(n, s)| {
@@ -526,7 +526,7 @@ fn attachment_lines(info: &MediaInfo) -> Vec<String> {
         .collect()
 }
 
-fn data_lines(info: &MediaInfo) -> Vec<String> {
+pub(crate) fn data_lines(info: &MediaInfo) -> Vec<String> {
     info.of_type("data")
         .enumerate()
         .map(|(n, s)| {
@@ -537,7 +537,7 @@ fn data_lines(info: &MediaInfo) -> Vec<String> {
 }
 
 /// DVD-style angles are not a feature of MP4 or Matroska. MPEG-TS programs are listed when present.
-fn angles_line(info: &MediaInfo) -> Option<String> {
+pub(crate) fn angles_line(info: &MediaInfo) -> Option<String> {
     if !info.programs.is_empty() {
         let mut bits = Vec::new();
         for p in &info.programs {
@@ -566,7 +566,7 @@ fn angles_line(info: &MediaInfo) -> Option<String> {
     None
 }
 
-fn codec_label(name: &str, profile: Option<&str>) -> String {
+pub(crate) fn codec_label(name: &str, profile: Option<&str>) -> String {
     let n = match name {
         "h264" => "H.264",
         "hevc" | "h265" => "H.265 (HEVC)",
@@ -598,7 +598,7 @@ fn codec_label(name: &str, profile: Option<&str>) -> String {
     }
 }
 
-fn bit_depth(s: &StreamInfo) -> Option<u32> {
+pub(crate) fn bit_depth(s: &StreamInfo) -> Option<u32> {
     if let Some(b) = s.bits_per_raw_sample.filter(|b| *b > 0) {
         return Some(b);
     }
@@ -614,7 +614,7 @@ fn bit_depth(s: &StreamInfo) -> Option<u32> {
     None
 }
 
-fn colour_text(s: &StreamInfo) -> Option<String> {
+pub(crate) fn colour_text(s: &StreamInfo) -> Option<String> {
     let mut parts = Vec::new();
     match s.color_range.as_deref().map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("tv") | Some("limited") => parts.push("limited (TV)".into()),
@@ -641,7 +641,7 @@ fn colour_text(s: &StreamInfo) -> Option<String> {
     }
 }
 
-fn named_colour(v: Option<&str>, _transfer: bool) -> Option<String> {
+pub(crate) fn named_colour(v: Option<&str>, _transfer: bool) -> Option<String> {
     let v = v?.trim();
     if v.is_empty() || v.eq_ignore_ascii_case("unknown") || v.eq_ignore_ascii_case("unspecified") || v.eq_ignore_ascii_case("reserved") {
         return None;
@@ -666,7 +666,7 @@ fn named_colour(v: Option<&str>, _transfer: bool) -> Option<String> {
     Some(name.to_string())
 }
 
-fn hdr_flag(s: &StreamInfo) -> Option<&'static str> {
+pub(crate) fn hdr_flag(s: &StreamInfo) -> Option<&'static str> {
     let sides = s.side_data.join(" ").to_ascii_lowercase();
     let trc = s.color_transfer.as_deref().unwrap_or("").to_ascii_lowercase().replace('_', "-");
     if sides.contains("dolby vision") {
@@ -684,7 +684,7 @@ fn hdr_flag(s: &StreamInfo) -> Option<&'static str> {
     None
 }
 
-fn channel_text(s: &StreamInfo) -> Option<String> {
+pub(crate) fn channel_text(s: &StreamInfo) -> Option<String> {
     if let Some(c) = s.channel_layout.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
         let plain = match c {
             "mono" => "mono",
@@ -705,7 +705,7 @@ fn channel_text(s: &StreamInfo) -> Option<String> {
     }
 }
 
-fn sample_rate_text(r: u32) -> String {
+pub(crate) fn sample_rate_text(r: u32) -> String {
     if r % 1000 == 0 {
         format!("{} kHz", r / 1000)
     } else if r % 100 == 0 {
@@ -715,7 +715,7 @@ fn sample_rate_text(r: u32) -> String {
     }
 }
 
-fn fmt_bytes(b: u64) -> String {
+pub(crate) fn fmt_bytes(b: u64) -> String {
     let b = b as f64;
     if b >= 1024.0 * 1024.0 * 1024.0 {
         format!("{:.2} GiB", b / 1024.0 / 1024.0 / 1024.0)
@@ -728,7 +728,7 @@ fn fmt_bytes(b: u64) -> String {
     }
 }
 
-fn fmt_bitrate(bps: u64) -> String {
+pub(crate) fn fmt_bitrate(bps: u64) -> String {
     if bps >= 1_000_000 {
         format!("{:.1} Mb/s", bps as f64 / 1e6)
     } else {
@@ -736,7 +736,7 @@ fn fmt_bitrate(bps: u64) -> String {
     }
 }
 
-fn flag_text(s: &StreamInfo) -> String {
+pub(crate) fn flag_text(s: &StreamInfo) -> String {
     let mut f = Vec::new();
     if s.default {
         f.push("default");
@@ -747,7 +747,7 @@ fn flag_text(s: &StreamInfo) -> String {
     f.join(", ")
 }
 
-fn language_name(code: Option<&str>) -> Option<String> {
+pub(crate) fn language_name(code: Option<&str>) -> Option<String> {
     let c = code?.trim();
     if c.is_empty() || c.eq_ignore_ascii_case("und") {
         return None;

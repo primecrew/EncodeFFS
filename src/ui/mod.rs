@@ -356,7 +356,7 @@ pub struct App {
     update_banner_held: bool,
     update_banner_skip: String,
     rollback_confirm: bool,
-    /// File › Check a video's integrity…
+    /// File › Analyze / check video… (includes the integrity check)
     integrity: integrity::IntegrityUi,
     source: source::SourcePanel,
     /// Run requested while the form was still probing: retry until this deadline.
@@ -1254,8 +1254,10 @@ impl App {
                     self.history_view = Some(ffenc::job_history::read(&ffenc::job_history::path_in(&settings::logs_dir())));
                     ui.close_menu();
                 }
-                if ui.button("Check a video's integrity…").on_hover_text(integrity::MENU_TIP).clicked() {
-                    self.integrity.open_window();
+                if ui.button("Analyze / check video…").on_hover_text(integrity::MENU_TIP).clicked() {
+                    let ff = self.ff.clone();
+                    let input = presets::primary_input(self.pre.editor(self.pre.current, &self.settings));
+                    self.integrity.open_window(ctx, ff.as_ref(), input);
                     ui.close_menu();
                 }
                 if ui.button("Open output folder").clicked() {
@@ -1939,7 +1941,7 @@ impl App {
             self.update_banner = None;
         }
 
-        // File › Check a video's integrity…
+        // File › Analyze / check video…
         {
             let ff = self.ff.clone();
             let busy = self.queue.is_busy();
