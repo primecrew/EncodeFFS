@@ -6,6 +6,10 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+## 1.4.0-test3 (2026-12-08)
+
+Private test build of the next version. Not a public release.
+
 - **Output folder starts blank:** every preset's **Output folder** (Create Slideshow, Re-encode, Join, Join audio files, and the others) starts blank when the app starts and after File › New, instead of showing the last used folder. Next to **Browse…** there is a **Recent** drop-down with the Settings default output folder first, then folders you used recently; pick one to fill the box. A blank Output folder means "same folder as the source" (the folder of the input file, the first slideshow image, or the input folder), and the empty box says *(same as source folder)*. Batch re-encode and Custom pipeline in folder mode used to ask for an output folder; blank now writes into the input folder. Saving a preset (Save preset or Save as new preset) stores the Output folder chosen on the form, and opening that preset fills it in again. Changing the Output folder now counts as a preset change. Exporting a preset still leaves folder paths out.
 
 ## 1.4.0-test2 (2026-12-07)
