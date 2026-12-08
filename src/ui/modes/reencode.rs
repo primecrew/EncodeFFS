@@ -70,7 +70,7 @@ impl State {
     fn from_settings(s: &Settings) -> Self {
         State {
             input: String::new(),
-            out_dir: s.output_folder.clone(),
+            out_dir: String::new(),
             out_name: String::new(),
             last_auto: String::new(),
             suffix: sfx(),
@@ -154,7 +154,7 @@ impl Mode for ReencodeMode {
             let dur = if st.override_duration { Some(st.duration) } else { summary.as_ref().map(|s| s.duration_s) };
             let _ = crate::ui::common::trim_rows(ui, ("m1_ts", "m1_te"), &mut st.trim_start, &mut st.trim_end, dur.filter(|d| *d > 0.0));
 
-            if output_rows_sfx(ui, &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder) {
+            if output_rows_sfx(ui, "re_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) {
                 st.regen_name();
             }
             crate::ui::common::row_label_tip(ui, "Container", option_tips::CONTAINER);
@@ -241,7 +241,8 @@ impl Mode for ReencodeMode {
         }
         let info = self.probe.require("Input video")?;
         let v = info.video_summary()?;
-        let output = check_output(&st.out_dir, &st.out_name)?;
+        let out_dir = output_dir_or_source(&st.out_dir, &st.input);
+        let output = check_output(&out_dir, &st.out_name)?;
         if same_file(&input, &output) {
             return Err("Output must be different from the input.".into());
         }

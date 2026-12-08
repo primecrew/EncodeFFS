@@ -2837,14 +2837,10 @@ impl eframe::App for App {
                 if recents_changed {
                     self.save_settings();
                 }
-                let (inp, out) = crate::ui::presets::take_app_folders(&*self.pre.editor(idx, &self.settings).mode);
+                // Output folders are remembered in the Recent list only; the Settings
+                // default output folder changes only in Settings.
+                let (inp, _out) = crate::ui::presets::take_app_folders(&*self.pre.editor(idx, &self.settings).mode);
                 let mut folders_changed = false;
-                if let Some(o) = out {
-                    if o != self.settings.output_folder {
-                        self.settings.output_folder = o;
-                        folders_changed = true;
-                    }
-                }
                 if let Some(i) = inp {
                     if i != self.settings.input_folder {
                         self.settings.input_folder = i;

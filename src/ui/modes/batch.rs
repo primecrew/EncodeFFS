@@ -135,7 +135,7 @@ impl Mode for BatchMode {
                 }
             });
             ui.end_row();
-            folder_row_nodrop(ui, "batch_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, "");
+            folder_row_nodrop(ui, "batch_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
         });
         if rescan {
             self.start_scan(cx);
@@ -244,10 +244,8 @@ impl Mode for BatchMode {
         if self.rows.is_empty() {
             return Err(format!("No supported video files found in: {} (press Scan folder)", self.st.in_dir));
         }
-        let out_dir = PathBuf::from(self.st.out_dir.trim());
-        if self.st.out_dir.trim().is_empty() {
-            return Err("Choose an output folder.".into());
-        }
+        // blank Output folder = same folder as the input folder
+        let out_dir = PathBuf::from(output_dir_or_source(&self.st.out_dir, &self.st.in_dir));
         let mut inputs = vec![];
         for r in self.rows.iter().filter(|r| r.include) {
             let info = r.info.as_ref().map_err(|e| format!("FFprobe error on '{}': {e}", r.path.display()))?;

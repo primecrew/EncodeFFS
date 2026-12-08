@@ -19,8 +19,8 @@ Appearance changes apply straight away.
 
 ## Folders
 
-- **Input folder** and **Output folder**: the defaults used by the forms and by **Browse…**. They start as your Windows Videos folder.
-- **Remember recent folders**: how many recent folders the **Recent** lists offer on Remux, Batch re-encode and Custom (folder mode). 4 by default, 0 to turn it off.
+- **Input folder** and **Output folder**: the defaults offered first in the **Recent** drop-downs next to folder fields, and where **Browse…** opens. They start as your Windows Videos folder. Output folder fields on the forms start blank (blank = same folder as the source); they are not filled in from here.
+- **Remember recent folders**: how many recent folders the **Recent** lists offer next to folder fields. 4 by default, 0 to turn it off.
 
 ## FFmpeg
 

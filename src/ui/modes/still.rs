@@ -37,7 +37,7 @@ impl State {
         State {
             image: String::new(),
             audio: String::new(),
-            out_dir: s.output_folder.clone(),
+            out_dir: String::new(),
             out_name: String::new(),
             last_auto: String::new(),
             suffix: sfx(),
@@ -106,7 +106,7 @@ impl Mode for StillMode {
                 }
             });
             ui.end_row();
-            if output_rows_sfx(ui, &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder) && !st.image.trim().is_empty() {
+            if output_rows_sfx(ui, "still_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) && !st.image.trim().is_empty() {
                 let p = PathBuf::from(st.image.trim());
                 set_image(st, &p);
             }
@@ -129,7 +129,8 @@ impl Mode for StillMode {
         let audio = check_input(&st.audio, AUDIO_EXTS, "audio file")?;
         let info = self.probe.require("Audio file")?;
         let audio_dur = info.any_duration().ok_or("Could not determine audio duration")?;
-        let output = check_output(&st.out_dir, &st.out_name)?;
+        let out_dir = output_dir_or_source(&st.out_dir, &st.image);
+        let output = check_output(&out_dir, &st.out_name)?;
         let mut audio_encode = st.audio_encode.clone();
         crate::ui::codecs_ui::apply_source_audio(&mut audio_encode, Some(info));
         let pr = StillParams {

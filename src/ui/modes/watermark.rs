@@ -47,7 +47,7 @@ impl State {
         picture.watermark.enabled = true;
         State {
             files: vec![],
-            out_dir: s.output_folder.clone(),
+            out_dir: String::new(),
             suffix: "_watermarked".into(),
             container: "auto".into(),
             video: default_video(s),

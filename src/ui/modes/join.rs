@@ -364,7 +364,7 @@ impl Mode for JoinMode {
                 }
             });
             ui.end_row();
-            rename |= output_rows_sfx(ui, &mut self.st.out_dir, &mut self.st.out_name, &mut self.st.suffix, &cx.settings.output_folder);
+            rename |= output_rows_sfx(ui, "join_out", &mut self.st.out_dir, &mut self.st.out_name, &mut self.st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders);
             let mp4 = self.st.container != "mkv";
             faststart_ui(ui, &mut self.st.faststart, mp4);
         });
@@ -433,7 +433,7 @@ impl Mode for JoinMode {
         serde_json::to_value(&self.st).unwrap_or_default()
     }
     fn load(&mut self, v: &serde_json::Value, s: &Settings) {
-        self.st = restore(v, State { out_dir: s.output_folder.clone(), video: default_video(s), audio: default_audio(s), ..Default::default() });
+        self.st = restore(v, State { out_dir: String::new(), video: default_video(s), audio: default_audio(s), ..Default::default() });
         self.probes.clear();
         self.pic = Default::default();
     }

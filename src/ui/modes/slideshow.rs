@@ -52,7 +52,7 @@ impl State {
         State {
             images: vec![],
             audio: String::new(),
-            out_dir: s.output_folder.clone(),
+            out_dir: String::new(),
             out_name: String::new(),
             last_auto: String::new(),
             suffix: sfx(),
@@ -650,7 +650,7 @@ impl Mode for SlideshowMode {
             self.audio_probe.status_ui(ui, describe_audio);
             ui.end_row();
 
-            if output_rows_sfx(ui, &mut self.st.out_dir, &mut self.st.out_name, &mut self.st.suffix, &cx.settings.output_folder) {
+            if output_rows_sfx(ui, "ss_out", &mut self.st.out_dir, &mut self.st.out_name, &mut self.st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) {
                 self.update_name();
             }
 
@@ -767,7 +767,9 @@ impl Mode for SlideshowMode {
             return Err("Add at least one image.".into());
         }
         let images = self.image_inputs()?;
-        let output = check_output(&self.st.out_dir, &self.st.out_name)?;
+        let first_image = self.st.images.first().cloned().unwrap_or_default();
+        let out_dir = output_dir_or_source(&self.st.out_dir, &first_image);
+        let output = check_output(&out_dir, &self.st.out_name)?;
         crate::ui::codecs_ui::check_available(cx, Some(&self.st.video), Some(&self.st.audio_encode))?;
         let (audio, audio_duration_s) = if self.st.audio.trim().is_empty() {
             (None, None)

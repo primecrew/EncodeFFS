@@ -81,7 +81,7 @@ impl State {
     fn from_settings(s: &Settings) -> Self {
         State {
             signpost: String::new(),
-            out_dir: s.output_folder.clone(),
+            out_dir: String::new(),
             out_name: String::new(),
             last_auto: String::new(),
             suffix: "_frameserved".into(),
@@ -710,7 +710,7 @@ impl Mode for FrameserveMode {
         let src = Source { info: self.probe.info(), probing: self.probe.busy(), out_dur: dur, trim_start: 0.0, batch_note: None };
         let creator = &mut self.creator;
         egui::Grid::new("fs_o").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if output_rows_sfx(ui, &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder) {
+            if output_rows_sfx(ui, "fs_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) {
                 st.regen_name();
             }
             let l = crate::ui::common::row_label_tip(ui, "Container", option_tips::CONTAINER);
@@ -752,7 +752,8 @@ impl Mode for FrameserveMode {
         let text = st.script()?;
         let (script_path, keep) = st.script_path()?;
         let auto = format!("{}{}.{}", stem(&signpost), st.suffix, st.container);
-        let output = check_output(&st.out_dir, if st.out_name.trim().is_empty() { &auto } else { &st.out_name })?;
+        let out_dir = output_dir_or_source(&st.out_dir, &st.signpost);
+        let output = check_output(&out_dir, if st.out_name.trim().is_empty() { &auto } else { &st.out_name })?;
         if !matches!(ffenc::util::ext_lower(&output).as_str(), "mp4" | "mkv" | "m4v" | "mov") {
             return Err("The output file must end in .mp4 or .mkv.".into());
         }

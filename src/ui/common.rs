@@ -383,17 +383,20 @@ fn path_row_impl(ui: &mut Ui, label: &str, value: &mut String, pick: Pick, fallb
     changed
 }
 
-/// Output folder + file name rows.
-pub fn output_rows(ui: &mut Ui, dir: &mut String, name: &mut String, fallback_dir: &str) {
-    path_row_nodrop(ui, "Output folder", dir, Pick::Folder, fallback_dir);
+pub const OUTPUT_BLANK_HINT: &str = "(same as source folder)";
+
+/// Output folder + file name rows. The output folder starts blank (= same folder as
+/// the source) and has a Recent drop-down (Settings default folder, then recents).
+pub fn output_rows(ui: &mut Ui, id: &str, dir: &mut String, name: &mut String, default_folder: &str, recents: &[String]) {
+    folder_row_nodrop(ui, id, "Output folder", dir, default_folder, recents, OUTPUT_BLANK_HINT);
     row_label(ui, "Output file name");
     ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
     ui.end_row();
 }
 
 /// Output folder + name + suffix rows. Returns true when the suffix changed.
-pub fn output_rows_sfx(ui: &mut Ui, dir: &mut String, name: &mut String, suffix: &mut String, fallback_dir: &str) -> bool {
-    output_rows(ui, dir, name, fallback_dir);
+pub fn output_rows_sfx(ui: &mut Ui, id: &str, dir: &mut String, name: &mut String, suffix: &mut String, default_folder: &str, recents: &[String]) -> bool {
+    output_rows(ui, id, dir, name, default_folder, recents);
     row_label(ui, "Name suffix");
     let r = ui.horizontal(|ui| {
         let c = ui.add(egui::TextEdit::singleline(suffix).desired_width(160.0)).changed();
@@ -402,6 +405,29 @@ pub fn output_rows_sfx(ui: &mut Ui, dir: &mut String, name: &mut String, suffix:
     });
     ui.end_row();
     r.inner
+}
+
+/// The folder an output goes to: the Output folder box if filled, otherwise the folder
+/// that holds `source` (a blank Output folder means "same folder as the source").
+/// When `source` is itself a folder (folder-based presets), that folder is used.
+pub fn output_dir_or_source(out_dir: &str, source: &str) -> String {
+    let d = out_dir.trim();
+    if !d.is_empty() {
+        return d.to_string();
+    }
+    let src = source.trim();
+    if src.is_empty() {
+        return String::new();
+    }
+    let p = Path::new(src);
+    if p.is_dir() {
+        return src.to_string();
+    }
+    match p.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_string_lossy().into_owned(),
+        // a bare file name: the current folder
+        _ => ".".to_string(),
+    }
 }
 
 /// Keep an auto-generated name in sync unless the user typed their own.
@@ -1670,6 +1696,22 @@ mod browse_dir_tests {
         // a path in the box wins
         let f = def.join("clip.mp4").to_string_lossy().into_owned();
         assert_eq!(file_start_dir(&f, &l, &d), Some(def.clone()));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn blank_output_folder_means_the_source_folder() {
+        let tmp = std::env::temp_dir().join(format!("ffenc_outdir_{}", ffenc::util::unique_id()));
+        let src_dir = tmp.join("clips");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        // a filled box is used as is
+        assert_eq!(output_dir_or_source("/chosen", "/src/a.mkv"), "/chosen");
+        // blank + a source file: the folder holding the file
+        assert_eq!(output_dir_or_source("", "/src/a.mkv"), "/src");
+        let win_style = ["P:", "holding", "a.mkv"].join(std::path::MAIN_SEPARATOR_STR);
+        assert_eq!(output_dir_or_source("  ", &win_style), ["P:", "holding"].join(std::path::MAIN_SEPARATOR_STR));
+        // blank + a source folder (folder-based presets): that folder
+        assert_eq!(output_dir_or_source("", &src_dir.to_string_lossy()), src_dir.to_string_lossy());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

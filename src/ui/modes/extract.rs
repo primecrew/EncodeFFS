@@ -118,7 +118,7 @@ impl Mode for ExtractMode {
             ui.label("");
             self.probe.status_ui(ui, |i| describe_extract(i, st.choice, st.track));
             ui.end_row();
-            if output_rows_sfx(ui, &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder) && !st.input.trim().is_empty() {
+            if output_rows_sfx(ui, "ex_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) && !st.input.trim().is_empty() {
                 let p = PathBuf::from(st.input.trim());
                 set_input(st, &p);
             }
@@ -172,6 +172,7 @@ impl Mode for ExtractMode {
         if info.audio_count() == 0 {
             return Err(format!("No audio stream found in the input video: {}", input.display()));
         }
+        let out_dir = output_dir_or_source(&st.out_dir, &st.input);
         let mut name = st.out_name.trim().to_string();
         if ffenc::util::ext_lower(std::path::Path::new(&name)) != "wav" {
             name = format!("{}.wav", stem(std::path::Path::new(&name)));
@@ -183,14 +184,14 @@ impl Mode for ExtractMode {
             let mut jobs = Vec::new();
             for (idx, a) in info.of_type("audio").enumerate() {
                 let fname = extract::wav_name_for_track(&base, idx + 1, a.title.as_deref());
-                let output = check_output(&st.out_dir, &fname)?;
+                let output = check_output(&out_dir, &fname)?;
                 let sr = a.sample_rate.unwrap_or(cx.settings.fallback_sample_rate);
                 let cmd = extract::build(&ExtractParams { input: input.clone(), output: output.clone(), sample_rate: sr, map_audio: Some(idx) })?;
                 jobs.push(JobSpec::new(format!("Extract WAV -> {fname}"), cmd, output.clone(), log_path_for(&output), info.any_duration()));
             }
             return Ok(Plan { jobs, ..Default::default() });
         }
-        let output = check_output(&st.out_dir, &name)?;
+        let output = check_output(&out_dir, &name)?;
         let idx = match st.choice {
             TrackChoice::Specific if n > 1 => st.track.min(n - 1),
             _ => info.default_audio_index().unwrap_or(0),
@@ -213,7 +214,7 @@ impl Mode for ExtractMode {
         serde_json::to_value(&self.st).unwrap_or_default()
     }
     fn load(&mut self, v: &serde_json::Value, s: &Settings) {
-        self.st = restore(v, State { out_dir: s.output_folder.clone(), suffix: sfx(), ..Default::default() });
+        self.st = restore(v, State { out_dir: String::new(), suffix: sfx(), ..Default::default() });
         self.probe = ProbeSlot::default();
     }
 }

@@ -79,7 +79,7 @@ impl State {
             subs: vec![],
             make_video: true,
             container: Container::Mkv,
-            out_dir: s.output_folder.clone(),
+            out_dir: String::new(),
             out_name: String::new(),
             last_auto: String::new(),
             suffix: "_tracks".into(),
@@ -896,7 +896,7 @@ impl Mode for TracksMode {
             });
             hint(ui, st.container.explain());
             egui::Grid::new("tracks_out").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-                if output_rows_sfx(ui, &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder) && !st.video.trim().is_empty() {
+                if output_rows_sfx(ui, "tracks_out_dir", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) && !st.video.trim().is_empty() {
                     let p = PathBuf::from(st.video.trim());
                     set_video(st, &p);
                 }
@@ -942,12 +942,13 @@ impl Mode for TracksMode {
         }
         let mut jobs = vec![];
         let mut notes = vec![];
+        let out_dir = output_dir_or_source(&st.out_dir, &st.video);
         if st.make_video {
             let mut name = with_ext(&st.out_name, st.container);
             if name.is_empty() {
                 name = format!("{}{}.{}", stem(&video), st.suffix, st.container.ext());
             }
-            let output = check_output(&st.out_dir, &name)?;
+            let output = check_output(&out_dir, &name)?;
             let pr = self.params(&info, output.clone(), cx);
             let cmd = tr::build(&pr)?;
             notes.push(tr::summary(&pr, video_count(&info)));
@@ -967,7 +968,7 @@ impl Mode for TracksMode {
             }
             jobs.push(JobSpec::new(format!("Audio & subtitles -> {name}"), cmd, output.clone(), log_path_for(&output), info.duration()));
         }
-        let xdir = if st.extract_dir.trim().is_empty() { st.out_dir.clone() } else { st.extract_dir.clone() };
+        let xdir = if st.extract_dir.trim().is_empty() { out_dir.clone() } else { st.extract_dir.clone() };
         let mains_a: Vec<&AudioTrack> = st.audio.iter().filter(|t| t.source == Source::Main).collect();
         if st.extract_audio {
             let pick: Vec<&AudioTrack> = mains_a.iter().copied().filter(|t| st.extract_audio_all || t.stream == st.extract_audio_track).collect();

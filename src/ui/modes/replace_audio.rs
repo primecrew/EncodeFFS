@@ -77,7 +77,7 @@ impl Mode for ReplaceAudioMode {
             ui.label("");
             self.wprobe.status_ui(ui, describe_audio);
             ui.end_row();
-            if output_rows_sfx(ui, &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder) && !st.video.trim().is_empty() {
+            if output_rows_sfx(ui, "ra_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) && !st.video.trim().is_empty() {
                 let p = PathBuf::from(st.video.trim());
                 set_video(st, &p);
             }
@@ -94,7 +94,8 @@ impl Mode for ReplaceAudioMode {
         let vinfo = self.vprobe.require("Video")?;
         let winfo = self.wprobe.require("WAV file")?;
         let warn = wav_check(winfo)?;
-        let output = check_output(&st.out_dir, &st.out_name)?;
+        let out_dir = output_dir_or_source(&st.out_dir, &st.video);
+        let output = check_output(&out_dir, &st.out_name)?;
         if same_file(&video, &output) {
             return Err("Output must be different from the input.".into());
         }
@@ -122,7 +123,7 @@ impl Mode for ReplaceAudioMode {
         serde_json::to_value(&self.st).unwrap_or_default()
     }
     fn load(&mut self, v: &serde_json::Value, s: &Settings) {
-        self.st = restore(v, State { out_dir: s.output_folder.clone(), audio: default_audio(s), suffix: sfx(), ..Default::default() });
+        self.st = restore(v, State { out_dir: String::new(), audio: default_audio(s), suffix: sfx(), ..Default::default() });
         self.vprobe = ProbeSlot::default();
         self.wprobe = ProbeSlot::default();
     }

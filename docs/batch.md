@@ -9,7 +9,7 @@
 1. Select **Batch re-encode folder**.
 2. Drop a folder on the window, type it, pick it from **Recent**, or use **Browse…**. **Scan folder** lists the videos it finds.
 3. Untick any file you want to leave out. Each file shows its length, resolution, audio tracks and chapters.
-4. Choose an **Output folder**.
+4. Choose an **Output folder**, or leave it empty to write into the input folder.
 5. Set the **Shared settings**: container (MP4 or MKV), name suffix, trim, passthrough, chapters, and the same video and audio options as Re-encode.
 6. **Preview & run…** shows one command per file. **Run** queues them all.
 

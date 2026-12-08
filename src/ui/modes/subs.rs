@@ -44,7 +44,7 @@ impl State {
         State {
             source: String::new(),
             dest: String::new(),
-            out_dir: s.output_folder.clone(),
+            out_dir: String::new(),
             out_name: String::new(),
             last_auto: String::new(),
             suffix: sfx(),
@@ -161,7 +161,7 @@ impl Mode for SubsMode {
                 }
             });
             ui.end_row();
-            if output_rows_sfx(ui, &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder) {
+            if output_rows_sfx(ui, "subs_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) {
                 st.regen_name();
             }
             crate::ui::common::row_label(ui, "Video/audio");
@@ -211,7 +211,8 @@ impl Mode for SubsMode {
         if ext != "mkv" && ext != "mp4" {
             name = format!("{}.{}", stem(std::path::Path::new(&name)), st.container);
         }
-        let output = check_output(&st.out_dir, &name)?;
+        let out_dir = output_dir_or_source(&st.out_dir, &st.dest);
+        let output = check_output(&out_dir, &name)?;
         if same_file(&dest, &output) || same_file(&source, &output) {
             return Err("Output must be different from the inputs.".into());
         }

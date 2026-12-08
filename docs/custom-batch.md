@@ -11,7 +11,7 @@
 Under **Input & output**, choose the **Input type**:
 
 - **Single file**: a video or audio file.
-- **Every video in a folder**: pick the **Input folder** and **Scan folder**. Open **Files** to tick or untick each file. Choose the **Output folder**; every file uses the same settings.
+- **Every video in a folder**: pick the **Input folder** and **Scan folder**. Open **Files** to tick or untick each file. Choose the **Output folder**, or leave it empty to write into the input folder; every file uses the same settings.
 
 ## The choices
 

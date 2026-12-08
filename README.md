@@ -441,15 +441,24 @@ These notes are approximate. The only reliable check is a dark scene on the scre
 
 
 ## Input / output folders
-Input and output folders are remembered at the app level (File › Settings), not in presets. On first run they
-default to the Windows Videos folder. Exporting a preset omits folder paths.
+On first run the Settings input and output folders default to the Windows Videos folder. Exporting a preset
+omits folder paths.
 
-On **Remux**, **Batch re-encode**, and **Custom pipeline** in folder mode, the folder fields start blank
-(File › New also leaves them blank). Each field has a **Recent** drop-down: the Settings default folder
-is first, then folders you used recently, newest first. Missing recent folders are left out of the list.
-File › Settings › **Remember recent folders** is 4 by default (0 = don't remember any; maximum 20).
-Picking a folder or running a job remembers it. The Settings default folders themselves are not changed.
-On Remux, a blank output folder still means "same as the source folder."
+**Output folder** fields start blank when the app starts and after File › New, on every preset, including
+Create Slideshow. A blank Output folder means "same folder as the source" (the folder of the input file,
+the first image, or the input folder). The empty box shows *(same as source folder)*. Each Output folder
+field has a **Recent** drop-down: the Settings default output folder is first (marked *default*), then
+folders you used recently, newest first. Pick one to fill the box, or use **Browse…**.
+
+**Saving a preset** (Save preset, or Save as new preset) stores the Output folder chosen on the form.
+Opening that preset later fills the Output folder with it. A blank Output folder is not stored. Output
+folders from an earlier launch are not brought back as drafts.
+
+Input/source folder fields on **Remux**, **Batch re-encode**, and **Custom pipeline** in folder mode also
+start blank, with the same **Recent** drop-down (Settings default input folder first). Missing recent
+folders are left out of the list. File › Settings › **Remember recent folders** is 4 by default (0 = don't
+remember any; maximum 20). Picking a folder or running a job remembers it in the Recent list. The Settings
+default folders themselves are not changed by the forms.
 
 ## Audio bitrate
 The audio bitrate row shows **Will encode: N kb/s**, then a drop-down of typical rates for the selected
@@ -459,8 +468,8 @@ value.
 ## File › New (0.5.4)
 **File › New** (Ctrl+N) starts a new job with the selected preset: the form goes back to the preset's settings
 with no input/output files. Folder-based presets (Remux, Batch re-encode, Custom in folder mode) start with
-empty folder fields; the Recent list and Settings folders are not changed. Other presets still use the
-Settings output folder. If you changed the preset's options without saving, it asks first. Running and
+empty folder fields; the Recent list and Settings folders are not changed. Other presets start with a blank
+Output folder too, unless the preset saved one (then that folder is filled in). If you changed the preset's options without saving, it asks first. Running and
 queued jobs, presets, Settings and the job history are not changed.
 
 ## Output frame rate (0.5.4)

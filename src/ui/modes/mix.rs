@@ -60,7 +60,7 @@ impl Mode for MixMode {
             ui.label("");
             self.probe.status_ui(ui, describe_video);
             ui.end_row();
-            if output_rows_sfx(ui, &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder) && !st.input.trim().is_empty() {
+            if output_rows_sfx(ui, "mix_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) && !st.input.trim().is_empty() {
                 let p = PathBuf::from(st.input.trim());
                 set_input(st, &p);
             }
@@ -76,7 +76,8 @@ impl Mode for MixMode {
         let st = &self.st;
         let input = check_video_input(&st.input, "input video")?;
         let info = self.probe.require("Input video")?;
-        let output = check_output(&st.out_dir, &st.out_name)?;
+        let out_dir = output_dir_or_source(&st.out_dir, &st.input);
+        let output = check_output(&out_dir, &st.out_name)?;
         let pr = MixParams { input: input.clone(), output, audio_count: info.audio_count(), bitrate_k: st.bitrate_k };
         let cmd = mix::build(&pr)?;
         let real_out = PathBuf::from(cmd.args.last().cloned().unwrap_or_default());
@@ -97,7 +98,7 @@ impl Mode for MixMode {
         serde_json::to_value(&self.st).unwrap_or_default()
     }
     fn load(&mut self, v: &serde_json::Value, s: &Settings) {
-        self.st = restore(v, State { out_dir: s.output_folder.clone(), bitrate_k: s.audio_bitrate_k, suffix: sfx(), ..Default::default() });
+        self.st = restore(v, State { out_dir: String::new(), bitrate_k: s.audio_bitrate_k, suffix: sfx(), ..Default::default() });
         self.probe = ProbeSlot::default();
     }
 }

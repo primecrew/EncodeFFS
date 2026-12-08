@@ -20,7 +20,7 @@ pub struct Editor {
 
 impl Editor {
     pub fn values(&self) -> Value {
-        presets::strip_folder_fields(presets::strip_run_fields(self.mode.save(), self.mode.run_fields()))
+        preset_values_of(&*self.mode)
     }
     pub fn modified(&self) -> bool {
         self.values() != self.baseline
@@ -51,19 +51,55 @@ pub fn builtin_differs(p: &Preset, s: &Settings) -> bool {
     p.name != f.name || p.kind != f.kind || (!p.values.is_null() && canonical_values(p, s) != canonical_values(&f, s))
 }
 
+/// Folder fields that presets never store (input/source folders are app-level).
+pub const INPUT_FOLDER_FIELDS: &[&str] = &["in_dir", "src_dir"];
+
+/// Form values as a preset stores them: run fields (input files, output names) and
+/// input/source folders removed. The output folder is kept: a saved preset carries it.
+pub fn preset_values_of(mode: &dyn Mode) -> Value {
+    presets::strip_run_fields(presets::strip_run_fields(mode.save(), mode.run_fields()), INPUT_FOLDER_FIELDS)
+}
+
+/// Copy of a saved form JSON without its output folder.
+pub fn without_output_folder(v: &Value) -> Value {
+    let mut v = v.clone();
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("out_dir");
+    }
+    v
+}
+
+/// The output folder saved in a preset's values (None when it has none).
+pub fn preset_output_folder(v: &Value) -> Option<String> {
+    v.get("out_dir").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+/// `values` with the output folder set to `out` (removed when `out` is empty).
+pub fn with_output_folder(mut values: Value, out: Option<String>) -> Value {
+    if let Some(obj) = values.as_object_mut() {
+        match out {
+            Some(o) => {
+                obj.insert("out_dir".into(), Value::String(o));
+            }
+            None => {
+                obj.remove("out_dir");
+            }
+        }
+    }
+    values
+}
+
 pub fn apply_app_folders(mode: &mut dyn Mode, s: &Settings) {
     // Folder-based presets keep their own fields (blank on a fresh form; recents
     // remember last used). App-level default folders stay as set in Settings.
+    // Output folders are never filled from Settings: they start blank (same folder as
+    // the source) unless the preset itself saved one, and are offered in the Recent list.
     if mode.wants_folders() {
         return;
     }
     let mut v = mode.save();
     let Some(obj) = v.as_object_mut() else { return };
     let mut changed = false;
-    if obj.contains_key("out_dir") && obj["out_dir"] != Value::String(s.output_folder.clone()) {
-        obj.insert("out_dir".into(), Value::String(s.output_folder.clone()));
-        changed = true;
-    }
     if obj.contains_key("in_dir") && obj["in_dir"] != Value::String(s.input_folder.clone()) {
         obj.insert("in_dir".into(), Value::String(s.input_folder.clone()));
         changed = true;
@@ -110,7 +146,8 @@ pub fn make_editor(p: &Preset, s: &Settings, draft: Option<&Value>) -> Option<Ed
     let mut mode = new_mode(&p.kind)?;
     mode.load(&p.values, s);
     apply_app_folders(&mut *mode, s);
-    let baseline = presets::strip_folder_fields(presets::strip_run_fields(mode.save(), mode.run_fields()));
+    // baseline = the preset as saved, including an output folder it saved
+    let baseline = preset_values_of(&*mode);
     if let Some(d) = draft {
         let merged = presets::overlay(mode.save(), d);
         mode.load(&merged, s);
@@ -315,7 +352,10 @@ impl PresetUi {
     pub fn editor(&mut self, idx: usize, s: &Settings) -> &mut Editor {
         let p = self.list[idx].clone();
         if !self.editors.contains_key(&p.id) {
-            let draft = s.drafts.get(&p.id);
+            // Drafts never bring back an output folder from an earlier launch: the
+            // Output folder starts blank unless the preset itself saved one.
+            let draft = s.drafts.get(&p.id).map(without_output_folder);
+            let draft = draft.as_ref();
             let mut e = make_editor(&p, s, draft)
                 .or_else(|| make_editor(&Preset { kind: "custom".into(), ..p.clone() }, s, None))
                 .expect("custom kind exists");
@@ -377,7 +417,8 @@ impl PresetUi {
         let e = self.editor(idx, s);
         let v = e.values();
         e.baseline = v.clone();
-        self.list[idx].values = v;
+        // a saved preset keeps the output folder chosen on the form (blank = none saved)
+        self.list[idx].values = with_output_folder(v, preset_output_folder(&e.mode.save()));
         true
     }
 
@@ -1060,7 +1101,9 @@ impl PresetUi {
                     }
                     NewFrom::Copy(id) => {
                         let p = self.list.iter().find(|p| &p.id == id).cloned().ok_or("Preset not found")?;
-                        (p.kind.clone(), canonical_values(&p, s).unwrap_or(Value::Null), p.description.clone(), format!("{} copy", p.name))
+                        let vals = canonical_values(&p, s).unwrap_or(Value::Null);
+                        // a copy keeps the output folder saved in the preset
+                        (p.kind.clone(), with_output_folder(vals, preset_output_folder(&p.values)), p.description.clone(), format!("{} copy", p.name))
                     }
                 };
                 let name = if name.trim().is_empty() { base_name } else { name.trim().to_string() };
@@ -1074,7 +1117,7 @@ impl PresetUi {
                 let src = self.list[idx].clone();
                 let e = self.editor(idx, s);
                 let full = e.mode.save();
-                let values = e.values();
+                let values = with_output_folder(e.values(), preset_output_folder(&full));
                 let name = if name.trim().is_empty() { format!("{} copy", src.name) } else { name.trim().to_string() };
                 let p = Preset { id: presets::new_id(), name: presets::unique_name(&self.list, &name), kind: src.kind.clone(), description: src.description.clone(), builtin: None, values, pinned: false, category: src.category.clone(), hidden: false };
                 // original form goes back to its saved values
@@ -1084,7 +1127,7 @@ impl PresetUi {
                 ne.baseline = ne.values();
                 self.editors.insert(p.id.clone(), ne);
                 self.list.insert(idx + 1, p.clone());
-                self.list[idx + 1].values = self.editors[&p.id].baseline.clone();
+                self.list[idx + 1].values = with_output_folder(self.editors[&p.id].baseline.clone(), preset_output_folder(&full));
                 self.current = idx + 1;
             }
             Action::Rename { id, name } => {
@@ -1205,7 +1248,7 @@ mod tests {
         let v = pu.editor(0, &s).mode.save();
         assert_eq!(v, fresh_builtin, "same as a freshly opened preset");
         assert_eq!(v["input"], json!(""));
-        assert_eq!(v["out_dir"], json!("/my/out"), "output folder preference kept");
+        assert_eq!(v["out_dir"], json!(""), "output folder starts blank");
         assert_eq!(v["video"]["crf"], json!(19), "Settings defaults kept");
         assert!(!pu.modified("builtin-reencode"));
         assert!(pu.drafts().get("builtin-reencode").is_none(), "nothing left to persist as a draft");
@@ -1354,6 +1397,57 @@ mod tests {
     }
 
     #[test]
+    fn output_folder_from_last_launch_draft_is_not_restored_but_preset_folder_is() {
+        let list = presets::factory_all();
+        let ss = list.iter().position(|p| p.kind == "slideshow").unwrap();
+        let mut s = Settings { output_folder: "/settings/out".into(), ..Settings::default() };
+        // drafts from the previous launch hold an output folder (slideshow is folder-based and kept folders)
+        for p in &list {
+            s.drafts.insert(p.id.clone(), json!({"out_dir": "/last/used", "trim_end": 2.0}));
+        }
+        let mut pu = ui_with(list.clone());
+        for i in 0..list.len() {
+            let v = pu.editor(i, &s).mode.save();
+            if let Some(o) = v.get("out_dir") {
+                assert_eq!(o, &json!(""), "{}: draft output folder not restored", list[i].id);
+            }
+        }
+        // a preset that saved an output folder opens with it, even with a draft
+        let mut mine = Preset { id: "pmine".into(), name: "Mine".into(), builtin: None, values: json!({"out_dir": "/preset/out"}), ..list[ss].clone() };
+        mine.builtin = None;
+        s.drafts.insert("pmine".into(), json!({"out_dir": "/last/used"}));
+        let v = make_editor(&mine, &s, Some(&without_output_folder(&s.drafts["pmine"]))).unwrap().mode.save();
+        assert_eq!(v["out_dir"], json!("/preset/out"));
+    }
+
+    #[test]
+    fn saving_a_preset_stores_the_chosen_output_folder() {
+        let s = Settings { output_folder: "/settings/out".into(), ..Settings::default() };
+        let mut pu = ui_with(presets::factory_all());
+        let mine = Preset { id: "pmine".into(), name: "Mine".into(), builtin: None, values: json!({}), ..pu.list[0].clone() };
+        pu.list.push(mine);
+        pu.current = pu.list.len() - 1;
+        assert_eq!(pu.editor(pu.current, &s).mode.save()["out_dir"], json!(""));
+        set(pu.editor(pu.current, &s), "out_dir", json!("/chosen/out"), &s);
+        assert!(pu.modified("pmine"));
+        assert!(pu.save_current(&s));
+        assert_eq!(pu.list[pu.current].values["out_dir"], json!("/chosen/out"));
+        assert!(!pu.modified("pmine"));
+        // reopening the preset fills the output folder with the saved one
+        pu.new_job(&s);
+        assert_eq!(pu.editor(pu.current, &s).mode.save()["out_dir"], json!("/chosen/out"));
+        // Save as new preset stores it too
+        set(pu.editor(pu.current, &s), "out_dir", json!("/another/out"), &s);
+        let ctx = egui::Context::default();
+        let cx = Ctx { settings: &s, ffprobe: None, egui: &ctx, has_xfade: None, encoders: None, ff: None, managed_encoders: None, switch_to_managed: None, get_managed: None };
+        pu.apply(Action::SaveAs { name: "Copy".into() }, &cx).unwrap();
+        assert_eq!(pu.cur().values["out_dir"], json!("/another/out"));
+        assert_eq!(pu.editor(pu.current, &s).mode.save()["out_dir"], json!("/another/out"));
+        // export leaves folder paths out
+        assert!(pu.export_copy(pu.current, &s).values.get("out_dir").is_none());
+    }
+
+    #[test]
     fn drafts_and_reload() {
         let s0 = Settings::default();
         let mut pu = ui_with(presets::factory_all());
@@ -1396,7 +1490,7 @@ mod tests {
                 }
             }
             if v.get("out_dir").is_some() {
-                assert_eq!(v["out_dir"], json!("/my/out"), "{}: output folder still from Settings", list[i].id);
+                assert_eq!(v["out_dir"], json!(""), "{}: output folder starts blank", list[i].id);
             }
         }
     }
@@ -1498,10 +1592,10 @@ mod tests {
     }
 
     #[test]
-    fn folders_are_app_level_ignored_on_presets_and_kept_across_new_and_switch() {
+    fn saved_preset_output_folder_is_used_and_settings_output_folder_is_not() {
         let s = Settings { output_folder: "/app/out".into(), input_folder: "/app/in".into(), ..Settings::default() };
         let mut pu = ui_with(presets::factory_all());
-        // a user preset that still has baked-in folder fields (older save)
+        // a user preset that saved an output folder
         let mine = Preset {
             id: "pmine".into(),
             name: "Mine".into(),
@@ -1511,25 +1605,22 @@ mod tests {
         };
         pu.list.push(mine);
         let v = make_editor(&pu.list[pu.list.len() - 1], &s, None).unwrap().mode.save();
-        assert_eq!(v["out_dir"], json!("/app/out"), "saved preset out_dir is ignored");
+        assert_eq!(v["out_dir"], json!("/old/out"), "saved preset out_dir is used");
         assert_eq!(v["trim_start"], json!(3.0), "encode settings still apply");
 
-        // File > New keeps the remembered folders, not the preset's
+        // File > New goes back to the preset's saved output folder
         pu.current = pu.list.len() - 1;
         set(pu.editor(pu.current, &s), "input", json!("/v/a.mkv"), &s);
         set(pu.editor(pu.current, &s), "out_dir", json!("/should-not-stick"), &s);
-        // changing the folder is not a preset edit
-        // (re-apply app folders first like the live form does after a settings sync)
-        apply_app_folders(&mut *pu.editor(pu.current, &s).mode, &s);
         pu.new_job(&s);
         let v = pu.editor(pu.current, &s).mode.save();
-        assert_eq!(v["out_dir"], json!("/app/out"));
+        assert_eq!(v["out_dir"], json!("/old/out"));
         assert_eq!(v["input"], json!(""));
         assert_eq!(v["trim_start"], json!(3.0));
 
-        // switching presets keeps the app folders
+        // a preset without a saved output folder opens blank
         let other = make_editor(&pu.list[1], &s, None).unwrap().mode.save();
-        assert_eq!(other["out_dir"], json!("/app/out"));
+        assert_eq!(other["out_dir"], json!(""));
 
         // export omits folder fields
         let exp = pu.export_copy(pu.current, &s);
@@ -1537,11 +1628,11 @@ mod tests {
         assert!(exp.values.get("in_dir").is_none());
         assert_eq!(exp.values["trim_start"], json!(3.0));
 
-        // changing output folder does not dirty the preset
+        // changing the output folder is a preset edit now (saving stores it)
         let id0 = pu.list[0].id.clone();
         assert!(!pu.modified(&id0));
         set(pu.editor(0, &s), "out_dir", json!("/other/out"), &s);
-        assert!(!pu.modified(&id0), "folder is not a preset field");
+        assert!(pu.modified(&id0), "output folder is part of a saved preset");
     }
 
     #[test]
@@ -1573,19 +1664,18 @@ mod tests {
         assert_eq!(v["src_dir"], json!(""));
         assert_eq!(v["out_dir"], json!(""));
 
-        // single-file presets still take the Settings output folder
+        // single-file presets also start blank (not the Settings output folder)
         let ev = make_editor(&pu.list[0], &s, None).unwrap().mode.save();
-        assert_eq!(ev["out_dir"], json!("/app/out"));
+        assert_eq!(ev["out_dir"], json!(""));
         pu.current = 0;
         set(pu.editor(0, &s), "input", json!("/v/a.mkv"), &s);
         set(pu.editor(0, &s), "out_dir", json!("/should-reset"), &s);
         apply_app_folders(&mut *pu.editor(0, &s).mode, &s);
         pu.new_job(&s);
         let v = pu.editor(0, &s).mode.save();
-        assert_eq!(v["out_dir"], json!("/app/out"));
+        assert_eq!(v["out_dir"], json!(""));
         assert_eq!(v["input"], json!(""));
-        assert_eq!(take_app_folders(&*pu.editor(0, &s).mode), (None, Some("/app/out".into())));
-        // Custom in folder mode starts blank; file mode still uses Settings output
+        // Custom in folder mode and file mode both start blank
         let custom = pu.index_of("builtin-custom").expect("custom");
         let mut cv = make_editor(&pu.list[custom], &s, None).unwrap().mode.save();
         cv["batch"] = json!(true);
@@ -1598,7 +1688,7 @@ mod tests {
         assert_eq!(bv["input"], json!(""));
         assert_eq!(bv["out_dir"], json!(""));
         let fv = make_editor(&pu.list[custom], &s, None).unwrap().mode.save();
-        assert_eq!(fv["out_dir"], json!("/app/out"));
+        assert_eq!(fv["out_dir"], json!(""));
     }
 
     #[test]
@@ -1710,7 +1800,7 @@ mod tests {
         let e = make_editor(&p, &s, None).unwrap();
         let v = e.mode.save();
         assert_eq!((v["video"].as_str(), v["audio"].as_str(), v["container"].as_str(), v["chapter_mode"].as_str()), (Some("Copy"), Some("Copy"), Some("same"), Some("Auto")));
-        assert_eq!(v["out_dir"], json!("/out"), "partial factory values sit on top of the settings defaults");
+        assert_eq!(v["out_dir"], json!(""), "output folder starts blank (not the Settings folder)");
         assert_eq!(v["chapter_interval_min"], json!(5.0));
         assert!(!e.modified());
     }

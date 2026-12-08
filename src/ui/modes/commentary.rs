@@ -32,7 +32,7 @@ impl State {
         State {
             video: String::new(),
             commentary: String::new(),
-            out_dir: s.output_folder.clone(),
+            out_dir: String::new(),
             out_name: String::new(),
             last_auto: String::new(),
             suffix: sfx(),
@@ -93,7 +93,7 @@ impl Mode for CommentaryMode {
             ui.label("");
             self.aprobe.status_ui(ui, describe_audio);
             ui.end_row();
-            if output_rows_sfx(ui, &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder) && !st.video.trim().is_empty() {
+            if output_rows_sfx(ui, "comm_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) && !st.video.trim().is_empty() {
                 let p = PathBuf::from(st.video.trim());
                 set_video(st, &p);
             }
@@ -109,7 +109,8 @@ impl Mode for CommentaryMode {
         let video = check_video_input(&st.video, "input video")?;
         let commentary = check_input(&st.commentary, AUDIO_EXTS, "additional audio")?;
         let info = self.vprobe.require("Video")?;
-        let output = check_output(&st.out_dir, &st.out_name)?;
+        let out_dir = output_dir_or_source(&st.out_dir, &st.video);
+        let output = check_output(&out_dir, &st.out_name)?;
         if same_file(&video, &output) {
             return Err("Output must be different from the input.".into());
         }

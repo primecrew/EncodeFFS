@@ -164,7 +164,7 @@ impl Mode for CustomMode {
                     }
                 });
                 ui.end_row();
-                folder_row_nodrop(ui, "cu_out", "Output folder", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, "");
+                folder_row_nodrop(ui, "cu_out", "Output folder", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
                 crate::ui::common::row_label(ui, "Name suffix");
                 ui.text_edit_singleline(&mut st.o.suffix);
                 ui.end_row();
@@ -176,7 +176,7 @@ impl Mode for CustomMode {
                 ui.label("");
                 self.probe.status_ui(ui, |i| if i.video().is_some() { describe_video(i) } else { describe_audio(i) });
                 ui.end_row();
-                if output_rows_sfx(ui, &mut st.out_dir, &mut st.out_name, &mut st.o.suffix, &cx.settings.output_folder) {
+                if output_rows_sfx(ui, "cu_out_file", &mut st.out_dir, &mut st.out_name, &mut st.o.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) {
                     st.regen_name();
                 }
             }
@@ -372,16 +372,14 @@ impl Mode for CustomMode {
         if st.o.video == VideoAction::X264 {
             ffenc::cmd::common::parse_output_fps(&st.o.video_encode.output_fps)?;
         }
-        if st.out_dir.trim().is_empty() {
-            return Err("Choose an output folder.".into());
-        }
         if st.o.video == VideoAction::X264 {
             crate::ui::picture::check_image(&st.o.picture)?;
         }
         if !st.o.batch {
             let input = check_input(&st.input, &input_exts(), "input file")?;
             let info = self.probe.require("Input file")?;
-            let output = check_output(&st.out_dir, &st.out_name)?;
+            let out_dir = output_dir_or_source(&st.out_dir, &st.input);
+            let output = check_output(&out_dir, &st.out_name)?;
             if same_file(&input, &output) {
                 return Err("Output must be different from the input.".into());
             }
@@ -407,7 +405,8 @@ impl Mode for CustomMode {
         if self.rows.is_empty() {
             return Err(format!("No video files found in: {} (press Scan folder)", st.input));
         }
-        let out_dir = PathBuf::from(st.out_dir.trim());
+        // blank Output folder = same folder as the input folder
+        let out_dir = PathBuf::from(output_dir_or_source(&st.out_dir, &st.input));
         let mut jobs = vec![];
         let mut notes = vec![];
         for r in self.rows.iter().filter(|r| r.include) {
@@ -488,8 +487,7 @@ impl Mode for CustomMode {
             chapter_interval_min: s.chapter_interval_min,
             ..Default::default()
         };
-        let batch = v.get("batch").and_then(|b| b.as_bool()).unwrap_or(o.batch);
-        let base = State { out_dir: if batch { String::new() } else { s.output_folder.clone() }, o, ..Default::default() };
+        let base = State { o, ..Default::default() };
         // partial values (e.g. a factory preset) are laid over the settings-derived defaults
         let v = if v.is_object() { ffenc::presets::overlay(serde_json::to_value(&base).unwrap_or_default(), v) } else { v.clone() };
         self.st = restore(&v, base);
