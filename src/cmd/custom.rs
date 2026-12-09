@@ -77,7 +77,7 @@ impl SubAction {
     pub const ALL: [SubAction; 4] = [SubAction::Copy, SubAction::Convert, SubAction::Drop, SubAction::Import];
     pub fn label(self) -> &'static str {
         match self {
-            SubAction::Copy => "Copy (MP4: text -> mov_text)",
+            SubAction::Copy => "Copy as is (MP4 converts text subs)",
             SubAction::Convert => "Convert text subs (MP4: mov_text, others: SRT)",
             SubAction::Drop => "Drop subtitles",
             SubAction::Import => "Import from another file",
