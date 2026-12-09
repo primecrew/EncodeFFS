@@ -6,6 +6,10 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+## 1.5.0-test1 (2026-12-09)
+
+Private test build of the next version. Not a public release.
+
 ### New
 - **Preset folders:** the Default Presets now start in folders (Video, Archive codecs, Audio, Create, Utility), A to Z inside each. A preset you already put in your own folder stays there, and the folders open and close as before. Right-click a folder name and choose **Rename folder…** (Default or User Presets); renaming to a name that already exists merges the two folders. User Presets are also listed A to Z inside their folders, and only Favorites can be moved by hand with the arrows.
 

@@ -67,6 +67,8 @@ mod tests {
         assert_eq!(file_version_string("1.4.0-test3"), "1.4.0.3");
         assert_eq!(file_version_quad("1.4.0"), [1, 4, 0, 0]);
         assert_eq!(file_version_string("1.4.0"), "1.4.0.0");
+        assert_eq!(file_version_quad("1.5.0-test1"), [1, 5, 0, 1]);
+        assert_eq!(file_version_string("1.5.0-test1"), "1.5.0.1");
         assert_eq!(file_version_string("0.5.1"), "0.5.1.0");
     }
 }
