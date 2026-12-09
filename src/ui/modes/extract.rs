@@ -213,7 +213,7 @@ impl Mode for ExtractMode {
     fn save(&self) -> serde_json::Value {
         serde_json::to_value(&self.st).unwrap_or_default()
     }
-    fn load(&mut self, v: &serde_json::Value, s: &Settings) {
+    fn load(&mut self, v: &serde_json::Value, _s: &Settings) {
         self.st = restore(v, State { out_dir: String::new(), suffix: sfx(), ..Default::default() });
         self.probe = ProbeSlot::default();
     }

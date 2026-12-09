@@ -48,6 +48,6 @@ The chapter creator's **set from timestamp** and **import from text** accept the
 
 Chapter times count from the start of the trimmed output.
 
-The **Chapter wizard…** is more forgiving: paste a list from anywhere and it finds the time on each line, at the start, at the end or in brackets, as `h:mm:ss` or `mm:ss`. A list from a web page usually counts from the start of the original video, so when you have set a trim start, the wizard offers to take the trim start off every time.
+The **Chapter wizard…** is more forgiving: paste a list from anywhere and it finds the time on each line, at the start, at the end or in brackets, as `h:mm:ss` or `mm:ss`. A list from a web page usually counts from the start of the original video, so when you have set a trim start, the wizard offers to take the trim start off every time. See [Chapter creator and Chapter wizard](single-file-presets.md#chapter-creator-and-chapter-wizard) for the whole window.
 
 Next: [Presets](presets.md)

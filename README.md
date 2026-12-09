@@ -322,7 +322,8 @@ Re-encode, Custom pipeline (single file and folder batch) and Batch re-encode ca
   (also opens a .txt or an existing FFMETADATA file), **load the file's own chapters** to edit them, a
   **Chapter wizard…** (below), and a live
   **preview** with start/end/length and the exact FFMETADATA1 file. Errors (duplicate or out-of-range times, invalid
-  times, trim longer than the input) are shown before you run.
+  times, trim longer than the input) are shown before you run. **Save and close** at the bottom closes it; changes are
+  kept as you edit, so closing with × keeps them too.
 - **Chapter wizard…** (next to **Create chapters…** and **Chapter creator…**) takes a messy pasted list in three steps.
   1. *Paste your list*: the time may be at the start, at the end or in brackets (`h:mm:ss` or `mm:ss`, optional `.mmm`);
      bullets, numbering, the dash or bar after the time and citation marks (`[1]`, `[[1]`, `[citation needed]`) are removed.
@@ -330,8 +331,9 @@ Re-encode, Custom pipeline (single file and folder batch) and Batch re-encode ca
   2. *Check against the video*: chapters past the end, out of order or at the same time are flagged; **Sort by time**;
      a box takes the trim start off every time (like **Load the file's chapters**); a missing 00:00:00 start can be added
      as "Start". Warnings only, nothing is blocked.
-  3. *Use or save*: replace or add to the manual list (Chapters is set to Manual), or **Save chapter file…** as an
-     FFmpeg chapter file (FFMETADATA) or a simple `00:00:00 Title` list.
+  3. *Use or save*: **Use these chapters and close** (replaces the manual list) or **Add to my list and close**
+     (Chapters is set to Manual), or **Save chapter file…** as an FFmpeg chapter file (FFMETADATA) or a simple
+     `00:00:00 Title` list. **Cancel** or × closes without using the chapters but keeps the pasted text for the session.
 - **"If the input has no chapters, create one every N min"** (chapters off): files with chapters keep theirs; the
   others get automatic chapters. Batch re-encode has the same switch.
 - Times are relative to the trimmed output. Untitled chapters are named "Chapter N".
@@ -353,7 +355,7 @@ Re-encode, Custom pipeline (single file and folder batch) and Batch re-encode ca
 - **Audio:** copy all / encode all (AAC default, or AC3) / drop / replace with a file / mix all tracks into one / copy + add a file as an extra
   track — with bitrate, gain and compressor, and an optional track title. Folder batches pick the audio file with the
   same name next to each video (`game.mkv` + `game.wav`).
-- **Subtitles:** copy / convert text subs (MP4: mov_text, others: SRT) / drop / import from a file (optionally keeping
+- **Subtitles:** **Copy as is (MP4 converts text subs)** / convert text subs (MP4: mov_text, others: SRT) / drop / import from a file (optionally keeping
   the originals; batches use the same-name `.srt/.ass/.vtt`).
 - **Trim**, **chapters** (chapter creator, auto-create when missing, or remove the source's), **container** (same as input, mp4, mkv, mov, m4v, m4a, mka),
   **name suffix**, **faststart**, and free-form **extra input options** (before `-i`) and **extra output options**
@@ -402,6 +404,9 @@ commands as 0.5.3 (`tests/h264_unchanged.rs`).
     Custom… (0–13), 10-bit, optional film grain (`-svtav1-params film-grain=N:film-grain-denoise=0|1`).
     Denoise first is off by default and disabled when film grain is 0.
   - CRF values are not comparable across codecs. Hover the codec or CRF note for the full comparison.
+  - A **(?)** next to **Preset** (H.264), **Speed** (HEVC / AV1) and **Tune** opens a short plain-words note: Preset and
+    Speed trade encoding time for file size (with CRF they do not change the quality); Tune adjusts for the content
+    (**none** for most footage, **grain** for camcorder tape or film grain). GPU encoding has no Preset or Tune, so no (?).
   - Containers: MKV/MP4 OK for all; AV1 in MOV gets a caution; invalid combinations are refused with a
     plain message.
   - Codecs the FFmpeg build lacks (checked with `ffmpeg -encoders`, cached per FFmpeg path) are disabled

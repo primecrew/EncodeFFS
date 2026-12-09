@@ -28,7 +28,7 @@ The version of FFmpeg in use is shown at the top right of the window.
 
 ## The main window
 
-- **Top: menu bar and header.** The File, Presets, View and Help menus, with the FFmpeg version in use on the right (hover it to see the folder). Below them, the app icon, name and version, for example "Encode FFS v1.4.0-test3".
+- **Top: menu bar and header.** The File, Presets, View and Help menus, with the FFmpeg version in use on the right (hover it to see the folder). Below them, the app icon, name and version, for example "Encode FFS v1.4.0".
 - **Left: presets.** Default Presets (the ones that come with the app) and User Presets (the ones you save). Click one to select it. See [Presets](presets.md).
 - **Middle: the form** for the selected preset: input, output and options.
 - **Right: Source.** What ffprobe reports about the input file: container, length, size, video, audio tracks, subtitles and chapters. Turn it on or off in **View › Source info panel**.
@@ -38,7 +38,7 @@ The version of FFmpeg in use is shown at the top right of the window.
 
 1. Select **Re-encode video** in the preset list.
 2. Drop a video onto the window, or click **Browse…** next to **Input video**. You can drop files or folders anywhere on the window; the selected preset gets them.
-3. Check the **Output folder** and **Output file name**. The name is made from the input name plus the **Name suffix** (`_encoded` by default).
+3. Check the **Output folder** and **Output file name**. A blank Output folder writes next to the input file; pick another folder from **Recent** or **Browse…** if you like. The name is made from the input name plus the **Name suffix** (`_encoded` by default).
 4. Change any options you want. The defaults (H.264, CRF 22, preset slow, AAC 192 kb/s) suit most videos.
 5. Press **Preview & run…** (or **F5**, or double-click the preset).
 6. The confirmation shows the exact FFmpeg command. Press **Run** to add it to the queue.
@@ -94,7 +94,7 @@ Tab moves between controls and Esc closes dialogs.
 
 **Help › Check for updates…** looks on GitHub for a newer Encode FFS. **Automatically check for updates** in File › Settings… is on by default (at most once a day). A bar offers **Update now**, **Skip this version** and **Later**. This is separate from FFmpeg updates (**Help › Check for FFmpeg updates…**).
 
-![A bar under the header: Encode FFS 1.2.0 is available (you have 1.1.0), with Update now, Skip this version, Later, and a Release notes link.](images/update-bar.png)
+![A bar under the header: Encode FFS 1.5.0 is available (you have 1.4.0), with Update now, Skip this version, Later, and a Release notes link.](images/update-bar.png)
 
 If the app hits an unexpected error, it writes a crash log in the logs folder and tells you where it is. **Help › Open logs folder** opens that folder. Nothing is sent anywhere. **Help › About** shows the version, with a link to the project on GitHub (**Help › Encode FFS on GitHub** opens the same page).
 

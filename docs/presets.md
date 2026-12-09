@@ -4,11 +4,11 @@
 
 Everything in the list on the left is a **preset**: a named set of options for one kind of job.
 
-![The preset list with a Favorites group holding the pinned preset Game clips 1080p (CRF 20), the 20 Default Presets with padlocks, and User Presets holding Phone video, 720p.](images/presets.png)
+![The preset list with a Favorites group holding the pinned preset Game clips 1080p (CRF 20), the 21 Default Presets with padlocks, and User Presets holding Phone video, 720p.](images/presets.png)
 
 ## Default Presets and User Presets
 
-- **Default Presets** come with the app (20 of them, including the **Archive codecs** folder). They show a padlock and "Built-in, read-only". An update to the app can refresh them.
+- **Default Presets** come with the app (21 of them, including **Join audio files** and the **Archive codecs** folder). They show a padlock and "Built-in, read-only". An update to the app can refresh them.
 - **User Presets** are the ones you make. They are fully yours: save, rename, delete.
 
 ## Trying changes on a default preset

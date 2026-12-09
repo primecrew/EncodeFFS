@@ -682,7 +682,9 @@ impl GuideShot {
         // a neutral, empty log (the real one names this machine's folders)
         app.queue.shared.lock().unwrap().log.clear();
         if env("FFENC_GUIDE_APP_UPDATE") == "1" {
-            app.app_update.available = Some(super::app_update::sample_available("1.2.0"));
+            // a sample newer version than this build (the next minor release)
+            let next = format!("{}.{}.0", env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR").parse::<u32>().unwrap_or(0) + 1);
+            app.app_update.available = Some(super::app_update::sample_available(&next));
         }
         if env("FFENC_GUIDE_FFMPEG_UPDATE") == "1" || env("FFENC_GUIDE_FFMPEG_PINNED") == "1" {
             let inst = ffenc::ffmpeg::version::parse_version("n9.1-7-gb19b76de55-20261130");

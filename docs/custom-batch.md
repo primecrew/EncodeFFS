@@ -4,7 +4,7 @@
 
 **Custom pipeline** lets you build a job from separate choices for video, audio and subtitles. It works on one file, or on every video in a folder.
 
-![The Custom pipeline form set to Every video in a folder, with C:\Videos\Recordings scanned (4 files), an output folder, name suffix, container and trim, followed by the video settings.](images/custom-batch.png)
+![The Custom pipeline form set to Every video in a folder, with C:\Videos\Recordings scanned (4 files), the Output folder left blank (same as source folder), name suffix, container and trim, followed by the video settings.](images/custom-batch.png)
 
 ## One file or a folder
 
@@ -17,7 +17,7 @@ Under **Input & output**, choose the **Input type**:
 
 - **Video**: copy, re-encode (H.264 by default, or HEVC / AV1, with CRF, speed, resize, colour range and deinterlacing), or drop. Resize uses the display shape for anamorphic sources. **Deinterlace anyway** forces the filter when detection misses a file.
 - **Audio**: copy all, encode all (AAC or AC3), drop, replace with a file, mix all tracks into one, or copy and add a file as an extra track. Bitrate, gain, compressor, optional loudness normalisation, an optional peak limiter, and a track title are available.
-- **Subtitles**: copy, convert text subtitles, drop, or import from a file.
+- **Subtitles**: **Copy as is** (MP4 converts text subtitles, because MP4 can only hold its own text format), convert text subtitles, drop, or import from a file.
 - **Trim**, **chapters** (chapter creator, auto-create when missing, or remove them), **container** (same as input, MP4, MKV, MOV, M4V, M4A or MKA), **name suffix** and **faststart**.
 - **Extra input options** and **extra output options** for anything else FFmpeg can do. They go before `-i` and before the output file. Put quotes around values with spaces.
 
