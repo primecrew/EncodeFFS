@@ -1,6 +1,7 @@
 //! The egui application: menu, mode list, mode form, preview dialog, queue + log.
 
 pub mod chapter_creator;
+pub mod chapter_wizard;
 pub mod codecs_ui;
 pub mod common;
 pub mod app_update;

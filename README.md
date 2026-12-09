@@ -319,9 +319,19 @@ Re-encode, Custom pipeline (single file and folder batch) and Batch re-encode ca
   00:12:30 Boss fight
   1:02:03.250 - Credits
   ```
-  (also opens a .txt or an existing FFMETADATA file), **load the file's own chapters** to edit them, and a live
+  (also opens a .txt or an existing FFMETADATA file), **load the file's own chapters** to edit them, a
+  **Chapter wizard…** (below), and a live
   **preview** with start/end/length and the exact FFMETADATA1 file. Errors (duplicate or out-of-range times, invalid
   times, trim longer than the input) are shown before you run.
+- **Chapter wizard…** (next to **Create chapters…** and **Chapter creator…**) takes a messy pasted list in three steps.
+  1. *Paste your list*: the time may be at the start, at the end or in brackets (`h:mm:ss` or `mm:ss`, optional `.mmm`);
+     bullets, numbering, the dash or bar after the time and citation marks (`[1]`, `[[1]`, `[citation needed]`) are removed.
+     Lines with no time are listed as skipped; a table previews the result.
+  2. *Check against the video*: chapters past the end, out of order or at the same time are flagged; **Sort by time**;
+     a box takes the trim start off every time (like **Load the file's chapters**); a missing 00:00:00 start can be added
+     as "Start". Warnings only, nothing is blocked.
+  3. *Use or save*: replace or add to the manual list (Chapters is set to Manual), or **Save chapter file…** as an
+     FFmpeg chapter file (FFMETADATA) or a simple `00:00:00 Title` list.
 - **"If the input has no chapters, create one every N min"** (chapters off): files with chapters keep theirs; the
   others get automatic chapters. Batch re-encode has the same switch.
 - Times are relative to the trimmed output. Untitled chapters are named "Chapter N".

@@ -636,6 +636,9 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_LOUDNESS_HELP=1       open the Loudness help popup
 //   FFENC_GUIDE_CRF_HELP=1            open the About CRF help popup
 //   FFENC_GUIDE_MP3_HELP=1            open the About MP3 bitrate and quality popup (Join audio files)
+//   FFENC_GUIDE_WIZARD=1              open the Chapter wizard (on a preset with the chapter creator, e.g. Re-encode);
+//                                     FFENC_GUIDE_WIZARD_TEXT=<file> pre-fills the paste box,
+//                                     FFENC_GUIDE_WIZARD_DURATION=<seconds> / FFENC_GUIDE_WIZARD_TRIM=<seconds> stand in for a probed input
 //   FFENC_GUIDE_SCALE=<n>             UI text scale (1 or 1.0 = 100 %; 100 = 100 %)
 
 /// Run the real app for a guide screenshot.

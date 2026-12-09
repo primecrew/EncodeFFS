@@ -11,6 +11,8 @@ use ffenc::util::fmt_hms;
 use super::common::{hint, icon_button, num_f64};
 use super::option_tips;
 
+const WIZARD_HOVER: &str = "Paste a chapter list from anywhere, check it against the video, then use it or save it";
+
 /// The preset fields the creator edits.
 pub struct Spec<'a> {
     pub mode: &'a mut ChapterMode,
@@ -39,6 +41,7 @@ pub struct ChapterCreator {
     import_text: String,
     msg: Option<(bool, String)>,
     show_meta: bool,
+    wizard: super::chapter_wizard::ChapterWizard,
 }
 
 
@@ -88,6 +91,9 @@ impl ChapterCreator {
                 }
                 self.open = true;
             }
+            if none && *spec.mode == ChapterMode::Off && ui.button("Chapter wizard…").on_hover_text(WIZARD_HOVER).clicked() {
+                self.wizard.open();
+            }
         });
         ui.end_row();
 
@@ -96,6 +102,9 @@ impl ChapterCreator {
             mode_combo(ui, &format!("{id}_mode"), spec.mode);
             if ui.button("Chapter creator…").on_hover_text("Auto / manual chapters, import a list, preview and validate").clicked() {
                 self.open = true;
+            }
+            if ui.button("Chapter wizard…").on_hover_text(WIZARD_HOVER).clicked() {
+                self.wizard.open();
             }
         });
         ui.end_row();
@@ -131,7 +140,9 @@ impl ChapterCreator {
             ui.label(RichText::new(t).color(c).small());
             ui.end_row();
         }
+        self.wizard.guide_hook();
         self.window(ui.ctx(), id, spec, src);
+        self.wizard.show(ui.ctx(), id, spec, src);
     }
 
     /// The floating "Chapter creator" window.
@@ -189,7 +200,12 @@ impl ChapterCreator {
         }
 
         ui.add_space(6.0);
-        ui.label(RichText::new("Manual chapters").strong());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Manual chapters").strong());
+            if ui.button("Chapter wizard…").on_hover_text(WIZARD_HOVER).clicked() {
+                self.wizard.open();
+            }
+        });
         egui::Grid::new(format!("{id}_cc_grid")).num_columns(5).striped(true).spacing([8.0, 4.0]).show(ui, |ui| {
             crate::ui::common::row_label(ui, "#");
             ui.label("Time (hh:mm:ss[.mmm])");

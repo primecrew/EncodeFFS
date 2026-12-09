@@ -19,7 +19,7 @@ The everyday preset: H.264 video and AAC audio by default.
 - **Output frame rate**: leave it empty to keep the source rate, or type one (for example `30`, `29.97` or `30000/1001`). FFmpeg drops or repeats frames, so the length and audio sync stay the same.
 - **Resize** (keeps the display shape, including anamorphic DVD sources), **Colour range** (full to limited range for PC/capture sources), deinterlacing (with a frame scan and a **Deinterlace anyway** override), **Crop** and **Add watermark**.
 - **Audio**: AAC (default), AC3 or keep the original; bitrate, gain, compressor, optional loudness normalisation (off by default; choose a **Target** from the drop-down, or **Custom…**; see the **?** help), and an optional peak limiter (**Limit peaks**, off by default).
-- **Chapters**: keep the source's, create one every N minutes, or make your own list with the **Chapter creator…**.
+- **Chapters**: keep the source's, create one every N minutes, or make your own list with the **Chapter creator…**. The **Chapter wizard…** turns a messy list you paste (from a web page or a video description) into chapters: it finds the times, cleans up the titles, checks them against the video, and then uses them or saves them as a chapter file.
 
 All audio and subtitle tracks are kept where the container allows.
 
