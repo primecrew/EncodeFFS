@@ -32,6 +32,8 @@ pub struct ChapterWizard {
     add_start: bool,
     kind: FileKind,
     msg: Option<(bool, String)>,
+    /// Set when the chapters were put in the manual list; the Chapter creator shows it.
+    used: Option<String>,
 }
 
 /// The pasted list after the steps the user ticked.
@@ -58,6 +60,7 @@ fn tip(ui: &mut Ui, text: &str) {
 impl ChapterWizard {
     pub fn open(&mut self) {
         self.open = true;
+        self.msg = None;
     }
 
     /// Hidden screenshot hooks (see `ui/shot.rs`): open with sample text from a file.
@@ -88,11 +91,13 @@ impl ChapterWizard {
         Built { pasted, dropped, unsorted: shifted, lacks_start, list }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, id: &str, spec: &mut Spec, src: &Source) {
+    /// Returns a message when the chapters were put in the manual list this frame.
+    pub fn show(&mut self, ctx: &egui::Context, id: &str, spec: &mut Spec, src: &Source) -> Option<String> {
         if !self.open {
-            return;
+            return None;
         }
         let mut open = true;
+        let close = std::cell::Cell::new(false);
         crate::ui::common::fit(
             egui::Window::new("Chapter wizard").id(egui::Id::new(("chapter_wizard", id))).open(&mut open).default_size([720.0, 720.0]).resizable(true).collapsible(false),
             ctx,
@@ -100,12 +105,20 @@ impl ChapterWizard {
         )
         .remember("chapter_wizard", true)
         .show(ctx, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.body(ui, id, spec, src));
+            egui::TopBottomPanel::bottom(egui::Id::new(("chapter_wizard_bottom", id))).show_separator_line(true).show_inside(ui, |ui| {
+                ui.add_space(4.0);
+                self.bottom_bar(ui, spec, src, &close);
+                ui.add_space(2.0);
+            });
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show_inside(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.body(ui, id, spec, src));
+            });
         });
-        self.open = open;
+        self.open = open && !close.get();
+        self.used.take()
     }
 
-    fn body(&mut self, ui: &mut Ui, id: &str, spec: &mut Spec, src: &Source) {
+    fn body(&mut self, ui: &mut Ui, id: &str, _spec: &mut Spec, src: &Source) {
         let mut dur = src.out_dur;
         let mut trim = src.trim_start;
         if let Some(d) = std::env::var("FFENC_GUIDE_WIZARD_DURATION").ok().and_then(|v| v.parse::<f64>().ok()) {
@@ -239,31 +252,49 @@ impl ChapterWizard {
         ui.add_space(8.0);
         ui.separator();
         ui.label(RichText::new("3. Use or save").strong());
-        let have = !b.list.is_empty();
-        ui.horizontal(|ui| {
-            if ui.add_enabled(have, egui::Button::new("Use these chapters (replace my list)")).clicked() {
-                *spec.manual = ct::to_manual(&b.list);
-                *spec.mode = ChapterMode::Manual;
-                self.msg = Some((true, format!("{} chapter{} placed in the manual list; Chapters is set to Manual.", b.list.len(), if b.list.len() == 1 { "" } else { "s" })));
-            }
-            if ui.add_enabled(have, egui::Button::new("Add to my list")).clicked() {
-                spec.manual.extend(ct::to_manual(&b.list));
-                chapters::sort_manual(spec.manual);
-                *spec.mode = ChapterMode::Manual;
-                self.msg = Some((true, format!("{} chapter{} added to the manual list; Chapters is set to Manual.", b.list.len(), if b.list.len() == 1 { "" } else { "s" })));
-            }
-        });
         ui.horizontal(|ui| {
             ui.label("File type");
             ui.radio_value(&mut self.kind, FileKind::Ffmetadata, "FFmpeg chapter file");
             ui.radio_value(&mut self.kind, FileKind::TextList, "Simple list (00:00:00 Title)");
             tip(ui, KIND_TIP);
         });
-        if ui.add_enabled(have, egui::Button::new("Save chapter file…")).clicked() {
+        if ui.add_enabled(!b.list.is_empty(), egui::Button::new("Save chapter file…")).clicked() {
             self.save(&b, dur);
         }
+    }
+
+    /// Fixed bar at the bottom of the wizard: use the chapters and close, or cancel.
+    fn bottom_bar(&mut self, ui: &mut Ui, spec: &mut Spec, src: &Source, close: &std::cell::Cell<bool>) {
+        let trim = std::env::var("FFENC_GUIDE_WIZARD_TRIM").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(src.trim_start);
+        let b = self.build(trim);
+        let have = !b.list.is_empty();
+        ui.horizontal(|ui| {
+            if ui.add_enabled(have, egui::Button::new(RichText::new("Use these chapters and close").strong()))
+                .on_hover_text("Replace the manual chapter list with these chapters, set Chapters to Manual, and close the wizard")
+                .clicked()
+            {
+                *spec.manual = ct::to_manual(&b.list);
+                *spec.mode = ChapterMode::Manual;
+                self.used = Some(format!("{} chapter{} placed in the manual list; Chapters is set to Manual.", b.list.len(), if b.list.len() == 1 { "" } else { "s" }));
+                close.set(true);
+            }
+            if ui.add_enabled(have, egui::Button::new("Add to my list and close"))
+                .on_hover_text("Add these chapters to the manual chapter list, set Chapters to Manual, and close the wizard")
+                .clicked()
+            {
+                spec.manual.extend(ct::to_manual(&b.list));
+                chapters::sort_manual(spec.manual);
+                *spec.mode = ChapterMode::Manual;
+                self.used = Some(format!("{} chapter{} added to the manual list; Chapters is set to Manual.", b.list.len(), if b.list.len() == 1 { "" } else { "s" }));
+                close.set(true);
+            }
+            if ui.button("Cancel").on_hover_text("Close without using these chapters. The pasted text is kept, so it is still here when you reopen the wizard.").clicked() {
+                close.set(true);
+            }
+        });
+        hint(ui, "Closing the wizard with × or Cancel does not use the chapters, but keeps the pasted text for this session.");
         if let Some((ok, m)) = &self.msg {
-            ui.colored_label(if *ok { c.ok } else { c.err }, m);
+            ui.colored_label(if *ok { crate::ui::theme::c().ok } else { crate::ui::theme::c().err }, m);
         }
     }
 

@@ -636,6 +636,7 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_LOUDNESS_HELP=1       open the Loudness help popup
 //   FFENC_GUIDE_CRF_HELP=1            open the About CRF help popup
 //   FFENC_GUIDE_MP3_HELP=1            open the About MP3 bitrate and quality popup (Join audio files)
+//   FFENC_GUIDE_CHAPTER_CREATOR=1     open the Chapter creator (on a preset that has it, e.g. builtin-reencode)
 //   FFENC_GUIDE_WIZARD=1              open the Chapter wizard (on a preset with the chapter creator, e.g. Re-encode);
 //                                     FFENC_GUIDE_WIZARD_TEXT=<file> pre-fills the paste box,
 //                                     FFENC_GUIDE_WIZARD_DURATION=<seconds> / FFENC_GUIDE_WIZARD_TRIM=<seconds> stand in for a probed input

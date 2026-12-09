@@ -1469,6 +1469,25 @@ mod tests {
     }
 
     #[test]
+    fn manual_chapters_are_a_preset_change_and_survive_a_restart_as_a_draft() {
+        let s0 = Settings::default();
+        let mut pu = ui_with(presets::factory_all());
+        assert!(!pu.modified("builtin-reencode"));
+        let chapters = json!([{"time": "00:00:00", "title": "Intro"}, {"time": "00:14:50", "title": "Boss fight"}]);
+        set(pu.editor(0, &s0), "manual", chapters.clone(), &s0);
+        set(pu.editor(0, &s0), "chapter_mode", json!("Manual"), &s0);
+        assert!(pu.modified("builtin-reencode"), "editing the manual chapter list counts as an unsaved change");
+        let d = pu.drafts();
+        assert_eq!(d["builtin-reencode"]["manual"], chapters);
+        // next launch: the manual chapters are back and still marked as unsaved
+        let s1 = Settings { drafts: d, ..Settings::default() };
+        let mut pu2 = ui_with(presets::factory_all());
+        let e = pu2.editor(0, &s1);
+        assert_eq!(e.mode.save()["manual"], chapters);
+        assert!(e.modified());
+    }
+
+    #[test]
     fn single_file_forms_open_blank_from_older_settings() {
         // settings written by 1.0 kept the input file (and output name) of every open form
         let mut s = Settings { output_folder: "/my/out".into(), ..Settings::default() };

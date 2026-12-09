@@ -140,9 +140,19 @@ impl ChapterCreator {
             ui.label(RichText::new(t).color(c).small());
             ui.end_row();
         }
+        self.guide_hook();
         self.wizard.guide_hook();
         self.window(ui.ctx(), id, spec, src);
-        self.wizard.show(ui.ctx(), id, spec, src);
+        if let Some(m) = self.wizard.show(ui.ctx(), id, spec, src) {
+            self.msg = Some((true, m));
+        }
+    }
+
+    /// Hidden screenshot hook (see `ui/shot.rs`): open the creator.
+    fn guide_hook(&mut self) {
+        if std::env::var("FFENC_GUIDE_CHAPTER_CREATOR").ok().as_deref() == Some("1") {
+            self.open = true;
+        }
     }
 
     /// The floating "Chapter creator" window.
@@ -151,6 +161,7 @@ impl ChapterCreator {
             return;
         }
         let mut open = true;
+        let close = std::cell::Cell::new(false);
         crate::ui::common::fit(egui::Window::new("Chapter creator")
             .id(egui::Id::new(("chapter_creator", id)))
             .open(&mut open)
@@ -158,9 +169,21 @@ impl ChapterCreator {
             .resizable(true)
             .collapsible(false)
             , ctx, false).remember("chapter_creator", true).show(ctx, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.body(ui, id, spec, src));
+                egui::TopBottomPanel::bottom(egui::Id::new(("chapter_creator_bottom", id))).show_separator_line(true).show_inside(ui, |ui| {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(RichText::new("Save and close").strong()).clicked() {
+                            close.set(true);
+                        }
+                    });
+                    hint(ui, "Your chapter changes are kept as you edit; closing with × keeps them too.");
+                    ui.add_space(2.0);
+                });
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show_inside(ui, |ui| {
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.body(ui, id, spec, src));
+                });
             });
-        self.open = open;
+        self.open = open && !close.get();
     }
 
     fn body(&mut self, ui: &mut Ui, id: &str, spec: &mut Spec, src: &Source) {
