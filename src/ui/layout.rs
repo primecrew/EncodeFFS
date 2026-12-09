@@ -80,6 +80,11 @@ pub fn panel_id(name: &str) -> egui::Id {
     egui::Id::new(("layout_panel", name, generation()))
 }
 
+/// Preset the open/closed state of a remembered section (used by the screenshot driver).
+pub fn set_section_open(key: &str, open: bool) {
+    sections().insert(key.to_string(), open);
+}
+
 /// A collapsible section whose open/closed state is remembered across launches under `key`.
 pub fn section<R>(ui: &mut egui::Ui, key: &str, header: egui::CollapsingHeader, default_open: bool, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::CollapsingResponse<R> {
     let open = sections().get(key).copied().unwrap_or(default_open);

@@ -8,7 +8,7 @@ Everything in the list on the left is a **preset**: a named set of options for o
 
 ## Default Presets and User Presets
 
-- **Default Presets** come with the app (21 of them, including **Join audio files** and the **Archive codecs** folder). They show a padlock and "Built-in, read-only". An update to the app can refresh them.
+- **Default Presets** come with the app (21 of them, including **Join audio files**), sorted into folders: **Video**, **Archive codecs**, **Audio**, **Create** and **Utility**, each A to Z. They show a padlock and "Built-in, read-only". An update to the app can refresh them.
 - **User Presets** are the ones you make. They are fully yours: save, rename, delete.
 
 ## Trying changes on a default preset
@@ -26,8 +26,8 @@ Default presets can't be renamed or deleted, but you can **hide** one. **Presets
 - **New…** starts from a copy of any preset or a blank one of any type.
 - **Duplicate** copies the selected preset.
 - **Save preset** (Ctrl+S) stores changes, **Revert** drops them, **Save as new…** makes a copy.
-- **Pin** puts a preset in **Favorites** at the top of the list. **Set folder…** (right-click) groups presets in folders.
-- The arrow buttons move a preset up or down within its group.
+- **Pin** puts a preset in **Favorites** at the top of the list. **Set folder…** (right-click) moves a preset to a folder. **Rename folder…** (right-click a folder name) renames it; if the name already exists, the two folders merge.
+- Presets are listed A to Z inside each folder. The arrow buttons move a pinned preset up or down in Favorites.
 - Search the list with the box at the top (Ctrl+F). It matches names, types, folders and descriptions.
 
 Right-click a preset for all of these actions. They are also in the **Presets** menu.

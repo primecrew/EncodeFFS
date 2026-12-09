@@ -212,6 +212,8 @@ pub enum Dialog {
     Delete { id: String },
     Reset { id: String },
     Category { id: String, category: String },
+    /// Rename a sidebar folder (`user`: in User Presets, otherwise in Default Presets).
+    RenameFolder { user: bool, old: String, name: String },
 }
 
 pub enum Action {
@@ -224,6 +226,7 @@ pub enum Action {
     Delete { id: String },
     Reset { id: String },
     SetCategory { id: String, category: String },
+    RenameFolder { user: bool, old: String, name: String },
 }
 
 pub struct PresetUi {
@@ -298,8 +301,15 @@ fn folders_and_rest<'a>(iter: impl Iterator<Item = (usize, &'a Preset)>) -> (Vec
     (rest, folders)
 }
 
-fn take_experimental(folders: &mut Vec<(String, Vec<usize>)>) -> Option<(String, Vec<usize>)> {
-    folders.iter().position(|g| g.0.eq_ignore_ascii_case(presets::EXPERIMENTAL_GROUP)).map(|i| folders.remove(i))
+/// Sort preset indices A–Z by name (case-insensitive, numbers in natural order).
+fn sort_by_name(list: &[Preset], idxs: &mut [usize]) {
+    idxs.sort_by(|&a, &b| presets::natural_cmp(&list[a].name, &list[b].name).then(a.cmp(&b)));
+}
+
+/// Default Presets folders: the standard ones in their set order (Video, Archive codecs, Audio,
+/// Create, Utility), then any folder the user made for a built-in, in order of appearance.
+fn order_default_folders(folders: &mut [(String, Vec<usize>)]) {
+    folders.sort_by_key(|g| presets::folder_rank(&g.0));
 }
 
 fn to_folders(v: Vec<(String, Vec<usize>)>) -> Vec<SidebarFolder> {
@@ -479,7 +489,7 @@ impl PresetUi {
     }
 
     /// Sidebar blocks in display order. Favorites first (when any are pinned), then
-    /// Default Presets (built-ins, with Experimental codecs last among its folders),
+    /// Default Presets (built-ins in folders: Video, Archive codecs, Audio, Create, Utility),
     /// then User Presets (always shown; empty on first run). A non-empty `filter`
     /// gives one flat list of matches (heading empty).
     pub fn sidebar_blocks(&self, filter: &str) -> Vec<SidebarBlock> {
@@ -499,11 +509,16 @@ impl PresetUi {
         }
         let fav: Vec<usize> = (0..self.list.len()).filter(|&i| self.list[i].pinned && !self.list[i].hidden).collect();
         let visible = self.list.iter().enumerate().filter(|(_, p)| !p.pinned && !p.hidden);
-        let (def_rest, mut def_folders) = folders_and_rest(visible.clone().filter(|(_, p)| p.is_builtin()));
-        let exp = take_experimental(&mut def_folders);
-        let mut def_folders = to_folders(def_folders);
-        def_folders.extend(exp.map(|(name, items)| SidebarFolder { name, items }));
-        let (user_rest, user_folders) = folders_and_rest(visible.filter(|(_, p)| !p.is_builtin()));
+        // Within every folder (and outside folders) presets are A–Z; Favorites keep the user's order.
+        let (mut def_rest, mut def_folders) = folders_and_rest(visible.clone().filter(|(_, p)| p.is_builtin()));
+        order_default_folders(&mut def_folders);
+        let (mut user_rest, mut user_folders) = folders_and_rest(visible.filter(|(_, p)| !p.is_builtin()));
+        sort_by_name(&self.list, &mut def_rest);
+        sort_by_name(&self.list, &mut user_rest);
+        for g in def_folders.iter_mut().chain(user_folders.iter_mut()) {
+            sort_by_name(&self.list, &mut g.1);
+        }
+        let def_folders = to_folders(def_folders);
         let mut out = vec![];
         if !fav.is_empty() {
             out.push(SidebarBlock { heading: "Favorites".into(), items: fav, folders: vec![], empty_hint: None });
@@ -540,7 +555,11 @@ impl PresetUi {
         true
     }
 
+    /// Only Favorites have a manual order; every other group is sorted A–Z.
     fn can_move(&self, i: usize, dir: isize) -> bool {
+        if !self.list[i].pinned || self.list[i].hidden {
+            return false;
+        }
         let g = Self::group_of(&self.list[i]);
         if dir < 0 {
             (0..i).any(|j| Self::group_of(&self.list[j]) == g)
@@ -593,6 +612,7 @@ impl PresetUi {
         let mut run = None;
         let mut move_req: Option<(usize, isize)> = None;
         let mut pin_toggle = None;
+        let mut rename_folder: Option<(bool, String)> = None;
         let filtering = !self.filter.trim().is_empty();
         egui::ScrollArea::vertical().id_salt("presets").auto_shrink([false, false]).max_height((ui.available_height() - 100.0).max(60.0)).show(ui, |ui| {
             // full-width rows with left-aligned names
@@ -707,13 +727,15 @@ impl PresetUi {
                                 self.dialog = Some(Dialog::Rename { id: id.clone(), name: self.list[i].name.clone() });
                                 ui.close_menu();
                             }
-                            if ui.add_enabled(self.can_move(i, -1), egui::Button::new("Move up")).clicked() {
-                                move_req = Some((i, -1));
-                                ui.close_menu();
-                            }
-                            if ui.add_enabled(self.can_move(i, 1), egui::Button::new("Move down")).clicked() {
-                                move_req = Some((i, 1));
-                                ui.close_menu();
+                            if pinned {
+                                if ui.add_enabled(self.can_move(i, -1), egui::Button::new("Move up")).clicked() {
+                                    move_req = Some((i, -1));
+                                    ui.close_menu();
+                                }
+                                if ui.add_enabled(self.can_move(i, 1), egui::Button::new("Move down")).clicked() {
+                                    move_req = Some((i, 1));
+                                    ui.close_menu();
+                                }
                             }
                             if ui.button("Export…").clicked() {
                                 clicked = Some(i);
@@ -754,13 +776,21 @@ impl PresetUi {
                             draw(ui, &block.items);
                             for folder in &block.folders {
                                 let ft = format!("{} ({})", folder.name, folder.items.len());
-                                crate::ui::layout::section(
+                                let r = crate::ui::layout::section(
                                     ui,
                                     &format!("presets.group:{}:{}", block.heading, folder.name),
                                     egui::CollapsingHeader::new(RichText::new(ft).strong()),
                                     true,
                                     |ui| ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| draw(ui, &folder.items)),
                                 );
+                                let user = block.heading == USER_PRESETS;
+                                r.header_response.context_menu(|ui| {
+                                    super::common::one_line_menu(ui);
+                                    if ui.button("Rename folder…").clicked() {
+                                        rename_folder = Some((user, folder.name.clone()));
+                                        ui.close_menu();
+                                    }
+                                });
                             }
                         });
                     });
@@ -771,10 +801,10 @@ impl PresetUi {
         ui.separator();
         ui.horizontal(|ui| {
             let i = self.current;
-            if icon_button(ui, self.can_move(i, -1), "⬆", "Move selected preset up (within its group)").clicked() {
+            if icon_button(ui, self.can_move(i, -1), "⬆", "Move selected preset up (Favorites only; other presets are sorted A–Z)").clicked() {
                 move_req = Some((i, -1));
             }
-            if icon_button(ui, self.can_move(i, 1), "⬇", "Move selected preset down (within its group)").clicked() {
+            if icon_button(ui, self.can_move(i, 1), "⬇", "Move selected preset down (Favorites only; other presets are sorted A–Z)").clicked() {
                 move_req = Some((i, 1));
             }
             let pinned = self.list[i].pinned;
@@ -788,6 +818,9 @@ impl PresetUi {
         }
         hint(ui, "Double-click a preset to run it with the current file.");
 
+        if let Some((user, old)) = rename_folder {
+            self.dialog = Some(Dialog::RenameFolder { user, name: old.clone(), old });
+        }
         if let Some(i) = pin_toggle {
             self.list[i].pinned = !self.list[i].pinned;
             ev = ev.or(Some(SideEvent::Changed));
@@ -1035,6 +1068,36 @@ impl PresetUi {
                     });
                 });
             }
+            Dialog::RenameFolder { user, old, name } => {
+                // folders of the same block (Default or User Presets), and how many presets are in the one renamed
+                let in_block = |p: &&Preset| p.is_builtin() != *user;
+                let count = self.list.iter().filter(in_block).filter(|p| p.category.trim().eq_ignore_ascii_case(old.trim())).count();
+                let typed = name.trim().to_string();
+                let merges = !typed.is_empty()
+                    && self.list.iter().filter(in_block).any(|p| !p.category.trim().eq_ignore_ascii_case(old.trim()) && p.category.trim().eq_ignore_ascii_case(&typed));
+                crate::ui::common::fit(egui::Window::new("Rename folder").collapsible(false).resizable(false).anchor(center, [0.0, 0.0]), ctx, false).show(ctx, |ui| {
+                    ui.label(format!("New name for the folder “{old}” ({count} preset{}):", if count == 1 { "" } else { "s" }));
+                    let r = ui.add(egui::TextEdit::singleline(name).desired_width(300.0));
+                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if !enter && ui.memory(|m| m.focused().is_none()) {
+                        r.request_focus();
+                    }
+                    if typed.is_empty() {
+                        ui.label(RichText::new("Type a name for the folder.").color(crate::ui::theme::c().warn));
+                    } else if merges {
+                        hint(ui, &format!("A folder called “{typed}” already exists. The presets will be moved into it."));
+                    }
+                    ui.horizontal(|ui| {
+                        if (ui.add_enabled(!typed.is_empty(), egui::Button::new(RichText::new("Rename").strong())).clicked() || enter) && !typed.is_empty() {
+                            act = Action::RenameFolder { user: *user, old: old.clone(), name: name.clone() };
+                            close = true;
+                        }
+                        if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            close = true;
+                        }
+                    });
+                });
+            }
             Dialog::Reset { id } => {
                 let n = names.iter().find(|n| &n.0 == id).map(|n| n.1.clone()).unwrap_or_default();
                 crate::ui::common::fit(egui::Window::new("Discard unsaved changes").collapsible(false).resizable(false).anchor(center, [0.0, 0.0]), ctx, true).show(ctx, |ui| {
@@ -1171,6 +1234,27 @@ impl PresetUi {
             Action::SetCategory { id, category } => {
                 if let Some(p) = self.list.iter_mut().find(|p| p.id == id) {
                     p.category = category.trim().to_string();
+                }
+            }
+            Action::RenameFolder { user, old, name } => {
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    return Err("The folder name can't be empty.".into());
+                }
+                let old = old.trim().to_string();
+                // an existing folder of that name (any capitals) takes the presets: they are merged into it
+                let target = self
+                    .list
+                    .iter()
+                    .filter(|p| p.is_builtin() != user)
+                    .map(|p| p.category.trim())
+                    .find(|c| !c.eq_ignore_ascii_case(&old) && c.eq_ignore_ascii_case(&name))
+                    .map(|c| c.to_string())
+                    .unwrap_or(name);
+                for p in self.list.iter_mut().filter(|p| p.is_builtin() != user) {
+                    if p.category.trim().eq_ignore_ascii_case(&old) {
+                        p.category = target.clone();
+                    }
                 }
             }
             Action::Reset { id } => {
@@ -1725,49 +1809,126 @@ mod tests {
         idxs.iter().map(|&i| pu.list[i].id.clone()).collect()
     }
 
+    fn names_in(pu: &PresetUi, idxs: &[usize]) -> Vec<String> {
+        idxs.iter().map(|&i| pu.list[i].name.clone()).collect()
+    }
+
     #[test]
-    fn sidebar_sections_filter_and_group_moves() {
-        let mut pu = ui_with(presets::factory_all());
-        let n = pu.list.len();
+    fn sidebar_default_folders_order_and_a_to_z() {
+        let pu = ui_with(presets::factory_all());
         let blocks = pu.sidebar_blocks("");
-        // built-ins in Default Presets; Experimental codecs is a folder inside it; User Presets is empty
-        let e = n - 4;
         assert_eq!(blocks.iter().map(|b| b.heading.as_str()).collect::<Vec<_>>(), [DEFAULT_PRESETS, USER_PRESETS]);
-        assert_eq!(blocks[0].items, (0..e).collect::<Vec<_>>(), "built-in order kept");
-        assert_eq!(blocks[0].folders.len(), 1);
-        assert_eq!(blocks[0].folders[0].name, presets::EXPERIMENTAL_GROUP);
-        assert_eq!(blocks[0].folders[0].items, (e..n).collect::<Vec<_>>());
-        assert!(blocks[0].items.iter().chain(blocks[0].folders[0].items.iter()).all(|&i| pu.list[i].is_builtin()));
+        let def = &blocks[0];
+        assert!(def.items.is_empty(), "every built-in is in a folder");
+        assert_eq!(def.folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Video", "Archive codecs", "Audio", "Create", "Utility"]);
+        let f = |n: &str| names_in(&pu, &def.folders.iter().find(|f| f.name == n).unwrap().items);
+        assert_eq!(f("Video"), ["Batch re-encode folder", "Frameserver (AviSynth script)", "Re-encode video"]);
+        assert_eq!(f("Archive codecs"), ["Archive – AV1 10-bit (camera footage)", "Archive – AV1 10-bit (game footage)", "Archive – HEVC 10-bit (camera footage)", "Archive – HEVC 10-bit (game footage)"]);
+        assert_eq!(f("Audio"), ["Add Additional Audio Track", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)", "Replace primary audio with WAV"]);
+        assert_eq!(f("Create"), ["Add Watermark", "Create Slideshow", "MP4 from still image"]);
+        assert_eq!(f("Utility"), ["Add chapters (no re-encode)", "Audio & subtitles", "Copy subtitle tracks", "Custom pipeline", "Join / stitch files", "Remux"]);
+        assert_eq!(def.count(), 21);
         assert!(blocks[1].is_empty());
         assert_eq!(blocks[1].empty_hint, Some(USER_PRESETS_HINT));
-        // favorites + a built-in folder (stays inside Default Presets)
-        pu.list[3].pinned = true;
-        pu.list[5].pinned = true;
-        pu.list[1].category = "Audio".into();
-        pu.list[4].category = "audio".into();
+    }
+
+    #[test]
+    fn sidebar_favorites_float_folders_of_your_own_and_search() {
+        let mut pu = ui_with(presets::factory_all());
+        let at = |pu: &PresetUi, id: &str| pu.index_of(id).unwrap();
+        // pins float to Favorites (in the order of the list, which Move up / down changes) and leave their folder
+        for id in ["builtin-remux", "builtin-reencode"] {
+            let i = at(&pu, id);
+            pu.list[i].pinned = true;
+        }
+        // a built-in the user moved into their own folder: after the standard folders, A–Z inside; case-insensitive match
+        let (m, e) = (at(&pu, "builtin-mix"), at(&pu, "builtin-extract"));
+        pu.list[m].category = "Daily".into();
+        pu.list[e].category = "daily".into();
+        // hidden stays hidden
+        let s = at(&pu, "builtin-slideshow");
+        pu.list[s].hidden = true;
         let blocks = pu.sidebar_blocks("");
-        let heads: Vec<_> = blocks.iter().map(|s| s.heading.as_str()).collect();
-        assert_eq!(heads, ["Favorites", DEFAULT_PRESETS, USER_PRESETS]);
-        assert_eq!(blocks[0].items, vec![3, 5]);
-        let audio = blocks[1].folders.iter().find(|f| f.name == "Audio").expect("Audio folder in Default Presets");
-        assert_eq!(audio.items, vec![1, 4], "folder names match case-insensitively");
-        assert!(!blocks[1].items.contains(&3) && blocks[1].items.contains(&0));
-        assert!(blocks[2].is_empty(), "builtin folders do not leak into User Presets");
+        assert_eq!(blocks.iter().map(|b| b.heading.as_str()).collect::<Vec<_>>(), ["Favorites", DEFAULT_PRESETS, USER_PRESETS]);
+        assert_eq!(ids(&pu, &blocks[0].items), ["builtin-reencode", "builtin-remux"]);
+        let names: Vec<&str> = blocks[1].folders.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["Video", "Archive codecs", "Audio", "Create", "Utility", "daily"]);
+        let find = |n: &str| blocks[1].folders.iter().find(|f| f.name == n).unwrap();
+        assert_eq!(names_in(&pu, &find("daily").items), ["Extract audio to WAV", "Mix audio tracks to one (MKV)"]);
+        assert!(!find("Video").items.contains(&at(&pu, "builtin-reencode")));
+        assert!(!blocks[1].all_items().contains(&s));
+        assert_eq!(find("Create").items.len(), 2);
         // search: name, type label, folder, description; flat
         let hit = |q: &str, pu: &PresetUi| ids(pu, &pu.sidebar_blocks(q)[0].items);
         assert_eq!(hit("REMUX", &pu), ["builtin-remux"]);
         assert!(hit("audio", &pu).len() >= 3);
-        assert!(hit("custom pipeline", &pu).contains(&"builtin-addchapters".to_string()), "matches the type label");
+        assert!(hit("utility", &pu).contains(&"builtin-custom".to_string()), "search matches the folder name");
         assert!(hit("zzz", &pu).is_empty());
         assert_eq!(pu.sidebar_blocks("zzz")[0].empty_hint, Some("No preset matches."));
-        // moving inside the favorites group skips the presets between them
-        pu.current = 5;
-        assert!(pu.move_in_group(5, -1));
-        assert_eq!(pu.sidebar_blocks("")[0].items, vec![3, 4]);
-        assert!(pu.list[3].pinned && pu.list[4].pinned);
-        assert_eq!(pu.current, 3, "selection follows the moved preset");
-        assert!(!pu.move_in_group(3, -1), "already first in its group");
-        assert!(!pu.can_move(4, 1));
+    }
+
+    #[test]
+    fn only_favorites_can_be_moved_by_hand() {
+        let mut pu = ui_with(presets::factory_all());
+        let a = pu.index_of("builtin-remux").unwrap();
+        let b = pu.index_of("builtin-reencode").unwrap();
+        assert!(!pu.can_move(a, -1) && !pu.can_move(a, 1), "A–Z groups have no manual order");
+        pu.list[a].pinned = true;
+        pu.list[b].pinned = true;
+        pu.current = a;
+        let (first, second) = if a < b { (a, b) } else { (b, a) };
+        assert!(pu.can_move(second, -1) && !pu.can_move(second, 1) && !pu.can_move(first, -1) && pu.can_move(first, 1));
+        let sel = pu.list[pu.current].id.clone();
+        assert!(pu.move_in_group(second, -1));
+        assert_eq!(pu.list[pu.current].id, sel, "selection follows the moved preset");
+        assert!(!pu.move_in_group(first, -1), "already first");
+    }
+
+    #[test]
+    fn rename_folder_in_default_and_user_presets() {
+        let s = Settings::default();
+        let ctx = egui::Context::default();
+        let cx = Ctx { settings: &s, ffprobe: None, egui: &ctx, has_xfade: None, encoders: None, ff: None, managed_encoders: None, switch_to_managed: None, get_managed: None };
+        let mut pu = ui_with(presets::factory_all());
+        let base = pu.list[0].clone();
+        for (id, name, cat) in [("u1", "Zed", "Projects"), ("u2", "alpha", "projects"), ("u3", "Other", "Audio")] {
+            pu.list.push(Preset { id: id.into(), name: name.into(), builtin: None, category: cat.into(), pinned: false, hidden: false, ..base.clone() });
+        }
+        let rename = |pu: &mut PresetUi, user: bool, old: &str, name: &str| pu.apply(Action::RenameFolder { user, old: old.into(), name: name.into() }, &cx);
+        // a Default Presets folder: only the built-ins' category changes (pinned and hidden ones too), user folders are not touched
+        let (m, h) = (pu.index_of("builtin-mix").unwrap(), pu.index_of("builtin-extract").unwrap());
+        pu.list[m].pinned = true;
+        pu.list[h].hidden = true;
+        rename(&mut pu, false, "Audio", "  Sound ").unwrap();
+        assert_eq!(pu.list[m].category, "Sound");
+        assert_eq!(pu.list[h].category, "Sound");
+        assert!(pu.list[m].pinned && pu.list[h].hidden);
+        assert_eq!(pu.list[pu.index_of("u3").unwrap()].category, "Audio", "a User Presets folder of the same name is separate");
+        let blocks = pu.sidebar_blocks("");
+        let def = blocks.iter().find(|b| b.heading == DEFAULT_PRESETS).unwrap();
+        assert_eq!(def.folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Video", "Archive codecs", "Create", "Utility", "Sound"], "a renamed standard folder goes with the folders of your own");
+        // a User Presets folder, both spellings of the old name are renamed
+        rename(&mut pu, true, "Projects", "Work").unwrap();
+        let user = pu.sidebar_blocks("").into_iter().find(|b| b.heading == USER_PRESETS).unwrap();
+        assert_eq!(user.folders.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Work", "Audio"], "user folders keep their order of appearance");
+        let work = user.folders.iter().find(|f| f.name == "Work").unwrap();
+        assert_eq!(names_in(&pu, &work.items), ["alpha", "Zed"], "A–Z, ignoring capitals");
+        assert!(pu.list.iter().filter(|p| p.is_builtin()).all(|p| p.category != "Work"), "built-ins untouched");
+        // merging into an existing folder (any capitals) takes that folder's spelling, no prompt
+        rename(&mut pu, true, "Work", "audio").unwrap();
+        let user = pu.sidebar_blocks("").into_iter().find(|b| b.heading == USER_PRESETS).unwrap();
+        assert_eq!(user.folders.len(), 1);
+        assert_eq!(user.folders[0].name, "Audio");
+        assert_eq!(names_in(&pu, &user.folders[0].items), ["alpha", "Other", "Zed"]);
+        // only the capitals change
+        rename(&mut pu, true, "Audio", "AUDIO").unwrap();
+        assert_eq!(pu.list[pu.index_of("u3").unwrap()].category, "AUDIO");
+        // an empty name is refused and nothing changes
+        assert!(rename(&mut pu, true, "AUDIO", "   ").is_err());
+        assert_eq!(pu.list[pu.index_of("u3").unwrap()].category, "AUDIO");
+        // renaming Archive codecs works like any other folder
+        rename(&mut pu, false, "Archive codecs", "Old formats").unwrap();
+        assert!(pu.list.iter().filter(|p| p.id.starts_with("builtin-hevc") || p.id.starts_with("builtin-av1")).all(|p| p.category == "Old formats"));
     }
 
     #[test]

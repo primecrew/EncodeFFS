@@ -640,6 +640,10 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_WIZARD=1              open the Chapter wizard (on a preset with the chapter creator, e.g. Re-encode);
 //                                     FFENC_GUIDE_WIZARD_TEXT=<file> pre-fills the paste box,
 //                                     FFENC_GUIDE_WIZARD_DURATION=<seconds> / FFENC_GUIDE_WIZARD_TRIM=<seconds> stand in for a probed input
+//   FFENC_GUIDE_PIN=<id>[;<id>]       pin these presets to Favorites (e.g. builtin-remux;guide-2)
+//   FFENC_GUIDE_COLLAPSE=<folder>[;<folder>]  start with these Default Presets folders closed (e.g. Audio;Create)
+//   FFENC_GUIDE_RENAME_FOLDER=<name>  open the Rename folder window for that Default Presets folder;
+//                                     FFENC_GUIDE_RENAME_TO=<text> types the new name
 //   FFENC_GUIDE_SCALE=<n>             UI text scale (1 or 1.0 = 100 %; 100 = 100 %)
 
 /// Run the real app for a guide screenshot.
@@ -653,7 +657,20 @@ pub fn run_guide(out: &Path) -> eframe::Result<()> {
     eframe::run_native(
         ffenc::APP_NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(GuideShot { app: super::App::new(cc, None), out, frames: 0, set_up: false, ready_at: None, requested: false, started: std::time::Instant::now(), clicks: None, pressed: None, last_click: None }))),
+        Box::new(move |cc| {
+            let mut app = super::App::new(cc, None);
+            // pinned before the first frame, so the folders below keep their remembered open / closed state
+            for id in std::env::var("FFENC_GUIDE_PIN").unwrap_or_default().split(';').filter(|s| !s.is_empty()) {
+                if let Some(i) = app.pre.index_of(id) {
+                    app.pre.list[i].pinned = true;
+                }
+            }
+            // after App::new: it seeds the remembered section states
+            for name in std::env::var("FFENC_GUIDE_COLLAPSE").unwrap_or_default().split(';').filter(|s| !s.is_empty()) {
+                super::layout::set_section_open(&format!("presets.group:{}:{}", super::presets::DEFAULT_PRESETS, name), false);
+            }
+            Ok(Box::new(GuideShot { app, out, frames: 0, set_up: false, ready_at: None, requested: false, started: std::time::Instant::now(), clicks: None, pressed: None, last_click: None }))
+        }),
     )
 }
 
@@ -727,10 +744,15 @@ impl GuideShot {
         if env("FFENC_GUIDE_USER_PRESETS") == "1" {
             let base = app.pre.list.iter().find(|p| p.id == "builtin-reencode").cloned();
             if let Some(b) = base {
-                let mine = |id: &str, name: &str, pinned: bool, values: serde_json::Value| ffenc::presets::Preset { id: id.into(), name: name.into(), builtin: None, pinned, values, hidden: false, ..b.clone() };
+                let mine = |id: &str, name: &str, pinned: bool, values: serde_json::Value| ffenc::presets::Preset { id: id.into(), name: name.into(), builtin: None, pinned, values, hidden: false, category: String::new(), ..b.clone() };
                 app.pre.list.push(mine("guide-1", "Game clips 1080p (CRF 20)", true, serde_json::json!({"video": {"crf": 20}})));
                 app.pre.list.push(mine("guide-2", "Phone video, 720p", false, serde_json::json!({"resize_height": 720})));
             }
+        }
+        let rename = env("FFENC_GUIDE_RENAME_FOLDER");
+        if !rename.is_empty() {
+            let to = env("FFENC_GUIDE_RENAME_TO");
+            app.pre.dialog = Some(super::presets::Dialog::RenameFolder { user: false, name: if to.is_empty() { rename.clone() } else { to }, old: rename });
         }
         let preset = env("FFENC_GUIDE_PRESET");
         if let Some(i) = app.pre.index_of(&preset) {

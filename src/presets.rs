@@ -65,6 +65,15 @@ pub struct PresetFile {
     /// load, deleted ones stay deleted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known_builtins: Vec<String>,
+    /// Which version of the default sidebar folders this file has been through (0 = none yet).
+    /// A file below [`CATEGORY_DEFAULTS_VERSION`] gets the default folders once on load
+    /// ([`apply_default_categories`]); after that a folder the user clears stays cleared.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub category_defaults: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Built-ins that existed in 0.2.x (files without `known_builtins`).
@@ -100,6 +109,66 @@ pub const BUILTINS: &[(&str, &str, &str, &str)] = &[
 
 /// Sidebar folder the archive-codec built-ins start in (below the others).
 pub const EXPERIMENTAL_GROUP: &str = "Archive codecs";
+/// Default sidebar folders of the built-ins, in the order Default Presets shows them.
+pub const FOLDER_VIDEO: &str = "Video";
+pub const FOLDER_AUDIO: &str = "Audio";
+pub const FOLDER_CREATE: &str = "Create";
+pub const FOLDER_UTILITY: &str = "Utility";
+/// Default folders of the built-ins, first to last. Folders the user made come after these.
+pub const DEFAULT_FOLDER_ORDER: [&str; 5] = [FOLDER_VIDEO, EXPERIMENTAL_GROUP, FOLDER_AUDIO, FOLDER_CREATE, FOLDER_UTILITY];
+/// Bumped when the default folders change, so [`apply_default_categories`] runs once per file.
+pub const CATEGORY_DEFAULTS_VERSION: u32 = 1;
+
+/// The folder a built-in starts in ("" for an unknown id).
+pub fn default_category(id: &str) -> &'static str {
+    match id {
+        "builtin-reencode" | "builtin-batch" | "builtin-frameserve" => FOLDER_VIDEO,
+        "builtin-hevc-game" | "builtin-hevc-camera" | "builtin-av1-game" | "builtin-av1-camera" => EXPERIMENTAL_GROUP,
+        "builtin-join-audio" | "builtin-extract" | "builtin-replace" | "builtin-commentary" | "builtin-mix" => FOLDER_AUDIO,
+        "builtin-slideshow" | "builtin-still" | "builtin-watermark" => FOLDER_CREATE,
+        "builtin-remux" | "builtin-join" | "builtin-addchapters" | "builtin-tracks" | "builtin-subs" | "builtin-custom" => FOLDER_UTILITY,
+        _ => "",
+    }
+}
+
+/// Position of a folder name among [`DEFAULT_FOLDER_ORDER`] (case-insensitive); other names sort after.
+pub fn folder_rank(name: &str) -> usize {
+    DEFAULT_FOLDER_ORDER.iter().position(|f| f.eq_ignore_ascii_case(name.trim())).unwrap_or(DEFAULT_FOLDER_ORDER.len())
+}
+
+/// Case-insensitive "natural" order for preset names: "Take 2" sorts before "Take 10".
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let lower = |s: &str| -> Vec<char> { s.chars().flat_map(|c| c.to_lowercase()).collect() };
+    let (a, b) = (lower(a), lower(b));
+    let digits = |v: &[char], mut i: usize| -> (String, usize) {
+        let start = i;
+        while i < v.len() && v[i].is_ascii_digit() {
+            i += 1;
+        }
+        (v[start..i].iter().collect::<String>().trim_start_matches('0').to_string(), i)
+    };
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
+            let ((da, ni), (db, nj)) = (digits(&a, i), digits(&b, j));
+            let o = da.len().cmp(&db.len()).then_with(|| da.cmp(&db));
+            if o != Ordering::Equal {
+                return o;
+            }
+            i = ni;
+            j = nj;
+        } else {
+            if a[i] != b[j] {
+                return a[i].cmp(&b[j]);
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    (a.len() - i).cmp(&(b.len() - j))
+}
+
 /// Folder name used up to 0.6.0-rc.3; rewritten to [`EXPERIMENTAL_GROUP`] on load.
 pub const EXPERIMENTAL_GROUP_OLD: &str = "Experimental codecs";
 
@@ -132,7 +201,7 @@ pub fn factory(id: &str) -> Option<Preset> {
         builtin: Some(id.into()),
         values: factory_values(id),
         pinned: false,
-        category: if id.starts_with("builtin-hevc-") || id.starts_with("builtin-av1-") { EXPERIMENTAL_GROUP.into() } else { String::new() },
+        category: default_category(id).into(),
         hidden: false,
     })
 }
@@ -177,11 +246,18 @@ pub fn parse(text: &str) -> Result<Vec<Preset>, String> {
 
 /// Like [`parse`], plus the file's `known_builtins` (None for arrays / single presets).
 pub fn parse_file(text: &str) -> Result<(Vec<Preset>, Option<Vec<String>>), String> {
+    parse_file_versioned(text).map(|(l, k, _)| (l, k))
+}
+
+/// [`parse_file`] plus the file's `category_defaults` version (0 for arrays / single presets / old files).
+pub fn parse_file_versioned(text: &str) -> Result<(Vec<Preset>, Option<Vec<String>>, u32), String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("Not valid JSON: {e}"))?;
     let mut known = None;
+    let mut cat_version = 0;
     let list: Vec<Preset> = if v.get("presets").is_some() {
         let f = serde_json::from_value::<PresetFile>(v).map_err(|e| format!("Not a presets file: {e}"))?;
         known = Some(f.known_builtins);
+        cat_version = f.category_defaults;
         f.presets
     } else if v.is_array() {
         serde_json::from_value(v).map_err(|e| format!("Not a list of presets: {e}"))?
@@ -193,7 +269,7 @@ pub fn parse_file(text: &str) -> Result<(Vec<Preset>, Option<Vec<String>>), Stri
             return Err(format!("Preset \"{}\" has no type", p.name));
         }
     }
-    Ok((list, known))
+    Ok((list, known, cat_version))
 }
 
 pub fn to_json(list: &[Preset]) -> String {
@@ -203,6 +279,7 @@ pub fn to_json(list: &[Preset]) -> String {
         ffmpeg_encoder_presets: FORMAT_VERSION,
         presets,
         known_builtins: BUILTINS.iter().map(|b| b.0.to_string()).collect(),
+        category_defaults: CATEGORY_DEFAULTS_VERSION,
     })
     .unwrap_or_default()
 }
@@ -306,6 +383,29 @@ pub fn migrate_experimental_group(list: &mut [Preset]) -> Vec<String> {
     }
 }
 
+/// Give built-ins that have no folder their default one, once per file: only when the file is
+/// older than [`CATEGORY_DEFAULTS_VERSION`]. A built-in the user already put in a folder (any
+/// folder, including "Archive codecs") keeps it. Once the file has been saved by this version,
+/// a built-in the user moved back to "no folder" stays there.
+pub fn apply_default_categories(list: &mut [Preset], file_version: u32) -> Vec<String> {
+    if file_version >= CATEGORY_DEFAULTS_VERSION {
+        return vec![];
+    }
+    let mut n = 0usize;
+    for p in list.iter_mut().filter(|p| p.is_builtin() && p.category.trim().is_empty()) {
+        let c = default_category(&p.id);
+        if !c.is_empty() {
+            p.category = c.to_string();
+            n += 1;
+        }
+    }
+    if n == 0 {
+        vec![]
+    } else {
+        vec![format!("Put the built-in presets into folders (Video, Audio, Create, Utility, Archive codecs): {n} preset(s).")]
+    }
+}
+
 pub fn load_from(path: &Path) -> (Vec<Preset>, Option<String>) {
     let (l, notes) = load_from_with(path, &differs_raw);
     (l, notes.into_iter().find(|n| n.contains("unreadable")))
@@ -315,10 +415,11 @@ pub fn load_from(path: &Path) -> (Vec<Preset>, Option<String>) {
 pub fn load_from_with(path: &Path, differs: &dyn Fn(&Preset) -> bool) -> (Vec<Preset>, Vec<String>) {
     match std::fs::read_to_string(path) {
         Err(_) => (factory_all(), vec![]),
-        Ok(t) => match parse_file(&t) {
-            Ok((mut l, known)) => {
+        Ok(t) => match parse_file_versioned(&t) {
+            Ok((mut l, known, cat_version)) => {
                 let mut notes = migrate_experimental_group(&mut l);
                 notes.extend(enforce_builtins(&mut l, &known.unwrap_or_default(), differs));
+                notes.extend(apply_default_categories(&mut l, cat_version));
                 (l, notes)
             }
             Err(e) => {
@@ -439,7 +540,7 @@ mod tests {
         let f = factory_all();
         assert_eq!(f.len(), BUILTINS.len());
         assert!(f.iter().all(|p| p.builtin.as_deref() == Some(p.id.as_str())));
-        assert!(f.iter().filter(|p| p.id != "builtin-addchapters" && p.category.is_empty()).all(|p| p.values.is_null()));
+        assert!(f.iter().filter(|p| p.id != "builtin-addchapters" && p.category != EXPERIMENTAL_GROUP).all(|p| p.values.is_null()));
         assert_eq!(f.iter().filter(|p| p.category == EXPERIMENTAL_GROUP).count(), 4);
         assert_eq!(factory("builtin-addchapters").unwrap().values["container"], "same");
         let ids: std::collections::HashSet<_> = f.iter().map(|p| p.id.clone()).collect();
@@ -623,5 +724,99 @@ mod tests {
     fn paths() {
         assert_eq!(presets_path_for(&Path::new("/x").join(crate::settings::PORTABLE_FILE)), PathBuf::from("/x").join(PORTABLE_PRESETS_FILE));
         assert_eq!(presets_path_for(Path::new("/r/FFmpegEncoder/settings.json")), PathBuf::from("/r/FFmpegEncoder/presets.json"));
+    }
+
+    #[test]
+    fn built_ins_have_the_agreed_default_folders() {
+        let folder = |name: &str| -> Vec<&str> {
+            let mut v: Vec<&str> = BUILTINS.iter().filter(|b| factory(b.0).unwrap().category == name).map(|b| b.2).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(folder("Video"), ["Batch re-encode folder", "Frameserver (AviSynth script)", "Re-encode video"]);
+        assert_eq!(folder(EXPERIMENTAL_GROUP).len(), 4);
+        assert_eq!(folder("Audio"), ["Add Additional Audio Track", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)", "Replace primary audio with WAV"]);
+        assert_eq!(folder("Create"), ["Add Watermark", "Create Slideshow", "MP4 from still image"]);
+        assert_eq!(folder("Utility"), ["Add chapters (no re-encode)", "Audio & subtitles", "Copy subtitle tracks", "Custom pipeline", "Join / stitch files", "Remux"]);
+        assert!(factory_all().iter().all(|p| !p.category.is_empty()), "every built-in starts in a folder");
+        assert_eq!(DEFAULT_FOLDER_ORDER, ["Video", "Archive codecs", "Audio", "Create", "Utility"]);
+        assert!(folder_rank("video") < folder_rank("Archive codecs") && folder_rank("Create") < folder_rank("Utility") && folder_rank("Utility") < folder_rank("Mine"));
+    }
+
+    #[test]
+    fn names_sort_a_to_z_with_natural_numbers() {
+        let mut v = vec!["zebra", "Apple", "take 10", "Take 2", "apple pie", "Banana", "take 02b"];
+        v.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(v, ["Apple", "apple pie", "Banana", "Take 2", "take 02b", "take 10", "zebra"]);
+        assert_eq!(natural_cmp("abc", "ABC"), std::cmp::Ordering::Equal);
+    }
+
+    /// A presets file as 1.4.0 wrote it: no `category_defaults`, built-ins without folders (except Archive).
+    fn old_file(dir: &Path, edit: &dyn Fn(&mut Vec<Preset>)) -> PathBuf {
+        let mut list = factory_all();
+        for p in list.iter_mut() {
+            if p.category != EXPERIMENTAL_GROUP {
+                p.category.clear();
+            }
+        }
+        edit(&mut list);
+        let mut v: Value = serde_json::from_str(&to_json(&list)).unwrap();
+        v.as_object_mut().unwrap().remove("category_defaults");
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join("presets.json");
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        path
+    }
+
+    #[test]
+    fn default_folders_are_given_once_to_untouched_built_ins() {
+        let dir = std::env::temp_dir().join(format!("pre_{}", crate::util::unique_id()));
+        let path = old_file(&dir, &|l| {
+            let i = |l: &Vec<Preset>, id: &str| l.iter().position(|p| p.id == id).unwrap();
+            let (a, b, c, d) = (i(l, "builtin-mix"), i(l, "builtin-remux"), i(l, "builtin-slideshow"), i(l, "builtin-custom"));
+            l[a].category = "My audio".into(); // the user's own folder: kept
+            l[b].pinned = true; // favorite: stays a favorite, still gets its folder
+            l[c].hidden = true; // hidden stays hidden
+            l[d].category = "Utility stuff".into();
+        });
+        let (l, notes) = load_from_with(&path, &differs_raw);
+        let get = |id: &str| l.iter().find(|p| p.id == id).unwrap();
+        assert_eq!(get("builtin-reencode").category, "Video");
+        assert_eq!(get("builtin-join-audio").category, "Audio");
+        assert_eq!(get("builtin-hevc-game").category, EXPERIMENTAL_GROUP);
+        assert_eq!(get("builtin-mix").category, "My audio", "a folder the user chose is kept");
+        assert_eq!(get("builtin-custom").category, "Utility stuff");
+        assert!(get("builtin-remux").pinned && get("builtin-remux").category == "Utility");
+        assert!(get("builtin-slideshow").hidden && get("builtin-slideshow").category == "Create");
+        assert!(notes.iter().any(|n| n.contains("folders")), "a note makes the app save the file");
+        // saved by this version: the marker is there, so a later "no folder" is respected
+        let mut l2 = l.clone();
+        l2.iter_mut().find(|p| p.id == "builtin-reencode").unwrap().category.clear();
+        save_to(&path, &l2).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("category_defaults"));
+        let (l3, notes) = load_from_with(&path, &differs_raw);
+        assert_eq!(l3.iter().find(|p| p.id == "builtin-reencode").unwrap().category, "", "cleared on purpose, stays cleared");
+        assert!(!notes.iter().any(|n| n.contains("folders")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_built_in_in_an_old_file_and_a_fresh_install_start_in_their_folder() {
+        // fresh install
+        assert!(factory_all().iter().all(|p| p.category == default_category(&p.id)));
+        // an older file that has not heard of Join audio files: it is added visible, in Audio
+        let dir = std::env::temp_dir().join(format!("pre_{}", crate::util::unique_id()));
+        let path = old_file(&dir, &|l| l.retain(|p| p.id != "builtin-join-audio"));
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        v["known_builtins"].as_array_mut().unwrap().retain(|k| k != "builtin-join-audio");
+        std::fs::write(&path, v.to_string()).unwrap();
+        let (l, _) = load_from_with(&path, &differs_raw);
+        let j = l.iter().find(|p| p.id == "builtin-join-audio").unwrap();
+        assert!(!j.hidden && j.category == "Audio");
+        // no matching version = zero migration work for an already-current file
+        let mut again = l.clone();
+        assert!(apply_default_categories(&mut again, CATEGORY_DEFAULTS_VERSION).is_empty());
+        assert!(apply_default_categories(&mut again, 0).is_empty(), "nothing left to change");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
