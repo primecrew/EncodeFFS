@@ -5,10 +5,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, RichText};
+use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{default_audio, default_video, restore, Ctx, Mode, Plan};
+use crate::ui::intake::{self, FileList};
 use crate::ui::common::*;
 use crate::ui::option_tips;
 use crate::ui::picture::{self, PicSource, PictureRt};
@@ -74,6 +75,14 @@ enum Probe {
     Done(Result<MediaInfo, String>),
 }
 
+/// The finished probe of `f`, if there is one yet.
+fn probed<'a>(probes: &'a HashMap<PathBuf, Probe>, f: &str) -> Option<&'a Result<MediaInfo, String>> {
+    match probes.get(Path::new(f)) {
+        Some(Probe::Done(r)) => Some(r),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub struct WatermarkMode {
     st: State,
@@ -82,15 +91,7 @@ pub struct WatermarkMode {
 }
 
 impl WatermarkMode {
-    fn add(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
-        for p in paths {
-            let sp = s(&p);
-            if p.is_file() && is_video_accept(&p) && !self.st.files.contains(&sp) {
-                self.st.files.push(sp);
-            }
-        }
-    }
-    fn poll(&mut self, cx: &Ctx) {
+        fn poll(&mut self, cx: &Ctx) {
         for f in &self.st.files {
             let p = PathBuf::from(f);
             match self.probes.get(&p) {
@@ -113,14 +114,8 @@ impl WatermarkMode {
             }
         }
     }
-    fn info(&self, f: &str) -> Option<&Result<MediaInfo, String>> {
-        match self.probes.get(Path::new(f)) {
-            Some(Probe::Done(r)) => Some(r),
-            _ => None,
-        }
-    }
     fn sources(&self) -> Vec<PicSource> {
-        self.st.files.iter().filter_map(|f| self.info(f).and_then(|r| r.as_ref().ok()).and_then(|i| PicSource::from_info(Path::new(f), i))).collect()
+        self.st.files.iter().filter_map(|f| probed(&self.probes, f).and_then(|r| r.as_ref().ok()).and_then(|i| PicSource::from_info(Path::new(f), i))).collect()
     }
     fn output_for(&self, input: &Path) -> Result<PathBuf, String> {
         let ext = if self.st.container == "auto" { reencode::default_output_ext(input).to_string() } else { self.st.container.clone() };
@@ -146,69 +141,24 @@ impl Mode for WatermarkMode {
     fn ui(&mut self, ui: &mut egui::Ui, cx: &Ctx) {
         self.poll(cx);
         self.st.picture.watermark.enabled = true;
-        let hovering = files_hovering(ui.ctx());
 
         // ---- 1. videos
-        section(ui, "1. Videos");
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Add files…").clicked() {
-                let mut d = rfd::FileDialog::new().add_filter(ffenc::util::VIDEO_FILTER_NAME, ANY_VIDEO_EXTS).add_filter("All files", &["*"]);
-                if !cx.settings.input_folder.is_empty() {
-                    d = d.set_directory(&cx.settings.input_folder);
-                }
-                if let Some(mut v) = d.pick_files() {
-                    ffenc::util::natural_sort_paths(&mut v);
-                    self.add(v);
-                }
-            }
-            if ui.button("Add folder…").clicked() {
-                if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                    self.add(ffenc::util::expand_dropped(&[d]));
-                }
-            }
-            if ui.add_enabled(!self.st.files.is_empty(), egui::Button::new("Clear")).clicked() {
-                self.st.files.clear();
-            }
-        });
-        let frame = egui::Frame::group(ui.style()).inner_margin(6.0);
-        let out = frame.show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            if self.st.files.is_empty() {
-                ui.add_space(12.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("Drop videos or a folder here, or use Add files…").size(15.0));
-                    hint(ui, "Drop an image here to use it as the watermark.");
-                });
-                ui.add_space(12.0);
-                return;
-            }
-            let mut remove = None;
-            egui::ScrollArea::vertical().max_height(180.0).id_salt("wm_files").show(ui, |ui| {
-                for (i, f) in self.st.files.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        if icon_button(ui, true, "✖", &format!("Remove file {} from the list", i + 1)).clicked() {
-                            remove = Some(i);
-                        }
-                        ui.label(Path::new(f).file_name().unwrap_or_default().to_string_lossy()).on_hover_text(f);
-                        match self.info(f) {
-                            Some(Ok(info)) => hint(ui, describe_video(info)),
-                            Some(Err(e)) => {
-                                ui.colored_label(crate::ui::theme::c().err, e);
-                            }
-                            None => {
-                                ui.spinner();
-                            }
-                        }
-                    });
+        FileList::new("wm_files", "1. Videos", ffenc::util::VIDEO_FILTER_NAME, ANY_VIDEO_EXTS, is_video_accept)
+            .empty("Drop videos or a folder here, or use Add files…", "Drop an image here to use it as the watermark.")
+            .start_dir(&cx.settings.input_folder)
+            .compact()
+            .show(ui, &mut self.st.files, |ui, f| {
+                intake::file_name(ui, f);
+                match probed(&self.probes, f) {
+                    Some(Ok(info)) => hint(ui, describe_video(info)),
+                    Some(Err(e)) => {
+                        ui.colored_label(crate::ui::theme::c().err, e);
+                    }
+                    None => {
+                        ui.spinner();
+                    }
                 }
             });
-            if let Some(i) = remove {
-                self.st.files.remove(i);
-            }
-        });
-        if hovering {
-            paint_drop_target(ui, out.response.rect);
-        }
 
         let srcs = self.sources();
         // ---- 2. watermark (the editor is this preset's own screen)
@@ -254,7 +204,7 @@ impl Mode for WatermarkMode {
         });
         section(ui, "5. Output");
         egui::Grid::new("wm_o").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            folder_row_nodrop(ui, "wm_out", "Output folder", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, "(same as source folder)");
+            folder_row(ui, "wm_out", "Output folder", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, "(same as source folder)");
             crate::ui::common::row_label(ui, "Name suffix");
             ui.text_edit_singleline(&mut st.suffix);
             ui.end_row();
@@ -288,7 +238,7 @@ impl Mode for WatermarkMode {
         for f in &st.files {
             let input = PathBuf::from(f);
             let name = input.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let info = match self.info(f) {
+            let info = match probed(&self.probes, f) {
                 Some(Ok(i)) => i,
                 Some(Err(e)) => return Err(format!("{name}: {e}")),
                 None => return Err(format!("{name}: still probing, try again in a moment")),
@@ -333,9 +283,7 @@ impl Mode for WatermarkMode {
     }
 
     fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {
-        let mut v: Vec<PathBuf> = paths.iter().filter(|p| is_video_accept(p)).cloned().collect();
-        ffenc::util::natural_sort_paths(&mut v);
-        self.add(v);
+        intake::add_dropped(&mut self.st.files, paths, is_video_accept);
         if let Some(img) = paths.iter().find(|p| has_ext(p, picture::WM_IMAGE_EXTS)) {
             self.st.picture.watermark.image = s(img);
         }

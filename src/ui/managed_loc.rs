@@ -94,7 +94,7 @@ impl ManagedLocUi {
         });
         egui::Grid::new("set_mloc").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             let start = cur.to_string_lossy().into_owned();
-            common::path_row_nodrop(ui, "New location", &mut self.input, common::Pick::Folder, &start);
+            common::folder_path_row(ui, "New location", &mut self.input, &start);
         });
         let busy = self.busy();
         let can = blocked.is_none() && !busy && self.ask.is_none();

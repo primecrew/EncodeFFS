@@ -139,12 +139,6 @@ pub fn describe_audio(i: &MediaInfo) -> String {
     }
 }
 
-#[derive(Clone, Copy)]
-pub enum Pick<'a> {
-    File(&'a str, &'a [&'a str]),
-    Folder,
-}
-
 fn start_dir(current: &str, fallback: &str) -> Option<PathBuf> {
     let c = PathBuf::from(current.trim());
     let d = if c.is_dir() { Some(c) } else { c.parent().map(|p| p.to_path_buf()).filter(|p| p.is_dir()) };
@@ -168,7 +162,7 @@ pub fn last_input_dir() -> String {
 
 /// Where Browse… for an input file opens: the box's own folder when it has a path, else the
 /// last-used input folder if it still exists, else the Settings input folder.
-fn file_start_dir(current: &str, last: &str, fallback: &str) -> Option<PathBuf> {
+pub(crate) fn file_start_dir(current: &str, last: &str, fallback: &str) -> Option<PathBuf> {
     let last = last.trim();
     let fb = if !last.is_empty() && std::path::Path::new(last).is_dir() { last } else { fallback };
     start_dir(current, fb)
@@ -239,93 +233,17 @@ pub fn paint_drop_target(ui: &Ui, rect: egui::Rect) {
     ui.painter().rect(rect.expand(2.0), 4.0, c.gamma_multiply(0.10), egui::Stroke::new(3.0_f32, c), egui::StrokeKind::Outside);
 }
 
-/// Label + text field + Browse button. The field is a drop target: it is
-/// highlighted while files are dragged over the window (the drop itself is
-/// routed by the window to the active preset). Returns true when the value changed.
-pub fn path_row(ui: &mut Ui, label: &str, value: &mut String, pick: Pick, fallback_dir: &str) -> bool {
-    path_row_impl(ui, label, value, pick, fallback_dir, true)
-}
-
-/// Like [`path_row`] but not a drop target (output folders, settings).
-pub fn path_row_nodrop(ui: &mut Ui, label: &str, value: &mut String, pick: Pick, fallback_dir: &str) -> bool {
-    path_row_impl(ui, label, value, pick, fallback_dir, false)
-}
-
-pub const FOLDER_RECENT_HELP: &str = "The Settings default folder is first, then folders you used recently, newest first. Pick one, or Browse. Missing recent folders are left out of the list.";
-pub const FOLDER_OUTPUT_BLANK_HELP: &str = "Leave this blank to write into the same folder as the source.";
-
-/// Folder field with a Recent drop-down (Settings default first, then recents).
-/// `empty_hint` is shown in the empty text field (for example "(same as source folder)").
-pub fn folder_row(ui: &mut Ui, id: &str, label: &str, value: &mut String, default_folder: &str, recents: &[String], droppable: bool, empty_hint: &str) -> bool {
-    folder_row_impl(ui, id, label, value, default_folder, recents, droppable, empty_hint)
-}
-
-pub fn folder_row_nodrop(ui: &mut Ui, id: &str, label: &str, value: &mut String, default_folder: &str, recents: &[String], empty_hint: &str) -> bool {
-    folder_row_impl(ui, id, label, value, default_folder, recents, false, empty_hint)
-}
-
-/// Width a plain button with `text` takes in `ui`, plus the spacing before it and the text
-/// field's own frame margin (a TextEdit is `desired_width` plus 4 points on each side).
-fn button_room(ui: &Ui, text: &str) -> f32 {
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let w = ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE).size().x);
-    w + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x + 8.0
-}
-
-/// Room for the "Recent" drop-down (120 wide) and the spacing before it.
-fn combo_room(ui: &Ui) -> f32 {
-    120.0 + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
-}
-
-fn folder_row_impl(ui: &mut Ui, id: &str, label: &str, value: &mut String, default_folder: &str, recents: &[String], droppable: bool, empty_hint: &str) -> bool {
-    use ffenc::recent_folders;
+/// Label + text field + Browse button for a plain folder setting (Settings, extract folder).
+/// Not a drop target: files and folders the user brings in go through [`crate::ui::intake`].
+pub fn folder_path_row(ui: &mut Ui, label: &str, value: &mut String, fallback_dir: &str) -> bool {
     let mut changed = false;
     row_label(ui, label);
     ui.horizontal(|ui| {
-        // the field takes what's left after Recent and Browse…, so they stay inside the panel
-        let w = (ui.available_width() - combo_room(ui) - button_room(ui, "Browse…")).max(80.0);
-        let mut te = egui::TextEdit::singleline(value).desired_width(w);
-        let hint = if empty_hint.is_empty() {
-            if droppable { "Drop a folder here, or Browse…".to_string() } else { String::new() }
-        } else {
-            empty_hint.to_string()
-        };
-        if !hint.is_empty() {
-            te = te.hint_text(hint);
-        }
-        let r = ui.add(te);
-        changed |= r.changed();
-        let r = if empty_hint.contains("same as source") {
-            hover_tip(r, FOLDER_OUTPUT_BLANK_HELP)
-        } else {
-            r
-        };
-        if droppable && files_hovering(ui.ctx()) {
-            paint_drop_target(ui, r.rect);
-        }
-        let entries = recent_folders::menu_entries(default_folder, recents, |p| std::path::Path::new(p).is_dir());
-        let combo = egui::ComboBox::from_id_salt(id).width(120.0).selected_text("Recent");
-        let resp = combo.show_ui(ui, |ui| {
-            if entries.is_empty() {
-                ui.label(RichText::new("No recent folders").weak());
-            }
-            for (i, p) in entries.iter().enumerate() {
-                let chosen = recent_folders::folder_key(value) == recent_folders::folder_key(p);
-                let label = if i == 0 && !default_folder.trim().is_empty() && recent_folders::folder_key(p) == recent_folders::folder_key(default_folder) {
-                    format!("{p}  (default)")
-                } else {
-                    p.clone()
-                };
-                if ui.selectable_label(chosen, label).clicked() {
-                    *value = p.clone();
-                    changed = true;
-                }
-            }
-        }).response;
-        hover_tip(named(resp, egui::WidgetType::ComboBox, "Recent folders"), FOLDER_RECENT_HELP);
+        let w = (ui.available_width() - button_room(ui, "Browse…")).max(80.0);
+        changed |= ui.add(egui::TextEdit::singleline(value).desired_width(w)).changed();
         if ui.button("Browse…").clicked() {
             let mut d = rfd::FileDialog::new();
-            if let Some(s) = recent_folders::browse_dir(value, default_folder, recents, |p| std::path::Path::new(p).is_dir()) {
+            if let Some(s) = start_dir(value, fallback_dir) {
                 d = d.set_directory(s);
             }
             if let Some(p) = d.pick_folder() {
@@ -338,49 +256,91 @@ fn folder_row_impl(ui: &mut Ui, id: &str, label: &str, value: &mut String, defau
     changed
 }
 
-fn path_row_impl(ui: &mut Ui, label: &str, value: &mut String, pick: Pick, fallback_dir: &str, droppable: bool) -> bool {
+pub const FOLDER_RECENT_HELP: &str = "The Settings default folder is first, then folders you used recently, newest first. Pick one, or Browse. Missing recent folders are left out of the list.";
+pub const FOLDER_OUTPUT_BLANK_HELP: &str = "Leave this blank to write into the same folder as the source.";
+
+/// Folder field with a Recent drop-down (Settings default first, then recents).
+/// `empty_hint` is shown in the empty text field (for example "(same as source folder)").
+/// For an input folder the user can also drop onto, use [`crate::ui::intake::Slot::folder`].
+pub fn folder_row(ui: &mut Ui, id: &str, label: &str, value: &mut String, default_folder: &str, recents: &[String], empty_hint: &str) -> bool {
     let mut changed = false;
     row_label(ui, label);
     ui.horizontal(|ui| {
-        let w = (ui.available_width() - button_room(ui, "Browse…")).max(80.0);
+        // the field takes what's left after Recent and Browse…, so they stay inside the panel
+        let w = (ui.available_width() - combo_room(ui) - button_room(ui, "Browse…")).max(80.0);
         let mut te = egui::TextEdit::singleline(value).desired_width(w);
-        if droppable {
-            te = te.hint_text(match pick {
-                Pick::File(..) => "Drop a file here, or Browse…",
-                Pick::Folder => "Drop a folder here, or Browse…",
-            });
+        if !empty_hint.is_empty() {
+            te = te.hint_text(empty_hint);
         }
         let r = ui.add(te);
         changed |= r.changed();
-        if droppable && files_hovering(ui.ctx()) {
-            paint_drop_target(ui, r.rect);
+        if empty_hint.contains("same as source") {
+            hover_tip(r, FOLDER_OUTPUT_BLANK_HELP);
         }
-        if ui.button("Browse…").clicked() {
-            let mut d = rfd::FileDialog::new();
-            let start = match pick {
-                Pick::File(..) => file_start_dir(value, &last_input_dir(), fallback_dir),
-                Pick::Folder => start_dir(value, fallback_dir),
+        changed |= recent_combo(ui, id, value, default_folder, recents);
+        changed |= browse_folder_button(ui, value, default_folder, recents);
+    });
+    ui.end_row();
+    changed
+}
+
+/// The "Recent" drop-down of a folder field: Settings default first, then recents.
+/// Returns true when the user picked a folder.
+pub fn recent_combo(ui: &mut Ui, id: &str, value: &mut String, default_folder: &str, recents: &[String]) -> bool {
+    use ffenc::recent_folders;
+    let mut changed = false;
+    let entries = recent_folders::menu_entries(default_folder, recents, |p| std::path::Path::new(p).is_dir());
+    let combo = egui::ComboBox::from_id_salt(id).width(120.0).selected_text("Recent");
+    let resp = combo.show_ui(ui, |ui| {
+        if entries.is_empty() {
+            ui.label(RichText::new("No recent folders").weak());
+        }
+        for (i, p) in entries.iter().enumerate() {
+            let chosen = recent_folders::folder_key(value) == recent_folders::folder_key(p);
+            let label = if i == 0 && !default_folder.trim().is_empty() && recent_folders::folder_key(p) == recent_folders::folder_key(default_folder) {
+                format!("{p}  (default)")
+            } else {
+                p.clone()
             };
-            if let Some(s) = start {
-                d = d.set_directory(s);
-            }
-            let picked = match pick {
-                Pick::File(name, exts) => d.add_filter(name, exts).add_filter("All files", &["*"]).pick_file(),
-                Pick::Folder => d.pick_folder(),
-            };
-            if let Some(p) = picked {
-                *value = p.to_string_lossy().into_owned();
+            if ui.selectable_label(chosen, label).clicked() {
+                *value = p.clone();
                 changed = true;
             }
         }
-    });
-    if changed && matches!(pick, Pick::File(..)) {
-        if let Some(dir) = std::path::Path::new(value.trim()).parent().filter(|d| d.is_dir()) {
-            remember_input_dir(&dir.to_string_lossy());
-        }
-    }
-    ui.end_row();
+    }).response;
+    hover_tip(named(resp, egui::WidgetType::ComboBox, "Recent folders"), FOLDER_RECENT_HELP);
     changed
+}
+
+/// "Browse…" button of a folder field (starts in the field's folder, else the default or a recent one).
+pub fn browse_folder_button(ui: &mut Ui, value: &mut String, default_folder: &str, recents: &[String]) -> bool {
+    if !ui.button("Browse…").clicked() {
+        return false;
+    }
+    let mut d = rfd::FileDialog::new();
+    if let Some(s) = ffenc::recent_folders::browse_dir(value, default_folder, recents, |p| std::path::Path::new(p).is_dir()) {
+        d = d.set_directory(s);
+    }
+    match d.pick_folder() {
+        Some(p) => {
+            *value = p.to_string_lossy().into_owned();
+            true
+        }
+        None => false,
+    }
+}
+
+/// Width a plain button with `text` takes in `ui`, plus the spacing before it and the text
+/// field's own frame margin (a TextEdit is `desired_width` plus 4 points on each side).
+pub(crate) fn button_room(ui: &Ui, text: &str) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let w = ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE).size().x);
+    w + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x + 8.0
+}
+
+/// Room for the "Recent" drop-down (120 wide) and the spacing before it.
+pub(crate) fn combo_room(ui: &Ui) -> f32 {
+    120.0 + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
 }
 
 pub const OUTPUT_BLANK_HINT: &str = "(same as source folder)";
@@ -388,7 +348,7 @@ pub const OUTPUT_BLANK_HINT: &str = "(same as source folder)";
 /// Output folder + file name rows. The output folder starts blank (= same folder as
 /// the source) and has a Recent drop-down (Settings default folder, then recents).
 pub fn output_rows(ui: &mut Ui, id: &str, dir: &mut String, name: &mut String, default_folder: &str, recents: &[String]) {
-    folder_row_nodrop(ui, id, "Output folder", dir, default_folder, recents, OUTPUT_BLANK_HINT);
+    folder_row(ui, id, "Output folder", dir, default_folder, recents, OUTPUT_BLANK_HINT);
     row_label(ui, "Output file name");
     ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
     ui.end_row();

@@ -6,6 +6,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{default_audio, restore, Ctx, Mode, Plan};
+use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use ffenc::cmd::codecs::VideoCodec;
 use ffenc::cmd::common::{AudioEncode, VideoEncode};
@@ -89,14 +90,11 @@ impl Mode for StillMode {
         let st = &mut self.st;
         self.probe.update(cx.egui, cx.ffprobe, &st.audio);
         egui::Grid::new("m2").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if path_row(ui, "Image", &mut st.image, Pick::File("Image", IMAGE_EXTS), &cx.settings.input_folder) {
+            if Slot::file("image", "Image", "an image", "Image", IMAGE_EXTS, &cx.settings.input_folder).show(ui, &mut st.image, |_| {}) {
                 let p = PathBuf::from(st.image.trim());
                 set_image(st, &p);
             }
-            path_row(ui, "Audio", &mut st.audio, Pick::File("Audio", AUDIO_EXTS), &cx.settings.input_folder);
-            ui.label("");
-            self.probe.status_ui(ui, describe_audio);
-            ui.end_row();
+            Slot::audio("audio", "Audio", AUDIO_EXTS, &cx.settings.input_folder).show(ui, &mut st.audio, |ui| self.probe.status_ui(ui, describe_audio));
             crate::ui::common::row_label_tip(ui, "Duration", crate::ui::common::TIME_FORMATS);
             ui.horizontal_wrapped(|ui| {
                 let ad = self.probe.info().and_then(|i| i.any_duration());

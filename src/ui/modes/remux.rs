@@ -7,6 +7,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{restore, Ctx, Mode, Plan};
+use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use ffenc::cmd::remux::{self, Container};
 use ffenc::ffmpeg::probe::{self, MediaInfo};
@@ -156,10 +157,10 @@ impl Mode for RemuxMode {
         self.poll_probes(cx);
         let mut refresh = false;
         egui::Grid::new("m9").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if folder_row(ui, "remux_src", "Source folder", &mut self.st.src_dir, &cx.settings.input_folder, &cx.settings.recent_folders, true, "") && PathBuf::from(self.st.src_dir.trim()).is_dir() {
+            if Slot::folder("src_dir", "Source folder", &cx.settings.input_folder, &cx.settings.recent_folders).show(ui, &mut self.st.src_dir, |_| {}) && PathBuf::from(self.st.src_dir.trim()).is_dir() {
                 refresh = true;
             }
-            folder_row_nodrop(ui, "remux_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, "(same as source folder)");
+            folder_row(ui, "remux_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, "(same as source folder)");
             crate::ui::common::row_label(ui, "Output container");
             ui.horizontal(|ui| {
                 for c in Container::ALL {
@@ -177,7 +178,7 @@ impl Mode for RemuxMode {
             }
             if ui.button("Add files…").clicked() {
                 let (label, exts) = remux::INPUT_FILTER;
-                if let Some(v) = rfd::FileDialog::new().add_filter(label, exts).add_filter("All files", &["*"]).pick_files() {
+                if let Some(v) = crate::ui::intake::pick_files(label, exts, &cx.settings.input_folder) {
                     self.add_files(v);
                 }
             }

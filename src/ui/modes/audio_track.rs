@@ -7,13 +7,14 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{default_audio, restore, Ctx, Mode, Plan};
+use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use ffenc::cmd::audio_track::{self, AudioTrackMode, AudioTrackParams};
 use ffenc::cmd::common::AudioEncode;
 use ffenc::cmd::reencode::is_mp4_like;
 use ffenc::ffmpeg::runner::JobSpec;
 use ffenc::settings::Settings;
-use ffenc::util::{stem, ANY_AUDIO_EXTS, VIDEO_EXTS};
+use ffenc::util::{stem, ANY_AUDIO_EXTS};
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -96,17 +97,11 @@ impl Mode for AudioTrackModeUi {
         self.aprobe.update(cx.egui, cx.ffprobe, &self.st.audio_file);
         let st = &mut self.st;
         egui::Grid::new("m3").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if path_row(ui, "Video", &mut st.video, Pick::File(ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS), &cx.settings.input_folder) {
+            if Slot::video("video", "Video", &cx.settings.input_folder).show(ui, &mut st.video, |ui| self.vprobe.status_ui(ui, describe_video)) {
                 let p = PathBuf::from(st.video.trim());
                 set_video(st, &p);
             }
-            ui.label("");
-            self.vprobe.status_ui(ui, describe_video);
-            ui.end_row();
-            path_row(ui, "New audio", &mut st.audio_file, Pick::File("Audio", ANY_AUDIO_EXTS), &cx.settings.input_folder);
-            ui.label("");
-            self.aprobe.status_ui(ui, describe_audio);
-            ui.end_row();
+            Slot::audio("audio", "New audio", ANY_AUDIO_EXTS, &cx.settings.input_folder).show(ui, &mut st.audio_file, |ui| self.aprobe.status_ui(ui, describe_audio));
             crate::ui::common::row_label(ui, "Original audio");
             ui.horizontal(|ui| {
                 ui.radio_value(&mut st.mode, AudioTrackMode::Keep, "Keep the original audio tracks")

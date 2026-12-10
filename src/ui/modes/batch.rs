@@ -6,6 +6,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{default_audio, default_video, restore, Ctx, Mode, Plan};
+use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use crate::ui::option_tips;
 use ffenc::cmd::batch::{self, BatchInput, BatchSettings};
@@ -117,7 +118,7 @@ impl Mode for BatchMode {
         }
         let mut rescan = false;
         egui::Grid::new("m7").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if folder_row(ui, "batch_in", "Input folder", &mut self.st.in_dir, &cx.settings.input_folder, &cx.settings.recent_folders, true, "") {
+            if Slot::folder("in_dir", "Input folder", &cx.settings.input_folder, &cx.settings.recent_folders).show(ui, &mut self.st.in_dir, |_| {}) {
                 rescan = PathBuf::from(self.st.in_dir.trim()).is_dir();
             }
             ui.label("");
@@ -135,7 +136,7 @@ impl Mode for BatchMode {
                 }
             });
             ui.end_row();
-            folder_row_nodrop(ui, "batch_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
+            folder_row(ui, "batch_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
         });
         if rescan {
             self.start_scan(cx);

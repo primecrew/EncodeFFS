@@ -6,6 +6,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{default_audio, default_video, restore, Ctx, Mode, Plan};
+use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use ffenc::cmd::chapters::{self, ChapterMode, ManualChapter};
 use crate::ui::chapter_creator::{ChapterCreator, Source, Spec};
@@ -14,7 +15,7 @@ use ffenc::cmd::common::*;
 use ffenc::cmd::reencode::{self, ReencodeParams};
 use ffenc::ffmpeg::runner::JobSpec;
 use ffenc::settings::Settings;
-use ffenc::util::{stem, VIDEO_EXTS};
+use ffenc::util::stem;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -135,12 +136,9 @@ impl Mode for ReencodeMode {
         let summary = self.probe.info().and_then(|i| i.video_summary().ok());
         let pic_srcs: Vec<crate::ui::picture::PicSource> = self.probe.info().and_then(|i| crate::ui::picture::PicSource::from_info(std::path::Path::new(st.input.trim()), i)).into_iter().collect();
         egui::Grid::new("m1").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if path_row(ui, "Input video", &mut st.input, Pick::File(ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS), &cx.settings.input_folder) {
+            if Slot::video("input", "Input video", &cx.settings.input_folder).show(ui, &mut st.input, |ui| self.probe.status_ui(ui, describe_video)) {
                 st.regen_name();
             }
-            ui.label("");
-            self.probe.status_ui(ui, describe_video);
-            ui.end_row();
 
             crate::ui::common::row_label_tip(ui, "Duration", "Length used for progress and automatic chapters. Override it only when ffprobe reports a wrong duration. Type seconds, mm:ss or hh:mm:ss.");
             ui.horizontal_wrapped(|ui| {

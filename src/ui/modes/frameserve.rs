@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{default_audio, default_video, restore, Ctx, Mode, Plan};
 use crate::ui::chapter_creator::{ChapterCreator, Source, Spec};
+use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use ffenc::cmd::chapters::{self, ChapterMode, ManualChapter};
 use ffenc::cmd::common::*;
@@ -477,18 +478,17 @@ impl Mode for FrameserveMode {
             st.regen_name();
         }
         egui::Grid::new("fs_in").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if path_row(ui, "Signpost .avi", &mut st.signpost, Pick::File("Signpost AVI", &["avi"]), &cx.settings.input_folder) {
+            let probe = &self.probe;
+            let slot = Slot::file("signpost", "Signpost .avi", "a signpost .avi", "Signpost AVI", &["avi"], &cx.settings.input_folder);
+            if slot.show(ui, &mut st.signpost, |ui| {
+                probe.status_ui(ui, describe_script);
+                if probe.result.as_ref().map(|r| r.is_err()).unwrap_or(false) {
+                    hint(ui, "ffprobe can't always read a signpost directly – that's fine; use “Test the script” below.");
+                }
+            }) {
                 st.regen_name();
                 self.tested = None;
             }
-            ui.label("");
-            ui.vertical(|ui| {
-                self.probe.status_ui(ui, describe_script);
-                if self.probe.result.as_ref().map(|r| r.is_err()).unwrap_or(false) {
-                    hint(ui, "ffprobe can't always read a signpost directly – that's fine; use “Test the script” below.");
-                }
-            });
-            ui.end_row();
         });
 
         section(ui, "AviSynth script");
@@ -587,7 +587,7 @@ impl Mode for FrameserveMode {
                 ui.radio_value(&mut st.place, Place::Folder, "Save it in a folder I choose");
                 if st.place == Place::Folder {
                     ui.horizontal(|ui| {
-                        path_row_nodrop(ui, "Folder", &mut st.script_folder, Pick::Folder, &cx.settings.output_folder);
+                        folder_path_row(ui, "Folder", &mut st.script_folder, &cx.settings.output_folder);
                     });
                 }
                 if st.place != Place::Temp {

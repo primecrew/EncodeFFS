@@ -297,8 +297,8 @@ fn show_remux_after_new(ctx: &egui::Context) {
         ui.label("Container copy (-map 0 -c copy). Never overwrites; files already in the chosen container are skipped.");
         ui.add_space(6.0);
         egui::Grid::new("shot_remux_new").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            let _ = common::folder_row(ui, "shot_remux_src", "Source folder", &mut src, &def_s, &recents, true, "");
-            let _ = common::folder_row_nodrop(ui, "shot_remux_out", "Output folder", &mut out, &def_s, &recents, "(same as source folder)");
+            let _ = crate::ui::intake::Slot::folder("shot_remux_src", "Source folder", &def_s, &recents).show(ui, &mut src, |_| {});
+            let _ = common::folder_row(ui, "shot_remux_out", "Output folder", &mut out, &def_s, &recents, "(same as source folder)");
             crate::ui::common::row_label(ui, "Output container");
             ui.horizontal(|ui| {
                 let mut c = Container::Mp4;

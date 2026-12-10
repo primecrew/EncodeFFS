@@ -12,6 +12,7 @@ pub mod shot;
 pub mod finished;
 pub mod header;
 pub mod hw;
+pub mod intake;
 pub mod integrity;
 pub mod layout;
 pub mod managed_loc;
@@ -2131,15 +2132,24 @@ impl App {
     }
 
     /// Files from a drop or Ctrl+O into the selected preset.
-    fn route_paths(&mut self, ctx: &egui::Context, dropped: Vec<PathBuf>) {
+    /// `at_pointer`: a drop on the window – a file dropped on one of the form's file slots goes to
+    /// that slot (see `intake::claim_drop`); the rest, and anything picked with Ctrl+O, is sorted by
+    /// type by the preset.
+    fn route_paths(&mut self, ctx: &egui::Context, dropped: Vec<PathBuf>, at_pointer: bool) {
+        let (placed, dropped) = match at_pointer.then(|| intake::claim_drop(ctx, &dropped)).flatten() {
+            Some(rest) => (true, rest),
+            None => (false, dropped),
+        };
         let ffprobe = self.ff.as_ref().map(|f| f.ffprobe.clone());
         let cx = Ctx { settings: &self.settings, ffprobe: ffprobe.as_deref(), egui: ctx, has_xfade: self.ff_check.as_ref().and_then(|r| r.as_ref().ok()).map(|c| c.has_xfade) , encoders: self.ff_check.as_ref().and_then(|r| r.as_ref().ok()).map(|c| c.encoders), ff: self.ff.as_ref(), managed_encoders: self.managed_encoders, switch_to_managed: Some(&self.switch_to_managed), get_managed: Some(&self.get_managed) };
         let idx = self.pre.current;
         let ed = self.pre.editor(idx, &self.settings);
         let paths = if ed.mode.wants_folders() { dropped.clone() } else { ffenc::util::expand_dropped(&dropped) };
         let before = ed.mode.save();
-        ed.mode.on_drop(&paths, &cx);
-        let accepted = ed.mode.save() != before;
+        if !paths.is_empty() {
+            ed.mode.on_drop(&paths, &cx);
+        }
+        let accepted = placed || ed.mode.save() != before;
         if accepted && self.pre.editor(idx, &self.settings).mode.wants_folders() {
             self.remember_used_folders();
         }
@@ -2173,7 +2183,7 @@ impl App {
         }
         let picked = if folders { d.pick_folder().map(|p| vec![p]) } else { d.pick_files() };
         if let Some(v) = picked.filter(|v| !v.is_empty()) {
-            self.route_paths(ctx, v);
+            self.route_paths(ctx, v, false);
         }
     }
 
@@ -2276,8 +2286,8 @@ impl App {
                 common::section(ui, "Folders");
                 egui::Grid::new("set_f").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     let d = ed.input_folder.clone();
-                    common::path_row_nodrop(ui, "Input folder", &mut ed.input_folder, common::Pick::Folder, &d);
-                    common::path_row_nodrop(ui, "Output folder", &mut ed.output_folder, common::Pick::Folder, &d);
+                    common::folder_path_row(ui, "Input folder", &mut ed.input_folder, &d);
+                    common::folder_path_row(ui, "Output folder", &mut ed.output_folder, &d);
                     crate::ui::common::row_label(ui, "Remember recent folders");
                     ui.horizontal(|ui| {
                         let r = crate::ui::common::num_u32(ui, &mut ed.recent_folder_limit, 0..=ffenc::recent_folders::MAX_LIMIT, "");
@@ -2646,7 +2656,7 @@ impl App {
 
 /// Test hook for drag & drop where the OS drag cannot be scripted (e.g. Wine):
 /// `FFENC_SIMULATE_DROP="path1|path2"` hovers the paths from 3 s to 7 s after
-/// start, then drops them once.
+/// start, then drops them once (with `FFENC_SIMULATE_DROP_AT` the pointer is held at a point).
 fn simulate_drop(start: std::time::Instant, done: &mut bool, raw: &mut egui::RawInput) {
     if *done {
         return;
@@ -2657,6 +2667,12 @@ fn simulate_drop(start: std::time::Instant, done: &mut bool, raw: &mut egui::Raw
     };
     let files: Vec<egui::HoveredFile> = v.split('|').filter(|s| !s.is_empty()).map(|s| egui::HoveredFile { path: Some(PathBuf::from(s)), mime: String::new() }).collect();
     let t = start.elapsed().as_secs_f32();
+    // `FFENC_SIMULATE_DROP_AT="x,y"`: the pointer is there while the files hover and drop (points)
+    if t >= 3.0 {
+        if let Some((x, y)) = std::env::var("FFENC_SIMULATE_DROP_AT").ok().and_then(|v| v.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))) {
+            raw.events.push(egui::Event::PointerMoved(egui::pos2(x, y)));
+        }
+    }
     if (3.0..7.0).contains(&t) {
         raw.hovered_files = files;
     } else if t >= 7.0 {
@@ -2690,7 +2706,7 @@ impl eframe::App for App {
                     self.integrity.set_file(ctx, ff.as_ref(), f);
                 }
             } else {
-                self.route_paths(ctx, dropped);
+                self.route_paths(ctx, dropped, true);
             }
         }
 

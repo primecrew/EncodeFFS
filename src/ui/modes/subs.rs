@@ -7,13 +7,14 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{default_video, restore, Ctx, Mode, Plan};
+use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use crate::ui::option_tips;
 use ffenc::cmd::common::VideoEncode;
 use ffenc::cmd::subs::{self, Mp4SubHandling, SubsParams};
 use ffenc::ffmpeg::runner::JobSpec;
 use ffenc::settings::Settings;
-use ffenc::util::{stem, VIDEO_EXTS};
+use ffenc::util::stem;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -100,7 +101,7 @@ impl Mode for SubsMode {
         }
         self.dprobe.update(cx.egui, cx.ffprobe, &st.dest);
         egui::Grid::new("m8").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            path_row(ui, "Subtitle source", &mut st.source, Pick::File(ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS), &cx.settings.input_folder);
+            Slot::video("source", "Subtitle source", &cx.settings.input_folder).show(ui, &mut st.source, |_| {});
             crate::ui::common::row_label(ui, "Tracks to copy");
             ui.vertical(|ui| {
                 if self.sprobe.busy() {
@@ -125,7 +126,7 @@ impl Mode for SubsMode {
                 }
             });
             ui.end_row();
-            if path_row(ui, "Destination video", &mut st.dest, Pick::File(ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS), &cx.settings.input_folder) {
+            if Slot::video("dest", "Destination video", &cx.settings.input_folder).show(ui, &mut st.dest, |_| {}) {
                 st.regen_name();
             }
             crate::ui::common::row_label(ui, "Existing subtitles");

@@ -8,7 +8,7 @@ Detailed implementation notes. The user-facing history is in [CHANGELOG.md](CHAN
 ## Unreleased — Join audio files
 - Preset `builtin-join-audio` (kind `join_audio`): `src/cmd/audio_join.rs` (pure builders), `src/ui/modes/join_audio.rs` (form),
   `util::JOIN_AUDIO_EXTS` / `is_join_audio` (accepted inputs; `ANY_AUDIO_EXTS` and the other modes are untouched).
-  The video Join UI helpers `drag_handle`, `modified` and `move_item` are shared; the file-row loop is repeated, not factored out.
+  Its file list is the shared `intake::FileList` (same widget as Join and Add Watermark).
 - `plan()` decides lossless vs re-encode once; the form note, the preview warning and `build()` all use it. Lossless = concat demuxer
   `-map 0:a:0 -c:a copy`; it needs one codec / rate / channel count across files, a container that holds the codec
   (`AudioFormat::holds`) and no filter chain. Method has only Auto and Always re-encode (processing always forces a re-encode, so a
@@ -412,8 +412,14 @@ Functional changes ported from the experimental branch (0.6.0-dev.2/dev.3); no U
   - While files are dragged over the window there's an accent frame, a banner ("Drop N items for “preset” –
     highlighted fields accept files"), and every droppable field is highlighted. The full-screen dark overlay is gone,
     because it hid the targets.
-  - Input fields show "Drop a file here, or Browse…" or "Drop a folder here, or Browse…". Output folders and Settings
+  - Input fields show "Drop a video here, or Browse…" (or "a folder", "an audio file" …). Output folders and Settings
     are not drop targets.
+  - **File intake (`src/ui/intake.rs`)** is the one place presets take files: `Slot` (one file or folder, editable path,
+    Browse…, Clear, the green info line inside the box) and `FileList` (many files; optional reorder/sort). Presets pass plain
+    values (what is accepted, texts, start folder) and keep their own `String` / `Vec<String>`, so saved forms are unchanged.
+    A drop on the window first goes to `intake::claim_drop`: if the pointer is over a `Slot` that takes one of the files, the
+    file lands there; the rest (or no pointer position, as on some Windows drags) goes to the mode's `on_drop`, which routes
+    by type as before. Test hook: `FFENC_SIMULATE_DROP_AT=x,y` holds the pointer there during `FFENC_SIMULATE_DROP`.
   - After a drop, a 3 s note says "Added to …" or "Nothing in the drop fits …".
   - Folders dropped on single-file presets are expanded to their files in natural order, so the first video wins.
     Folder presets (Batch, Remux, Custom batch) still get the folder (`Mode::wants_folders`). Join takes every video.

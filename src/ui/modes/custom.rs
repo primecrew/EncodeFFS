@@ -6,6 +6,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{default_audio, default_video, restore, Ctx, Mode, Plan};
+use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use ffenc::cmd::chapters::ChapterMode;
 use crate::ui::chapter_creator::{ChapterCreator, Source, Spec};
@@ -53,6 +54,11 @@ pub struct CustomMode {
 
 fn input_exts() -> Vec<&'static str> {
     ANY_VIDEO_EXTS.iter().chain(ANY_AUDIO_EXTS.iter()).copied().collect()
+}
+
+/// A file the input slot takes: audio or video (any file that looks like a video counts).
+fn is_input_file(p: &Path) -> bool {
+    has_ext(p, &input_exts()) || ffenc::util::is_video_accept(p)
 }
 
 fn list_videos(dir: &Path) -> Result<Vec<PathBuf>, String> {
@@ -146,7 +152,7 @@ impl Mode for CustomMode {
             });
             ui.end_row();
             if st.o.batch {
-                if folder_row(ui, "cu_in", "Input folder", &mut st.input, &cx.settings.input_folder, &cx.settings.recent_folders, true, "") {
+                if Slot::folder("input", "Input folder", &cx.settings.input_folder, &cx.settings.recent_folders).show(ui, &mut st.input, |_| {}) {
                     rescan = Path::new(st.input.trim()).is_dir();
                 }
                 ui.label("");
@@ -164,18 +170,17 @@ impl Mode for CustomMode {
                     }
                 });
                 ui.end_row();
-                folder_row_nodrop(ui, "cu_out", "Output folder", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
+                folder_row(ui, "cu_out", "Output folder", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
                 crate::ui::common::row_label(ui, "Name suffix");
                 ui.text_edit_singleline(&mut st.o.suffix);
                 ui.end_row();
             } else {
                 let exts = input_exts();
-                if path_row(ui, "Input file", &mut st.input, Pick::File("Media", &exts), &cx.settings.input_folder) {
+                let probe = &self.probe;
+                let slot = Slot::file("input", "Input file", "a video or audio file", "Media", &exts, &cx.settings.input_folder).accept(is_input_file);
+                if slot.show(ui, &mut st.input, |ui| probe.status_ui(ui, |i| if i.video().is_some() { describe_video(i) } else { describe_audio(i) })) {
                     st.regen_name();
                 }
-                ui.label("");
-                self.probe.status_ui(ui, |i| if i.video().is_some() { describe_video(i) } else { describe_audio(i) });
-                ui.end_row();
                 if output_rows_sfx(ui, "cu_out_file", &mut st.out_dir, &mut st.out_name, &mut st.o.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) {
                     st.regen_name();
                 }
@@ -265,7 +270,7 @@ impl Mode for CustomMode {
                     hint(ui, "Batch: uses the file with the same name next to each video (.wav, .flac, .m4a, .mp3 …); videos without one are skipped.");
                     ui.end_row();
                 } else {
-                    path_row(ui, "Audio file", &mut st.audio_file, Pick::File("Audio", ANY_AUDIO_EXTS), &cx.settings.input_folder);
+                    Slot::audio("audio", "Audio file", ANY_AUDIO_EXTS, &cx.settings.input_folder).show(ui, &mut st.audio_file, |_| {});
                 }
             }
             if matches!(o.audio, AudioAction::AddTrack | AudioAction::Mix | AudioAction::Replace) {
@@ -321,7 +326,7 @@ impl Mode for CustomMode {
                     hint(ui, "Batch: uses the .srt/.ass/.vtt with the same name next to each video; videos without one are skipped.");
                     ui.end_row();
                 } else {
-                    path_row(ui, "Subtitle file", &mut st.sub_file, Pick::File("Subtitles", SUB_EXTS), &cx.settings.input_folder);
+                    Slot::file("subs", "Subtitle file", "a subtitle file", "Subtitles", SUB_EXTS, &cx.settings.input_folder).show(ui, &mut st.sub_file, |_| {});
                 }
                 ui.label("");
                 ui.checkbox(&mut o.keep_existing_subs, "Keep the input's own subtitle tracks too");
@@ -467,7 +472,7 @@ impl Mode for CustomMode {
                 self.st.sub_file = s(p);
             } else if has_ext(p, ANY_AUDIO_EXTS) && self.st.o.audio.needs_file() && !self.st.input.trim().is_empty() {
                 self.st.audio_file = s(p);
-            } else if has_ext(p, &input_exts()) || ffenc::util::is_video_accept(p) {
+            } else if is_input_file(p) {
                 self.st.input = s(p);
                 self.st.regen_name();
             }

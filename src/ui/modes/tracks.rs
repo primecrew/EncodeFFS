@@ -9,6 +9,7 @@ use eframe::egui::{self, RichText};
 use serde::{Deserialize, Serialize};
 
 use super::{restore, Ctx, Mode, Plan};
+use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use ffenc::cmd::common::{CompressorParams, CompressorPreset};
 use ffenc::cmd::tracks::{self as tr, AudioFormat, AudioTrack, Container, Fit, Length, Source, SubFormat, SubTrack, TracksParams};
@@ -697,13 +698,10 @@ impl Mode for TracksMode {
         let in_dir = cx.settings.input_folder.clone();
 
         egui::Grid::new("tracks_video").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if path_row(ui, "Video", &mut self.st.video, Pick::File(ffenc::util::VIDEO_FILTER_NAME, ANY_VIDEO_EXTS), &in_dir) {
+            if Slot::video("video", "Video", &in_dir).show(ui, &mut self.st.video, |ui| self.probe.status_ui(ui, describe_video)) {
                 let p = PathBuf::from(self.st.video.trim());
                 set_video(&mut self.st, &p);
             }
-            ui.label("");
-            self.probe.status_ui(ui, describe_video);
-            ui.end_row();
         });
         if self.st.video.trim().is_empty() {
             hint(ui, "Pick a video (or drop one on the window) to see its audio and subtitle tracks. You can drop audio and subtitle files too.");
@@ -873,7 +871,7 @@ impl Mode for TracksMode {
         });
         if st.extract_audio || st.extract_subs {
             egui::Grid::new("tracks_xdir").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-                path_row_nodrop(ui, "Folder for extracted files", &mut st.extract_dir, Pick::Folder, &cx.settings.output_folder);
+                folder_path_row(ui, "Folder for extracted files", &mut st.extract_dir, &cx.settings.output_folder);
             });
             hint(ui, "Empty = the output folder below.");
         }

@@ -15,7 +15,8 @@ use ffenc::cmd::picture::{CropSettings, PictureSettings, Severity, Snap, Waterma
 use ffenc::ffmpeg::framegrab::{self, Frame};
 use ffenc::ffmpeg::probe::MediaInfo;
 
-use super::common::{hint, hover_tip, path_row, row_label_tip, Bg, Pick};
+use super::common::{hint, hover_tip, row_label_tip, Bg};
+use super::intake;
 use super::modes::Ctx;
 use super::theme;
 
@@ -449,7 +450,7 @@ fn frame_size(pic: &PictureSettings, src: Option<&PicSource>) -> (u32, u32) {
 pub fn watermark_editor(ui: &mut Ui, cx: &Ctx, id: &str, pic: &mut PictureSettings, srcs: &[PicSource], rt: &mut PictureRt) {
     let ff = ffmpeg_path(cx);
     egui::Grid::new((id, "wm_img")).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-        path_row(ui, "Watermark image", &mut pic.watermark.image, Pick::File("Images", WM_IMAGE_EXTS), &cx.settings.input_folder);
+        intake::Slot::file("wm_image", "Watermark image", "an image", "Images", WM_IMAGE_EXTS, &cx.settings.input_folder).show(ui, &mut pic.watermark.image, |_| {});
     });
     let img_path = PathBuf::from(pic.watermark.image.trim());
     let mut img_tex: Option<TextureHandle> = None;

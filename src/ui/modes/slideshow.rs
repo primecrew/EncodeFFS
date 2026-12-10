@@ -8,6 +8,7 @@ use eframe::egui::{self, ColorImage, RichText, TextureHandle, TextureOptions};
 use serde::{Deserialize, Serialize};
 
 use super::{default_audio, default_video, restore, Ctx, Mode, Plan};
+use crate::ui::intake::{self, drag_handle, modified, Slot};
 use crate::ui::common::*;
 use ffenc::cmd::common::{AudioEncode, VideoEncode};
 use ffenc::cmd::slideshow::{
@@ -16,7 +17,7 @@ use ffenc::cmd::slideshow::{
 use ffenc::ffmpeg::probe;
 use ffenc::ffmpeg::runner::JobSpec;
 use ffenc::settings::{Settings, SlideshowThumbSize, SlideshowUi};
-use ffenc::util::{fmt_hms, fmt_num, natural_cmp, natural_sort_paths, stem, AUDIO_EXTS};
+use ffenc::util::{fmt_hms, fmt_num, natural_cmp, stem, AUDIO_EXTS};
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -124,10 +125,6 @@ impl Default for SlideshowMode {
     }
 }
 
-fn modified(p: &Path) -> SystemTime {
-    std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH)
-}
-
 fn load_thumb(ctx: &egui::Context, path: &Path, decode_side: u32) -> Option<Thumb> {
     let mtime = modified(path);
     let img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
@@ -139,42 +136,10 @@ fn load_thumb(ctx: &egui::Context, path: &Path, decode_side: u32) -> Option<Thum
     Some(Thumb { tex, mtime, decode_side })
 }
 
-fn drag_handle(ui: &mut egui::Ui) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(14.0, 22.0), egui::Sense::drag());
-    let c = if resp.hovered() || resp.dragged() { ui.visuals().strong_text_color() } else { ui.visuals().weak_text_color() };
-    for i in 0..3 {
-        for j in 0..2 {
-            ui.painter().circle_filled(egui::pos2(rect.left() + 4.0 + j as f32 * 5.5, rect.center().y - 6.0 + i as f32 * 6.0), 1.6, c);
-        }
-    }
-    named(resp, egui::WidgetType::DragValue, "Drag handle: drag to reorder (or use the Move up / Move down buttons)")
-}
-
 impl SlideshowMode {
     fn add_paths(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
-        let mut added = false;
-        for p in paths {
-            if p.is_dir() {
-                if let Ok(rd) = std::fs::read_dir(&p) {
-                    let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|f| f.is_file() && slideshow::is_image(f)).collect();
-                    natural_sort_paths(&mut files);
-                    for f in files {
-                        let sp = s(&f);
-                        if !self.st.images.contains(&sp) {
-                            self.st.images.push(sp);
-                            added = true;
-                        }
-                    }
-                }
-            } else if p.is_file() && slideshow::is_image(&p) {
-                let sp = s(&p);
-                if !self.st.images.contains(&sp) {
-                    self.st.images.push(sp);
-                    added = true;
-                }
-            }
-        }
-        if added {
+        let paths: Vec<PathBuf> = paths.into_iter().collect();
+        if intake::add_paths(&mut self.st.images, ffenc::util::expand_dropped(&paths), slideshow::is_image) {
             self.update_name();
         }
     }
@@ -286,13 +251,13 @@ impl SlideshowMode {
         let n = self.st.images.len();
         ui.horizontal_wrapped(|ui| {
             if ui.button("Add images…").on_hover_text("Pick one or more image files.").clicked() {
-                if let Some(files) = rfd::FileDialog::new().add_filter("Images", IMAGE_EXTS).set_directory(&cx.settings.input_folder).pick_files() {
+                if let Some(files) = intake::pick_files("Images", IMAGE_EXTS, &cx.settings.input_folder) {
                     self.add_paths(files);
                 }
             }
             if ui.button("Add folder…").on_hover_text("Import every supported image in a folder (natural name order).").clicked() {
-                if let Some(dir) = rfd::FileDialog::new().set_directory(&cx.settings.input_folder).pick_folder() {
-                    self.add_paths([dir]);
+                if let Some(files) = intake::pick_folder(&cx.settings.input_folder) {
+                    self.add_paths(files);
                 }
             }
             if ui.add_enabled(n > 0, egui::Button::new("Sort by name")).on_hover_text("Natural order: img2 before img10").clicked() {
@@ -388,11 +353,8 @@ impl SlideshowMode {
         let thumb_w = self.list_ui.thumb_size.pixels();
         let thumb_h = thumb_w * 0.75;
         let per_s = self.per_image_secs(cx);
-        let hovering = files_hovering(ui.ctx());
         let list_id = ui.id().with(id_salt);
-        let frame = egui::Frame::group(ui.style()).inner_margin(6.0);
-        let out = frame.show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
+        let out = intake::drop_zone(ui, |ui| {
             if n == 0 {
                 ui.add_space(18.0);
                 ui.vertical_centered(|ui| {
@@ -436,7 +398,7 @@ impl SlideshowMode {
                     let row_frame = egui::Frame::NONE.inner_margin(6.0).corner_radius(4.0).fill(fill);
                     let row = row_frame.show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            let h = drag_handle(ui);
+                            let h = drag_handle(ui, 1.18);
                             h.dnd_set_drag_payload(i);
                             ui.label(RichText::new(format!("{:>2}.", i + 1)).monospace().strong());
                             if icon_button(ui, i > 0, "⬆", &format!("Move image {} up", i + 1)).clicked() {
@@ -517,9 +479,6 @@ impl SlideshowMode {
             ui.memory_mut(|m| m.request_focus(list_id));
         }
         self.handle_list_keys(ui, list_id);
-        if hovering {
-            paint_drop_target(ui, out.response.rect);
-        }
     }
 
     fn compact_summary(&self, ui: &mut egui::Ui) {
@@ -645,10 +604,7 @@ impl Mode for SlideshowMode {
         self.persist_list_ui(false);
 
         egui::Grid::new("ss_opts").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            path_row(ui, "Audio (optional)", &mut self.st.audio, Pick::File("Audio", AUDIO_EXTS), &cx.settings.input_folder);
-            ui.label("");
-            self.audio_probe.status_ui(ui, describe_audio);
-            ui.end_row();
+            Slot::audio("audio", "Audio (optional)", AUDIO_EXTS, &cx.settings.input_folder).show(ui, &mut self.st.audio, |ui| self.audio_probe.status_ui(ui, describe_audio));
 
             if output_rows_sfx(ui, "ss_out", &mut self.st.out_dir, &mut self.st.out_name, &mut self.st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) {
                 self.update_name();

@@ -6,12 +6,13 @@ use eframe::egui::{self, RichText};
 use serde::{Deserialize, Serialize};
 
 use super::{restore, Ctx, Mode, Plan};
+use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use ffenc::cmd::extract::{self, ExtractParams};
 use ffenc::ffmpeg::probe::MediaInfo;
 use ffenc::ffmpeg::runner::JobSpec;
 use ffenc::settings::Settings;
-use ffenc::util::{fmt_hms, stem, VIDEO_EXTS};
+use ffenc::util::{fmt_hms, stem};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -111,13 +112,10 @@ impl Mode for ExtractMode {
         let st = &mut self.st;
         self.probe.update(cx.egui, cx.ffprobe, &st.input);
         egui::Grid::new("m4").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if path_row(ui, "Input video", &mut st.input, Pick::File(ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS), &cx.settings.input_folder) {
+            if Slot::video("input", "Input video", &cx.settings.input_folder).show(ui, &mut st.input, |ui| self.probe.status_ui(ui, |i| describe_extract(i, st.choice, st.track))) {
                 let p = PathBuf::from(st.input.trim());
                 set_input(st, &p);
             }
-            ui.label("");
-            self.probe.status_ui(ui, |i| describe_extract(i, st.choice, st.track));
-            ui.end_row();
             if output_rows_sfx(ui, "ex_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) && !st.input.trim().is_empty() {
                 let p = PathBuf::from(st.input.trim());
                 set_input(st, &p);

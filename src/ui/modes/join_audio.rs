@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, RichText};
 use serde::{Deserialize, Serialize};
 
-use super::join::{drag_handle, modified, move_item};
 use super::{default_audio, restore, Ctx, Mode, Plan};
+use crate::ui::intake::{self, FileList};
 use crate::ui::common::*;
 use crate::ui::option_tips;
 use ffenc::cmd::audio_join::{self, AudioFormat, AudioJoinInput, AudioJoinMethod, AudioJoinParams, Mp3RateMode, Mp3Settings};
@@ -59,6 +59,14 @@ enum Probe {
     Done(Result<AudioJoinInput, String>),
 }
 
+/// The finished probe of `f`, if there is one yet.
+fn probed<'a>(probes: &'a HashMap<PathBuf, Probe>, f: &str) -> Option<&'a Result<AudioJoinInput, String>> {
+    match probes.get(Path::new(f)) {
+        Some(Probe::Done(r)) => Some(r),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub struct JoinAudioMode {
     st: State,
@@ -66,18 +74,9 @@ pub struct JoinAudioMode {
 }
 
 impl JoinAudioMode {
-    fn add(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
-        for p in paths {
-            let sp = s(&p);
-            if p.is_file() && is_join_audio(&p) && !self.st.files.contains(&sp) {
-                self.st.files.push(sp);
-            }
-        }
-        self.update_name();
-    }
-    /// The format the output will have, once the first file is known.
+        /// The format the output will have, once the first file is known.
     fn resolved_format(&self) -> AudioFormat {
-        let first: Vec<AudioJoinInput> = self.st.files.first().and_then(|f| self.input(f)).and_then(|r| r.as_ref().ok()).cloned().into_iter().collect();
+        let first: Vec<AudioJoinInput> = self.st.files.first().and_then(|f| probed(&self.probes, f)).and_then(|r| r.as_ref().ok()).cloned().into_iter().collect();
         audio_join::resolve_format(self.st.format, &first)
     }
     fn update_name(&mut self) {
@@ -109,17 +108,11 @@ impl JoinAudioMode {
             }
         }
     }
-    fn input(&self, f: &str) -> Option<&Result<AudioJoinInput, String>> {
-        match self.probes.get(Path::new(f)) {
-            Some(Probe::Done(r)) => Some(r),
-            _ => None,
-        }
-    }
     fn inputs(&self) -> Result<Vec<AudioJoinInput>, String> {
         self.st
             .files
             .iter()
-            .map(|f| match self.input(f) {
+            .map(|f| match probed(&self.probes, f) {
                 Some(Ok(i)) => Ok(i.clone()),
                 Some(Err(e)) => Err(format!("{f}: {e}")),
                 None => Err(format!("{}: still probing, try again in a moment", Path::new(f).file_name().unwrap_or_default().to_string_lossy())),
@@ -150,120 +143,38 @@ impl Mode for JoinAudioMode {
             // follows the format once the first file has been probed
             self.update_name();
         }
-        let hovering = files_hovering(ui.ctx());
-        section(ui, "Files (joined top to bottom)");
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Add files…").clicked() {
-                let mut d = rfd::FileDialog::new().add_filter(JOIN_AUDIO_FILTER_NAME, JOIN_AUDIO_EXTS).add_filter("All files", &["*"]);
-                if !cx.settings.input_folder.is_empty() {
-                    d = d.set_directory(&cx.settings.input_folder);
+        let list = FileList::new("joinaudiofiles", "Files (joined top to bottom)", JOIN_AUDIO_FILTER_NAME, JOIN_AUDIO_EXTS, is_join_audio)
+            .empty(
+                "Drop audio files or a folder here, or use Add files…",
+                "WAV, MP3, FLAC, M4A, AAC, Opus, OGG and phone voice notes (M4A from iPhone and Samsung, AMR, 3GA, 3GP, WhatsApp Opus). Files are added in natural name order; drag the dotted grip or use ⬆ ⬇ to reorder.",
+            )
+            .start_dir(&cx.settings.input_folder)
+            .reorderable("Oldest first – handy for voice notes in the order you recorded them");
+        if list.show(ui, &mut self.st.files, |ui, f| {
+            let input = probed(&self.probes, f);
+            match input {
+                Some(Ok(j)) => {
+                    ui.label(RichText::new(fmt_hms(j.duration_s)).monospace().color(crate::ui::theme::c().ok));
                 }
-                if let Some(mut v) = d.pick_files() {
-                    ffenc::util::natural_sort_paths(&mut v);
-                    self.add(v);
+                Some(Err(e)) => {
+                    ui.label(RichText::new("error").color(crate::ui::theme::c().err)).on_hover_text(e);
+                }
+                None => {
+                    ui.spinner();
                 }
             }
-            if ui.button("Add folder…").clicked() {
-                if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                    self.add(ffenc::util::expand_dropped(&[d]));
-                }
+            intake::file_name(ui, f);
+            match input {
+                Some(Ok(j)) => hint(ui, j.describe()),
+                Some(Err(e)) => hint(ui, e.clone()),
+                None => {}
             }
-            ui.separator();
-            let some = !self.st.files.is_empty();
-            if ui.add_enabled(some, egui::Button::new("Sort by name")).on_hover_text("Natural order: file2 before file10").clicked() {
-                self.st.files.sort_by(|a, b| ffenc::util::natural_cmp(&stem(Path::new(a)), &stem(Path::new(b))).then_with(|| ffenc::util::natural_cmp(a, b)));
-                self.update_name();
-            }
-            if ui.add_enabled(some, egui::Button::new("Sort by modified date")).on_hover_text("Oldest first – handy for voice notes in the order you recorded them").clicked() {
-                self.st.files.sort_by_key(|f| modified(f));
-                self.update_name();
-            }
-            if ui.add_enabled(some, egui::Button::new("Reverse")).clicked() {
-                self.st.files.reverse();
-                self.update_name();
-            }
-            if ui.add_enabled(some, egui::Button::new("Clear")).clicked() {
-                self.st.files.clear();
-            }
-        });
-
-        // the list (also the drop zone)
-        let frame = egui::Frame::group(ui.style()).inner_margin(6.0);
-        let out = frame.show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            if self.st.files.is_empty() {
-                ui.add_space(18.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("Drop audio files or a folder here, or use Add files…").size(15.0));
-                    hint(ui, "WAV, MP3, FLAC, M4A, AAC, Opus, OGG and phone voice notes (M4A from iPhone and Samsung, AMR, 3GA, 3GP, WhatsApp Opus). Files are added in natural name order; drag the dotted grip or use ⬆ ⬇ to reorder.");
-                });
-                ui.add_space(18.0);
-                return;
-            }
-            let mut action: Option<(usize, usize)> = None; // (from, before)
-            let mut remove: Option<usize> = None;
-            let n = self.st.files.len();
-            egui::ScrollArea::vertical().max_height(300.0).id_salt("joinaudiofiles").show(ui, |ui| {
-                for i in 0..n {
-                    let f = self.st.files[i].clone();
-                    let row = ui.horizontal(|ui| {
-                        let h = drag_handle(ui);
-                        h.dnd_set_drag_payload(i);
-                        ui.label(RichText::new(format!("{:>2}.", i + 1)).monospace());
-                        if icon_button(ui, i > 0, "⬆", &format!("Move file {} up", i + 1)).clicked() {
-                            action = Some((i, i - 1));
-                        }
-                        if icon_button(ui, i + 1 < n, "⬇", &format!("Move file {} down", i + 1)).clicked() {
-                            action = Some((i, i + 2));
-                        }
-                        if icon_button(ui, true, "✖", &format!("Remove file {} from the list", i + 1)).clicked() {
-                            remove = Some(i);
-                        }
-                        match self.input(&f) {
-                            Some(Ok(j)) => {
-                                ui.label(RichText::new(fmt_hms(j.duration_s)).monospace().color(crate::ui::theme::c().ok));
-                            }
-                            Some(Err(e)) => {
-                                ui.label(RichText::new("error").color(crate::ui::theme::c().err)).on_hover_text(e);
-                            }
-                            None => {
-                                ui.spinner();
-                            }
-                        }
-                        ui.label(Path::new(&f).file_name().unwrap_or_default().to_string_lossy()).on_hover_text(&f);
-                        match self.input(&f) {
-                            Some(Ok(j)) => hint(ui, j.describe()),
-                            Some(Err(e)) => hint(ui, e.clone()),
-                            None => {}
-                        }
-                    });
-                    let r = row.response;
-                    if let (Some(pos), Some(from)) = (ui.ctx().pointer_interact_pos(), r.dnd_hover_payload::<usize>()) {
-                        let before = if pos.y < r.rect.center().y { i } else { i + 1 };
-                        let y = if before == i { r.rect.top() } else { r.rect.bottom() };
-                        ui.painter().hline(r.rect.x_range(), y, egui::Stroke::new(2.0_f32, crate::ui::theme::c().accent));
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                        if r.dnd_release_payload::<usize>().is_some() {
-                            action = Some((*from, before));
-                        }
-                    }
-                }
-            });
-            if let Some((from, before)) = action {
-                move_item(&mut self.st.files, from, before);
-                self.update_name();
-            }
-            if let Some(i) = remove {
-                self.st.files.remove(i);
-                self.update_name();
-            }
-        });
-        if hovering {
-            paint_drop_target(ui, out.response.rect);
+        }) {
+            self.update_name();
         }
 
         // totals + which way it will be joined
-        let ready: Vec<AudioJoinInput> = self.st.files.iter().filter_map(|f| self.input(f).and_then(|r| r.as_ref().ok()).cloned()).collect();
+        let ready: Vec<AudioJoinInput> = self.st.files.iter().filter_map(|f| probed(&self.probes, f).and_then(|r| r.as_ref().ok()).cloned()).collect();
         let all_ready = !self.st.files.is_empty() && ready.len() == self.st.files.len();
         if !self.st.files.is_empty() {
             let pending = self.st.files.len() - ready.len();
@@ -400,9 +311,9 @@ impl Mode for JoinAudioMode {
     fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {
         // folders were already expanded (natural order); several loose files come in
         // Explorer's order, which is not reliable – sort those naturally too
-        let mut v: Vec<PathBuf> = paths.iter().filter(|p| is_join_audio(p)).cloned().collect();
-        ffenc::util::natural_sort_paths(&mut v);
-        self.add(v);
+        if intake::add_dropped(&mut self.st.files, paths, is_join_audio) {
+            self.update_name();
+        }
     }
     fn save(&self) -> serde_json::Value {
         serde_json::to_value(&self.st).unwrap_or_default()

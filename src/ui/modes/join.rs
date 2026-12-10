@@ -7,6 +7,7 @@ use eframe::egui::{self, RichText};
 use serde::{Deserialize, Serialize};
 
 use super::{default_audio, default_video, restore, Ctx, Mode, Plan};
+use crate::ui::intake::{self, FileList};
 use crate::ui::common::*;
 use ffenc::cmd::common::{AudioEncode, VideoEncode};
 use ffenc::cmd::join::{self, JoinInput, JoinMethod, JoinParams};
@@ -61,6 +62,14 @@ enum Probe {
     Done(Result<JoinInput, String>),
 }
 
+/// The finished probe of `f`, if there is one yet.
+fn probed<'a>(probes: &'a HashMap<PathBuf, Probe>, f: &str) -> Option<&'a Result<JoinInput, String>> {
+    match probes.get(Path::new(f)) {
+        Some(Probe::Done(r)) => Some(r),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub struct JoinMode {
     st: State,
@@ -68,47 +77,8 @@ pub struct JoinMode {
     pic: crate::ui::picture::PictureRt,
 }
 
-/// Move `v[from]` so it ends up just before the item currently at `before`
-/// (`before == v.len()` = to the end).
-pub fn move_item<T>(v: &mut Vec<T>, from: usize, before: usize) {
-    if from >= v.len() || before > v.len() || before == from || before == from + 1 {
-        return;
-    }
-    let item = v.remove(from);
-    let to = if before > from { before - 1 } else { before };
-    v.insert(to, item);
-}
-
-pub(super) fn modified(p: &str) -> std::time::SystemTime {
-    std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH)
-}
-
-/// Six-dot grip; returns the drag response.
-pub(super) fn drag_handle(ui: &mut egui::Ui) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(12.0, 18.0), egui::Sense::drag());
-    let c = if resp.hovered() || resp.dragged() { ui.visuals().strong_text_color() } else { ui.visuals().weak_text_color() };
-    for i in 0..3 {
-        for j in 0..2 {
-            ui.painter().circle_filled(egui::pos2(rect.left() + 3.5 + j as f32 * 5.0, rect.center().y - 5.0 + i as f32 * 5.0), 1.4, c);
-        }
-    }
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-    }
-    named(resp, egui::WidgetType::DragValue, "Drag handle: drag to reorder (or use the Move up / Move down buttons)")
-}
-
 impl JoinMode {
-    fn add(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
-        for p in paths {
-            let sp = s(&p);
-            if p.is_file() && is_video_accept(&p) && !self.st.files.contains(&sp) {
-                self.st.files.push(sp);
-            }
-        }
-        self.update_name();
-    }
-    fn update_name(&mut self) {
+        fn update_name(&mut self) {
         if let Some(f) = self.st.files.first() {
             let n = format!("{}{}.{}", stem(Path::new(f)), self.st.suffix, self.st.container);
             auto_name(&mut self.st.out_name, &mut self.st.last_auto, n);
@@ -137,17 +107,11 @@ impl JoinMode {
             }
         }
     }
-    fn input(&self, f: &str) -> Option<&Result<JoinInput, String>> {
-        match self.probes.get(Path::new(f)) {
-            Some(Probe::Done(r)) => Some(r),
-            _ => None,
-        }
-    }
     fn inputs(&self) -> Result<Vec<JoinInput>, String> {
         self.st
             .files
             .iter()
-            .map(|f| match self.input(f) {
+            .map(|f| match probed(&self.probes, f) {
                 Some(Ok(i)) => Ok(i.clone()),
                 Some(Err(e)) => Err(format!("{f}: {e}")),
                 None => Err(format!("{}: still probing, try again in a moment", Path::new(f).file_name().unwrap_or_default().to_string_lossy())),
@@ -177,127 +141,42 @@ impl Mode for JoinMode {
         if self.st.out_name.trim().is_empty() && !self.st.files.is_empty() {
             self.update_name();
         }
-        let hovering = files_hovering(ui.ctx());
-        section(ui, "Files (joined top to bottom)");
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Add files…").clicked() {
-                let mut d = rfd::FileDialog::new().add_filter(ffenc::util::VIDEO_FILTER_NAME, ANY_VIDEO_EXTS).add_filter("All files", &["*"]);
-                if !cx.settings.input_folder.is_empty() {
-                    d = d.set_directory(&cx.settings.input_folder);
+        let list = FileList::new("joinfiles", "Files (joined top to bottom)", ffenc::util::VIDEO_FILTER_NAME, ANY_VIDEO_EXTS, is_video_accept)
+            .empty("Drop video files or a folder here, or use Add files…", "Files are added in natural name order (file2 before file10). Drag the dotted grip or use ⬆ ⬇ to reorder.")
+            .start_dir(&cx.settings.input_folder)
+            .reorderable("Oldest first");
+        if list.show(ui, &mut self.st.files, |ui, f| {
+            let input = probed(&self.probes, f);
+            match input {
+                Some(Ok(j)) => {
+                    ui.label(RichText::new(fmt_hms(j.duration_s)).monospace().color(crate::ui::theme::c().ok));
                 }
-                if let Some(mut v) = d.pick_files() {
-                    ffenc::util::natural_sort_paths(&mut v);
-                    self.add(v);
+                Some(Err(e)) => {
+                    ui.label(RichText::new("error").color(crate::ui::theme::c().err)).on_hover_text(e);
+                }
+                None => {
+                    ui.spinner();
                 }
             }
-            if ui.button("Add folder…").clicked() {
-                if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                    self.add(ffenc::util::expand_dropped(&[d]));
+            intake::file_name(ui, f);
+            if let Some(Ok(j)) = input {
+                let mut d = vec![];
+                if let Some(v) = &j.video {
+                    d.push(format!("{} {}x{}{}", v.codec, v.width, v.height, v.fps.map(|f| format!(" {}fps", ffenc::util::fmt_num((f * 100.0).round() / 100.0))).unwrap_or_default()));
                 }
-            }
-            ui.separator();
-            let some = !self.st.files.is_empty();
-            if ui.add_enabled(some, egui::Button::new("Sort by name")).on_hover_text("Natural order: file2 before file10").clicked() {
-                self.st.files.sort_by(|a, b| ffenc::util::natural_cmp(&stem(Path::new(a)), &stem(Path::new(b))).then_with(|| ffenc::util::natural_cmp(a, b)));
-                self.update_name();
-            }
-            if ui.add_enabled(some, egui::Button::new("Sort by modified date")).on_hover_text("Oldest first").clicked() {
-                self.st.files.sort_by_key(|f| modified(f));
-                self.update_name();
-            }
-            if ui.add_enabled(some, egui::Button::new("Reverse")).clicked() {
-                self.st.files.reverse();
-                self.update_name();
-            }
-            if ui.add_enabled(some, egui::Button::new("Clear")).clicked() {
-                self.st.files.clear();
-            }
-        });
-
-        // the list (also the drop zone)
-        let frame = egui::Frame::group(ui.style()).inner_margin(6.0);
-        let out = frame.show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            if self.st.files.is_empty() {
-                ui.add_space(18.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("Drop video files or a folder here, or use Add files…").size(15.0));
-                    hint(ui, "Files are added in natural name order (file2 before file10). Drag the dotted grip or use ⬆ ⬇ to reorder.");
-                });
-                ui.add_space(18.0);
-                return;
-            }
-            let mut action: Option<(usize, usize)> = None; // (from, before)
-            let mut remove: Option<usize> = None;
-            let n = self.st.files.len();
-            egui::ScrollArea::vertical().max_height(300.0).id_salt("joinfiles").show(ui, |ui| {
-                for i in 0..n {
-                    let f = self.st.files[i].clone();
-                    let row = ui.horizontal(|ui| {
-                        let h = drag_handle(ui);
-                        h.dnd_set_drag_payload(i);
-                        ui.label(RichText::new(format!("{:>2}.", i + 1)).monospace());
-                        if icon_button(ui, i > 0, "⬆", &format!("Move file {} up", i + 1)).clicked() {
-                            action = Some((i, i - 1));
-                        }
-                        if icon_button(ui, i + 1 < n, "⬇", &format!("Move file {} down", i + 1)).clicked() {
-                            action = Some((i, i + 2));
-                        }
-                        if icon_button(ui, true, "✖", &format!("Remove file {} from the list", i + 1)).clicked() {
-                            remove = Some(i);
-                        }
-                        match self.input(&f) {
-                            Some(Ok(j)) => {
-                                ui.label(RichText::new(fmt_hms(j.duration_s)).monospace().color(crate::ui::theme::c().ok));
-                            }
-                            Some(Err(e)) => {
-                                ui.label(RichText::new("error").color(crate::ui::theme::c().err)).on_hover_text(e);
-                            }
-                            None => {
-                                ui.spinner();
-                            }
-                        }
-                        ui.label(Path::new(&f).file_name().unwrap_or_default().to_string_lossy()).on_hover_text(&f);
-                        if let Some(Ok(j)) = self.input(&f) {
-                            let mut d = vec![];
-                            if let Some(v) = &j.video {
-                                d.push(format!("{} {}x{}{}", v.codec, v.width, v.height, v.fps.map(|f| format!(" {}fps", ffenc::util::fmt_num((f * 100.0).round() / 100.0))).unwrap_or_default()));
-                            }
-                            if let Some(a) = &j.audio {
-                                d.push(format!("{} {}Hz {}ch", a.codec, a.sample_rate.unwrap_or(0), a.channels.unwrap_or(0)));
-                            } else {
-                                d.push("no audio".into());
-                            }
-                            hint(ui, d.join(" · "));
-                        }
-                    });
-                    let r = row.response;
-                    if let (Some(pos), Some(from)) = (ui.ctx().pointer_interact_pos(), r.dnd_hover_payload::<usize>()) {
-                        let before = if pos.y < r.rect.center().y { i } else { i + 1 };
-                        let y = if before == i { r.rect.top() } else { r.rect.bottom() };
-                        ui.painter().hline(r.rect.x_range(), y, egui::Stroke::new(2.0_f32, crate::ui::theme::c().accent));
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                        if r.dnd_release_payload::<usize>().is_some() {
-                            action = Some((*from, before));
-                        }
-                    }
+                if let Some(a) = &j.audio {
+                    d.push(format!("{} {}Hz {}ch", a.codec, a.sample_rate.unwrap_or(0), a.channels.unwrap_or(0)));
+                } else {
+                    d.push("no audio".into());
                 }
-            });
-            if let Some((from, before)) = action {
-                move_item(&mut self.st.files, from, before);
-                self.update_name();
+                hint(ui, d.join(" · "));
             }
-            if let Some(i) = remove {
-                self.st.files.remove(i);
-                self.update_name();
-            }
-        });
-        if hovering {
-            paint_drop_target(ui, out.response.rect);
+        }) {
+            self.update_name();
         }
 
         // totals + compatibility
-        let ready: Vec<JoinInput> = self.st.files.iter().filter_map(|f| self.input(f).and_then(|r| r.as_ref().ok()).cloned()).collect();
+        let ready: Vec<JoinInput> = self.st.files.iter().filter_map(|f| probed(&self.probes, f).and_then(|r| r.as_ref().ok()).cloned()).collect();
         if !self.st.files.is_empty() {
             let pending = self.st.files.len() - ready.len();
             ui.label(format!(
@@ -425,9 +304,9 @@ impl Mode for JoinMode {
     fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {
         // folders were already expanded (natural order); several loose files come in
         // Explorer's order, which is not reliable – sort those naturally too
-        let mut v: Vec<PathBuf> = paths.iter().filter(|p| is_video_accept(p)).cloned().collect();
-        ffenc::util::natural_sort_paths(&mut v);
-        self.add(v);
+        if intake::add_dropped(&mut self.st.files, paths, is_video_accept) {
+            self.update_name();
+        }
     }
     fn save(&self) -> serde_json::Value {
         serde_json::to_value(&self.st).unwrap_or_default()
@@ -446,28 +325,5 @@ impl Mode for JoinMode {
     fn apply_conflict_fix(&mut self, kind: ffenc::cmd::conflicts::ConflictKind) {
         let out = PathBuf::from(self.st.out_dir.trim()).join(self.st.out_name.trim());
         super::apply_media_fix(kind, &mut self.st.video, &mut self.st.audio, &mut self.st.container, &mut self.st.out_name, &mut self.st.last_auto, out, None);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reorder() {
-        let base = vec!['a', 'b', 'c', 'd'];
-        let mv = |from, before| {
-            let mut v = base.clone();
-            move_item(&mut v, from, before);
-            v.into_iter().collect::<String>()
-        };
-        assert_eq!(mv(0, 2), "bacd"); // drag a below b
-        assert_eq!(mv(0, 4), "bcda"); // to the end
-        assert_eq!(mv(3, 0), "dabc"); // to the top
-        assert_eq!(mv(2, 1), "acbd"); // move up
-        assert_eq!(mv(1, 3), "acbd"); // move down (before = i + 2)
-        assert_eq!(mv(1, 1), "abcd");
-        assert_eq!(mv(1, 2), "abcd"); // dropping onto its own lower edge
-        assert_eq!(mv(9, 0), "abcd");
     }
 }
