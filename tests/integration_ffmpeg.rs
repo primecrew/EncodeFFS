@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use ffenc::cmd::chapters::{self, ChapterMode, ManualChapter};
 use ffenc::cmd::common::*;
-use ffenc::cmd::{batch, commentary, extract, mix, reencode, remux, replace_audio, still, subs};
+use ffenc::cmd::audio_track::{self, AudioTrackMode};
+use ffenc::cmd::{batch, extract, mix, reencode, remux, still, subs};
 use ffenc::ffmpeg::probe::{self, MediaInfo};
 use ffenc::ffmpeg::runner::{JobSpec, JobStatus, PostAction, Queue};
 use serde_json::Value;
@@ -252,28 +253,43 @@ fn all_modes_end_to_end() {
     assert_ok(&run(&env, vec![spec("still2", still::build(&pr2).unwrap(), &pr2.output, Some(1.5))], None), "still custom duration");
     assert!((duration(&probe_json(&env, &pr2.output)) - 1.5).abs() < 0.3);
 
-    // ---- Mode 3 commentary (source has 2 audio tracks -> commentary is a:2)
-    let pr = commentary::CommentaryParams {
+    // ---- Add or Replace Audio Track, keep the originals (source has 2 audio tracks -> the new one is a:2)
+    let pr = audio_track::AudioTrackParams {
         video: d.join("two_audio.mkv"),
-        commentary: d.join("voice.wav"),
+        audio_file: d.join("voice.wav"),
         output: out.join("two_with_commentary.mp4"),
+        mode: AudioTrackMode::Keep,
         title: "Commentary Track".into(),
-        bitrate_k: 160,
+        audio: AudioEncode { bitrate_k: 160, ..Default::default() },
         faststart: true,
         original_audio_count: 2,
+        video_duration: None,
+        audio_duration: None,
     };
-    assert_ok(&run(&env, vec![spec("commentary", commentary::build(&pr).unwrap(), &pr.output, Some(6.0))], None), "commentary");
+    assert_ok(&run(&env, vec![spec("commentary", audio_track::build(&pr).unwrap(), &pr.output, Some(6.0))], None), "commentary");
     let j = probe_json(&env, &pr.output);
     let a = streams(&j, "audio");
     assert_eq!(a.len(), 3);
     assert_eq!(a[2]["tags"]["handler_name"], "Commentary Track", "MP4 track name via handler_name");
-    let pr = commentary::CommentaryParams { output: out.join("two_with_commentary.mkv"), ..pr };
-    assert_ok(&run(&env, vec![spec("commentary mkv", commentary::build(&pr).unwrap(), &pr.output, Some(6.0))], None), "commentary mkv");
+    let pr = audio_track::AudioTrackParams { output: out.join("two_with_commentary.mkv"), ..pr };
+    assert_ok(&run(&env, vec![spec("commentary mkv", audio_track::build(&pr).unwrap(), &pr.output, Some(6.0))], None), "commentary mkv");
     let j = probe_json(&env, &pr.output);
     let a = streams(&j, "audio");
     assert_eq!(a.len(), 3);
     assert_eq!(a[2]["tags"]["title"], "Commentary Track");
     assert_eq!(a[0]["tags"]["title"], "Game");
+    // keep + gain, compressor and loudness: only the new track is filtered (originals stay copies), two passes
+    let mut au = AudioEncode { gain_db: 3.0, compressor: CompressorPreset::Light, bitrate_k: 160, ..Default::default() };
+    au.loudness.enabled = true;
+    let pr = audio_track::AudioTrackParams { output: out.join("two_with_commentary_loud.mkv"), audio: au, ..pr };
+    let cmd = audio_track::build(&pr).unwrap();
+    assert!(cmd.loudnorm_measure.is_some());
+    assert_ok(&run(&env, vec![spec("commentary loudness", cmd, &pr.output, Some(6.0))], None), "commentary loudness");
+    let j = probe_json(&env, &pr.output);
+    let a = streams(&j, "audio");
+    assert_eq!(a.len(), 3);
+    assert_eq!(a[2]["codec_name"], "aac");
+    assert_eq!(a[0]["codec_name"], streams(&probe_json(&env, &d.join("two_audio.mkv")), "audio")[0]["codec_name"], "original audio is copied");
 
     // ---- Mode 4 extract WAV
     let sr = two.first_audio_sample_rate().unwrap_or(48000);
@@ -285,14 +301,20 @@ fn all_modes_end_to_end() {
     assert_eq!(a["channels"], 2);
     assert_eq!(a["sample_rate"], "48000");
 
-    // ---- Mode 5 replace audio
-    let pr = replace_audio::ReplaceAudioParams {
+    // ---- Add or Replace Audio Track, replace the original audio
+    let pr = audio_track::AudioTrackParams {
         video: d.join("prog clip.mp4"),
-        wav: d.join("voice.wav"),
+        audio_file: d.join("voice.wav"),
         output: out.join("prog_newaudio.mp4"),
+        mode: AudioTrackMode::Replace,
+        title: String::new(),
         audio: AudioEncode { gain_db: 6.0, compressor: CompressorPreset::Strong, ..Default::default() },
+        faststart: false,
+        original_audio_count: 1,
+        video_duration: None,
+        audio_duration: None,
     };
-    assert_ok(&run(&env, vec![spec("replace", replace_audio::build(&pr).unwrap(), &pr.output, Some(6.0))], None), "replace");
+    assert_ok(&run(&env, vec![spec("replace", audio_track::build(&pr).unwrap(), &pr.output, Some(6.0))], None), "replace");
     let j = probe_json(&env, &pr.output);
     assert_eq!(streams(&j, "audio").len(), 1);
     assert_eq!(streams(&j, "video")[0]["codec_name"], "h264");

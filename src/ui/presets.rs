@@ -1295,6 +1295,30 @@ mod tests {
     }
 
     #[test]
+    fn presets_of_the_two_old_audio_types_open_in_the_merged_form() {
+        let s = Settings::default();
+        let old_keep = json!({"suffix": "_vo", "title": "Director", "bitrate_k": 160, "faststart": true});
+        let old_replace = json!({"suffix": "_dub", "audio": {"gain_db": 6.0, "bitrate_k": 128}});
+        let get = |kind: &str, v: &Value| {
+            let mut p = presets::factory("builtin-audio-track").unwrap();
+            p.id = "pold".into();
+            p.builtin = None;
+            p.kind = kind.into();
+            p.values = v.clone();
+            assert!(presets::upgrade_audio_preset(&mut p));
+            assert_eq!(p.kind, "audio_track");
+            canonical_values(&p, &s).unwrap()
+        };
+        let k = get("commentary", &old_keep);
+        assert_eq!((k["mode"].clone(), k["title"].clone(), k["suffix"].clone(), k["faststart"].clone(), k["audio"]["bitrate_k"].clone()), (json!("Keep"), json!("Director"), json!("_vo"), json!(true), json!(160)));
+        let r = get("replace_audio", &old_replace);
+        assert_eq!((r["mode"].clone(), r["suffix"].clone(), r["audio"]["gain_db"].clone(), r["audio"]["bitrate_k"].clone()), (json!("Replace"), json!("_dub"), json!(6.0), json!(128)));
+        // the built-in itself starts on Keep, with no track name typed
+        let b = canonical_values(&presets::factory("builtin-audio-track").unwrap(), &s).unwrap();
+        assert_eq!((b["mode"].clone(), b["title"].clone(), b["faststart"].clone()), (json!("Keep"), json!(""), json!(false)));
+    }
+
+    #[test]
     fn every_kind_roundtrips_stably() {
         let s = Settings::default();
         for p in presets::factory_all() {
@@ -1824,10 +1848,10 @@ mod tests {
         let f = |n: &str| names_in(&pu, &def.folders.iter().find(|f| f.name == n).unwrap().items);
         assert_eq!(f("Video"), ["Batch re-encode folder", "Frameserver (AviSynth script)", "Re-encode video"]);
         assert_eq!(f("Archive codecs"), ["Archive – AV1 10-bit (camera footage)", "Archive – AV1 10-bit (game footage)", "Archive – HEVC 10-bit (camera footage)", "Archive – HEVC 10-bit (game footage)"]);
-        assert_eq!(f("Audio"), ["Add Additional Audio Track", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)", "Replace primary audio with WAV"]);
+        assert_eq!(f("Audio"), ["Add or Replace Audio Track", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)"]);
         assert_eq!(f("Create"), ["Add Watermark", "Create Slideshow", "MP4 from still image"]);
         assert_eq!(f("Utility"), ["Add chapters (no re-encode)", "Audio & subtitles", "Copy subtitle tracks", "Custom pipeline", "Join / stitch files", "Remux"]);
-        assert_eq!(def.count(), 21);
+        assert_eq!(def.count(), 20);
         assert!(blocks[1].is_empty());
         assert_eq!(blocks[1].empty_hint, Some(USER_PRESETS_HINT));
     }

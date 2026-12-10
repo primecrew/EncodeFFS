@@ -70,6 +70,17 @@ pub struct PresetFile {
     /// ([`apply_default_categories`]); after that a folder the user clears stays cleared.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub category_defaults: u32,
+    /// 1 once "Add Additional Audio Track" and "Replace primary audio with WAV" have been merged into
+    /// "Add or Replace Audio Track" ([`merge_audio_presets`]). Older files get that once on load.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub audio_track_merge: u32,
+}
+
+/// The one-time upgrades a presets file has been through (0 = not yet).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FileVersions {
+    pub category_defaults: u32,
+    pub audio_track_merge: u32,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -88,9 +99,8 @@ pub const BUILTINS: &[(&str, &str, &str, &str)] = &[
     ("builtin-tracks", "tracks", "Audio & subtitles", "See a video's audio and subtitle tracks; keep, remove, rename, reorder; add commentary, another language or subtitle files; replace or extract audio – video is never re-encoded."),
     ("builtin-still", "still", "MP4 from still image", "One image + one audio file -> MP4 video."),
     ("builtin-slideshow", "slideshow", "Create Slideshow", "Images → MP4 slideshow with optional audio and crossfades (fade, wipe, slide). CRF 18, medium, 30 fps, 1920×1080 by default."),
-    ("builtin-commentary", "commentary", "Add Additional Audio Track", "Copy video and all audio, add an audio file as a new AAC track."),
+    ("builtin-audio-track", "audio_track", "Add or Replace Audio Track", "Copy the video and add an audio file as a new AAC track after the original audio, or replace the original audio with it."),
     ("builtin-extract", "extract", "Extract audio to WAV", "One audio track, or each track, -> 16-bit PCM WAV."),
-    ("builtin-replace", "replace_audio", "Replace primary audio with WAV", "Copy video, replace the audio with an audio file encoded to AAC."),
     ("builtin-mix", "mix", "Mix audio tracks to one (MKV)", "Mix every audio track into one AAC track; video copied."),
     ("builtin-batch", "batch", "Batch re-encode folder", "Re-encode every video in a folder with shared settings."),
     ("builtin-subs", "subs", "Copy subtitle tracks", "Copy subtitle tracks from one file into another."),
@@ -124,7 +134,7 @@ pub fn default_category(id: &str) -> &'static str {
     match id {
         "builtin-reencode" | "builtin-batch" | "builtin-frameserve" => FOLDER_VIDEO,
         "builtin-hevc-game" | "builtin-hevc-camera" | "builtin-av1-game" | "builtin-av1-camera" => EXPERIMENTAL_GROUP,
-        "builtin-join-audio" | "builtin-extract" | "builtin-replace" | "builtin-commentary" | "builtin-mix" => FOLDER_AUDIO,
+        "builtin-join-audio" | "builtin-extract" | "builtin-audio-track" | "builtin-mix" => FOLDER_AUDIO,
         "builtin-slideshow" | "builtin-still" | "builtin-watermark" => FOLDER_CREATE,
         "builtin-remux" | "builtin-join" | "builtin-addchapters" | "builtin-tracks" | "builtin-subs" | "builtin-custom" => FOLDER_UTILITY,
         _ => "",
@@ -249,15 +259,18 @@ pub fn parse_file(text: &str) -> Result<(Vec<Preset>, Option<Vec<String>>), Stri
     parse_file_versioned(text).map(|(l, k, _)| (l, k))
 }
 
-/// [`parse_file`] plus the file's `category_defaults` version (0 for arrays / single presets / old files).
-pub fn parse_file_versioned(text: &str) -> Result<(Vec<Preset>, Option<Vec<String>>, u32), String> {
+/// The presets, the file's `known_builtins` (None for arrays / single presets) and its upgrade versions.
+pub type ParsedFile = (Vec<Preset>, Option<Vec<String>>, FileVersions);
+
+/// [`parse_file`] plus the file's upgrade versions (0 for arrays / single presets / old files).
+pub fn parse_file_versioned(text: &str) -> Result<ParsedFile, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("Not valid JSON: {e}"))?;
     let mut known = None;
-    let mut cat_version = 0;
+    let mut versions = FileVersions::default();
     let list: Vec<Preset> = if v.get("presets").is_some() {
         let f = serde_json::from_value::<PresetFile>(v).map_err(|e| format!("Not a presets file: {e}"))?;
         known = Some(f.known_builtins);
-        cat_version = f.category_defaults;
+        versions = FileVersions { category_defaults: f.category_defaults, audio_track_merge: f.audio_track_merge };
         f.presets
     } else if v.is_array() {
         serde_json::from_value(v).map_err(|e| format!("Not a list of presets: {e}"))?
@@ -269,7 +282,7 @@ pub fn parse_file_versioned(text: &str) -> Result<(Vec<Preset>, Option<Vec<Strin
             return Err(format!("Preset \"{}\" has no type", p.name));
         }
     }
-    Ok((list, known, cat_version))
+    Ok((list, known, versions))
 }
 
 pub fn to_json(list: &[Preset]) -> String {
@@ -280,6 +293,7 @@ pub fn to_json(list: &[Preset]) -> String {
         presets,
         known_builtins: BUILTINS.iter().map(|b| b.0.to_string()).collect(),
         category_defaults: CATEGORY_DEFAULTS_VERSION,
+        audio_track_merge: AUDIO_MERGE_VERSION,
     })
     .unwrap_or_default()
 }
@@ -406,6 +420,188 @@ pub fn apply_default_categories(list: &mut [Preset], file_version: u32) -> Vec<S
     }
 }
 
+/// Bumped when a one-time merge of built-in presets changes, like [`CATEGORY_DEFAULTS_VERSION`].
+pub const AUDIO_MERGE_VERSION: u32 = 1;
+pub const ID_AUDIO_TRACK: &str = "builtin-audio-track";
+const OLD_ID_COMMENTARY: &str = "builtin-commentary";
+const OLD_ID_REPLACE: &str = "builtin-replace";
+const OLD_KIND_COMMENTARY: &str = "commentary";
+const OLD_KIND_REPLACE: &str = "replace_audio";
+pub const KIND_AUDIO_TRACK: &str = "audio_track";
+
+/// One preset the audio merge changed: its form state (drafts) and "last used" mark follow it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioMove {
+    pub old_id: String,
+    pub new_id: String,
+    /// "commentary" (now Keep) or "replace_audio" (now Replace): the shape of the old form state.
+    pub old_kind: &'static str,
+}
+
+fn old_audio_kind(kind: &str) -> Option<&'static str> {
+    match kind {
+        OLD_KIND_COMMENTARY => Some(OLD_KIND_COMMENTARY),
+        OLD_KIND_REPLACE => Some(OLD_KIND_REPLACE),
+        _ => None,
+    }
+}
+
+/// Form values of an old "commentary" or "replace_audio" preset, in the shape of the merged
+/// "audio_track" form: Add = Keep the original tracks, Replace = Replace them.
+pub fn upgrade_audio_values(old_kind: &str, v: &Value) -> Value {
+    let replace = old_kind == OLD_KIND_REPLACE;
+    let mut out = serde_json::Map::new();
+    if replace {
+        out.insert("mode".into(), Value::from("Replace"));
+    }
+    if let Some(o) = v.as_object() {
+        for k in ["video", "out_dir", "out_name", "last_auto", "suffix", "faststart"] {
+            if let Some(x) = o.get(k) {
+                out.insert(k.into(), x.clone());
+            }
+        }
+        if replace {
+            if let Some(x) = o.get("wav") {
+                out.insert("audio_file".into(), x.clone());
+            }
+            if let Some(x) = o.get("audio") {
+                out.insert("audio".into(), x.clone());
+            }
+        } else {
+            if let Some(x) = o.get("commentary") {
+                out.insert("audio_file".into(), x.clone());
+            }
+            if let Some(x) = o.get("title") {
+                out.insert("title".into(), x.clone());
+            }
+            if let Some(x) = o.get("bitrate_k") {
+                out.insert("audio".into(), serde_json::json!({ "bitrate_k": x }));
+            }
+        }
+    }
+    if out.is_empty() {
+        Value::Null
+    } else {
+        Value::Object(out)
+    }
+}
+
+/// Turn a preset of an old audio type into the merged type. True when it was one.
+pub fn upgrade_audio_preset(p: &mut Preset) -> bool {
+    let Some(old) = old_audio_kind(&p.kind) else { return false };
+    p.values = upgrade_audio_values(old, &p.values);
+    p.kind = KIND_AUDIO_TRACK.into();
+    true
+}
+
+/// Merge "Add Additional Audio Track" and "Replace primary audio with WAV" into "Add or Replace
+/// Audio Track", once: only for a file below [`AUDIO_MERGE_VERSION`]. Runs before
+/// [`enforce_builtins`], which would otherwise turn the two removed built-ins into user presets.
+/// - The merged built-in takes the place of the first old one; it is a favorite if "Add" was, is
+///   hidden only if every old one was, and keeps the folder the user had chosen.
+/// - A favorite "Replace primary audio with WAV" becomes a favorite user preset
+///   "Replace audio track" (Replace setting), so the favorite keeps doing what it did.
+/// - User presets of the two old types become "Add or Replace Audio Track" presets (Keep or Replace).
+pub fn merge_audio_presets(list: &mut Vec<Preset>, known: &[String], file_version: u32) -> (Vec<String>, Vec<AudioMove>) {
+    if file_version >= AUDIO_MERGE_VERSION {
+        return (vec![], vec![]);
+    }
+    let mut moves = vec![];
+    let mut out: Vec<Preset> = Vec::with_capacity(list.len() + 1);
+    let mut merged: Option<usize> = None;
+    let mut all_hidden = true;
+    let (mut old_builtins, mut user_presets) = (0usize, 0usize);
+    for mut p in std::mem::take(list) {
+        let old_builtin = match p.builtin.as_deref() {
+            Some(OLD_ID_COMMENTARY) => Some(OLD_KIND_COMMENTARY),
+            Some(OLD_ID_REPLACE) => Some(OLD_KIND_REPLACE),
+            _ => None,
+        };
+        let Some(old_kind) = old_builtin else {
+            if let Some(old) = old_audio_kind(&p.kind) {
+                upgrade_audio_preset(&mut p);
+                user_presets += 1;
+                moves.push(AudioMove { old_id: p.id.clone(), new_id: p.id.clone(), old_kind: old });
+            }
+            out.push(p);
+            continue;
+        };
+        old_builtins += 1;
+        let is_replace = old_kind == OLD_KIND_REPLACE;
+        // values stored on a built-in (very old files) are the user's own version
+        if !p.values.is_null() && p.values.as_object().map(|o| !o.is_empty()).unwrap_or(true) {
+            let mut c = p.clone();
+            c.id = new_id();
+            c.builtin = None;
+            c.pinned = false;
+            c.hidden = false;
+            c.values = upgrade_audio_values(old_kind, &p.values);
+            c.kind = KIND_AUDIO_TRACK.into();
+            out.push(c);
+        }
+        all_hidden &= p.hidden;
+        let fav = is_replace && p.pinned;
+        let mut target_id = ID_AUDIO_TRACK.to_string();
+        // the merged built-in: created at the first old one, the second adds what it has
+        let i = *merged.get_or_insert_with(|| {
+            out.push(Preset { id: ID_AUDIO_TRACK.into(), pinned: false, category: String::new(), hidden: false, ..factory(ID_AUDIO_TRACK).unwrap() });
+            out.len() - 1
+        });
+        if fav {
+            let mine = Preset {
+                id: new_id(),
+                name: "Replace audio track".into(),
+                kind: KIND_AUDIO_TRACK.into(),
+                description: String::new(),
+                builtin: None,
+                values: upgrade_audio_values(OLD_KIND_REPLACE, &Value::Null),
+                pinned: true,
+                category: p.category.clone(),
+                hidden: p.hidden,
+            };
+            target_id = mine.id.clone();
+            out.push(mine);
+        } else {
+            out[i].pinned |= p.pinned;
+            if out[i].category.trim().is_empty() {
+                out[i].category = p.category.clone();
+            }
+        }
+        moves.push(AudioMove { old_id: p.id.clone(), new_id: target_id, old_kind });
+    }
+    if let Some(i) = merged {
+        out[i].hidden = all_hidden;
+    } else {
+        // neither was in the file: if this file had seen them (the user deleted both), the new one starts hidden
+        let seen: Vec<&str> = if known.is_empty() { BUILTINS_V02.to_vec() } else { known.iter().map(|s| s.as_str()).collect() };
+        if seen.contains(&OLD_ID_COMMENTARY) || seen.contains(&OLD_ID_REPLACE) {
+            out.push(Preset { hidden: true, ..factory(ID_AUDIO_TRACK).unwrap() });
+        }
+    }
+    let mut notes = vec![];
+    if old_builtins > 0 || user_presets > 0 {
+        let mine = if user_presets > 0 { format!(" {user_presets} of your own preset(s) were updated to match.") } else { String::new() };
+        notes.push(format!("“Add Additional Audio Track” and “Replace primary audio with WAV” are now one preset, “Add or Replace Audio Track”.{mine}"));
+    }
+    *list = out;
+    (notes, moves)
+}
+
+/// Carry the remembered form state (drafts) and the last-used preset over to the merged presets.
+pub fn apply_audio_moves(moves: &[AudioMove], last_preset: &mut String, drafts: &mut std::collections::BTreeMap<String, Value>) {
+    for m in moves {
+        if let Some(d) = drafts.remove(&m.old_id) {
+            // two old built-ins can land on one new preset: the first one's state is kept
+            if m.new_id == m.old_id || !drafts.contains_key(&m.new_id) {
+                drafts.insert(m.new_id.clone(), upgrade_audio_values(m.old_kind, &d));
+            }
+        }
+        if *last_preset == m.old_id {
+            *last_preset = m.new_id.clone();
+        }
+    }
+}
+
 pub fn load_from(path: &Path) -> (Vec<Preset>, Option<String>) {
     let (l, notes) = load_from_with(path, &differs_raw);
     (l, notes.into_iter().find(|n| n.contains("unreadable")))
@@ -413,19 +609,29 @@ pub fn load_from(path: &Path) -> (Vec<Preset>, Option<String>) {
 
 /// [`load_from`] with the app's "differs from factory" test; returns all notes.
 pub fn load_from_with(path: &Path, differs: &dyn Fn(&Preset) -> bool) -> (Vec<Preset>, Vec<String>) {
+    let (l, notes, _) = load_detailed(path, differs);
+    (l, notes)
+}
+
+/// [`load_from_with`] plus which presets the one-time audio merge moved, so the app can carry the
+/// remembered form state and the last-used preset over ([`apply_audio_moves`]).
+pub fn load_detailed(path: &Path, differs: &dyn Fn(&Preset) -> bool) -> (Vec<Preset>, Vec<String>, Vec<AudioMove>) {
     match std::fs::read_to_string(path) {
-        Err(_) => (factory_all(), vec![]),
+        Err(_) => (factory_all(), vec![], vec![]),
         Ok(t) => match parse_file_versioned(&t) {
-            Ok((mut l, known, cat_version)) => {
+            Ok((mut l, known, versions)) => {
+                let known = known.unwrap_or_default();
                 let mut notes = migrate_experimental_group(&mut l);
-                notes.extend(enforce_builtins(&mut l, &known.unwrap_or_default(), differs));
-                notes.extend(apply_default_categories(&mut l, cat_version));
-                (l, notes)
+                let (n, moves) = merge_audio_presets(&mut l, &known, versions.audio_track_merge);
+                notes.extend(n);
+                notes.extend(enforce_builtins(&mut l, &known, differs));
+                notes.extend(apply_default_categories(&mut l, versions.category_defaults));
+                (l, notes, moves)
             }
             Err(e) => {
                 let bad = path.with_extension(format!("bad-{}", crate::util::now_unix()));
                 let _ = std::fs::rename(path, &bad);
-                (factory_all(), vec![format!("Presets file was unreadable ({e}); moved to {} and started from the built-ins.", bad.display())])
+                (factory_all(), vec![format!("Presets file was unreadable ({e}); moved to {} and started from the built-ins.", bad.display())], vec![])
             }
         },
     }
@@ -446,6 +652,7 @@ pub fn prepare_import(existing: &[Preset], imported: Vec<Preset>, known_kinds: &
     let mut out: Vec<Preset> = vec![];
     let mut skipped = vec![];
     for mut p in imported {
+        upgrade_audio_preset(&mut p); // presets exported before the two audio presets were merged
         if !known_kinds.contains(&p.kind.as_str()) {
             skipped.push(format!("{} (unknown type \"{}\")", p.name, p.kind));
             continue;
@@ -735,7 +942,7 @@ mod tests {
         };
         assert_eq!(folder("Video"), ["Batch re-encode folder", "Frameserver (AviSynth script)", "Re-encode video"]);
         assert_eq!(folder(EXPERIMENTAL_GROUP).len(), 4);
-        assert_eq!(folder("Audio"), ["Add Additional Audio Track", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)", "Replace primary audio with WAV"]);
+        assert_eq!(folder("Audio"), ["Add or Replace Audio Track", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)"]);
         assert_eq!(folder("Create"), ["Add Watermark", "Create Slideshow", "MP4 from still image"]);
         assert_eq!(folder("Utility"), ["Add chapters (no re-encode)", "Audio & subtitles", "Copy subtitle tracks", "Custom pipeline", "Join / stitch files", "Remux"]);
         assert!(factory_all().iter().all(|p| !p.category.is_empty()), "every built-in starts in a folder");
@@ -818,5 +1025,153 @@ mod tests {
         assert!(apply_default_categories(&mut again, CATEGORY_DEFAULTS_VERSION).is_empty());
         assert!(apply_default_categories(&mut again, 0).is_empty(), "nothing left to change");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // ---- the one-time merge of "Add Additional Audio Track" and "Replace primary audio with WAV"
+
+    fn old_audio_builtin(id: &str, kind: &str, name: &str) -> Preset {
+        Preset { id: id.into(), name: name.into(), kind: kind.into(), description: String::new(), builtin: Some(id.into()), values: Value::Null, pinned: false, category: "Audio".into(), hidden: false }
+    }
+    fn mine(id: &str, name: &str, kind: &str, values: Value) -> Preset {
+        Preset { id: id.into(), name: name.into(), kind: kind.into(), description: String::new(), builtin: None, values, pinned: false, category: String::new(), hidden: false }
+    }
+    /// A presets file as 1.5.0-test1 wrote it: both old audio built-ins, no `audio_track_merge`.
+    fn audio_file(dir: &Path, edit: &dyn Fn(&mut Vec<Preset>)) -> PathBuf {
+        let mut list: Vec<Preset> = factory_all().into_iter().filter(|p| p.id != ID_AUDIO_TRACK).collect();
+        list.insert(4, old_audio_builtin("builtin-commentary", "commentary", "Add Additional Audio Track"));
+        list.insert(6, old_audio_builtin("builtin-replace", "replace_audio", "Replace primary audio with WAV"));
+        let known: Vec<String> = list.iter().filter(|p| p.builtin.is_some()).map(|p| p.id.clone()).collect();
+        edit(&mut list);
+        let mut v: Value = serde_json::from_str(&to_json(&list)).unwrap();
+        let o = v.as_object_mut().unwrap();
+        o.remove("audio_track_merge");
+        o.insert("known_builtins".into(), serde_json::json!(known));
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join("presets.json");
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        path
+    }
+    fn tmp() -> PathBuf {
+        std::env::temp_dir().join(format!("pre_{}", crate::util::unique_id()))
+    }
+
+    #[test]
+    fn the_two_audio_built_ins_become_one() {
+        let dir = tmp();
+        let path = audio_file(&dir, &|l| {
+            for p in l.iter_mut() {
+                match p.id.as_str() {
+                    "builtin-commentary" => p.pinned = true,
+                    "builtin-replace" => {
+                        p.pinned = true;
+                        p.category = "Voice stuff".into();
+                    }
+                    _ => {}
+                }
+            }
+            l.push(mine("pk", "My commentary", "commentary", json!({"suffix": "_vo", "title": "Director", "bitrate_k": 160, "faststart": true})));
+            l.push(mine("pr", "My dub", "replace_audio", json!({"suffix": "_dub", "audio": {"gain_db": 6.0, "bitrate_k": 128}})));
+        });
+        let (l, notes, moves) = load_detailed(&path, &differs_raw);
+        assert!(notes.iter().any(|n| n.contains("now one preset") && n.contains("Add or Replace Audio Track") && n.contains("2 of your own")), "{notes:?}");
+        assert!(l.iter().all(|p| p.kind != "commentary" && p.kind != "replace_audio" && p.builtin.as_deref() != Some("builtin-commentary") && p.builtin.as_deref() != Some("builtin-replace")));
+        assert_eq!(l.iter().filter(|p| p.id == ID_AUDIO_TRACK).count(), 1);
+        let b = l.iter().find(|p| p.id == ID_AUDIO_TRACK).unwrap();
+        assert!(b.is_builtin() && b.pinned && !b.hidden && b.category == "Audio" && b.name == "Add or Replace Audio Track", "{b:?}");
+        assert_eq!(l.iter().position(|p| p.id == ID_AUDIO_TRACK), Some(4), "in the place of the first old one");
+        // a favorite "Replace primary audio" keeps doing what it did, as a favorite of your own
+        let fav = l.iter().find(|p| p.name == "Replace audio track").unwrap();
+        assert!(fav.pinned && !fav.is_builtin() && fav.kind == "audio_track" && fav.category == "Voice stuff");
+        assert_eq!(fav.values, json!({"mode": "Replace"}));
+        // your own presets of the old types
+        let k = l.iter().find(|p| p.id == "pk").unwrap();
+        assert_eq!((k.kind.as_str(), &k.values), ("audio_track", &json!({"suffix": "_vo", "title": "Director", "faststart": true, "audio": {"bitrate_k": 160}})));
+        let r = l.iter().find(|p| p.id == "pr").unwrap();
+        assert_eq!(r.values, json!({"mode": "Replace", "suffix": "_dub", "audio": {"gain_db": 6.0, "bitrate_k": 128}}));
+        // what moved, so drafts and the last-used preset follow
+        assert!(moves.contains(&AudioMove { old_id: "builtin-commentary".into(), new_id: ID_AUDIO_TRACK.into(), old_kind: "commentary" }));
+        assert!(moves.contains(&AudioMove { old_id: "builtin-replace".into(), new_id: fav.id.clone(), old_kind: "replace_audio" }));
+        assert!(moves.contains(&AudioMove { old_id: "pk".into(), new_id: "pk".into(), old_kind: "commentary" }));
+        // saved by this version: the merge does not run again
+        save_to(&path, &l).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("audio_track_merge"));
+        let (l2, notes2, moves2) = load_detailed(&path, &differs_raw);
+        assert!(moves2.is_empty() && !notes2.iter().any(|n| n.contains("now one preset")), "{notes2:?}");
+        assert_eq!(l2.len(), l.len());
+        assert_eq!(l2.iter().filter(|p| p.name == "Replace audio track").count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn audio_merge_keeps_hidden_and_does_not_invent_favorites() {
+        // nothing pinned: no extra preset; one old built-in still visible: the new one is visible
+        let dir = tmp();
+        let path = audio_file(&dir, &|l| l.iter_mut().filter(|p| p.id == "builtin-commentary").for_each(|p| p.hidden = true));
+        let (l, _) = load_from_with(&path, &differs_raw);
+        let b = l.iter().find(|p| p.id == ID_AUDIO_TRACK).unwrap();
+        assert!(!b.hidden && !b.pinned);
+        assert!(l.iter().all(|p| p.builtin.is_some()), "no user presets were made: {:?}", l.iter().filter(|p| p.builtin.is_none()).map(|p| &p.name).collect::<Vec<_>>());
+        std::fs::remove_dir_all(&dir).unwrap();
+        // both hidden: stays hidden
+        let path = audio_file(&dir, &|l| l.iter_mut().filter(|p| p.id.starts_with("builtin-comm") || p.id == "builtin-replace").for_each(|p| p.hidden = true));
+        let (l, _) = load_from_with(&path, &differs_raw);
+        assert!(l.iter().find(|p| p.id == ID_AUDIO_TRACK).unwrap().hidden);
+        std::fs::remove_dir_all(&dir).unwrap();
+        // both deleted in an older version (known, but missing from the file): the new one starts hidden
+        let path = audio_file(&dir, &|l| l.retain(|p| p.builtin.as_deref() != Some("builtin-commentary") && p.builtin.as_deref() != Some("builtin-replace")));
+        let (l, _) = load_from_with(&path, &differs_raw);
+        assert!(l.iter().find(|p| p.id == ID_AUDIO_TRACK).unwrap().hidden);
+        assert_eq!(l.iter().filter(|p| p.id == ID_AUDIO_TRACK).count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+        // only "Replace" is a favorite, in the folder the user picked: the favorite becomes your own preset
+        let path = audio_file(&dir, &|l| l.iter_mut().filter(|p| p.id == "builtin-replace").for_each(|p| p.pinned = true));
+        let (l, _) = load_from_with(&path, &differs_raw);
+        assert!(!l.iter().find(|p| p.id == ID_AUDIO_TRACK).unwrap().pinned);
+        assert_eq!(l.iter().filter(|p| p.pinned).count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn audio_merge_leaves_a_current_file_alone() {
+        let mut l = factory_all();
+        l.push(mine("pk", "Mine", "audio_track", json!({"mode": "Replace"})));
+        let before = l.clone();
+        let (notes, moves) = merge_audio_presets(&mut l, &[], AUDIO_MERGE_VERSION);
+        assert!(notes.is_empty() && moves.is_empty() && l == before);
+        // a fresh install has the merged built-in only
+        assert!(BUILTINS.iter().all(|b| b.0 != "builtin-commentary" && b.0 != "builtin-replace") && BUILTINS.iter().any(|b| b.0 == ID_AUDIO_TRACK));
+    }
+
+    #[test]
+    fn drafts_and_last_preset_follow_the_merge() {
+        let moves = vec![
+            AudioMove { old_id: "builtin-commentary".into(), new_id: ID_AUDIO_TRACK.into(), old_kind: "commentary" },
+            AudioMove { old_id: "builtin-replace".into(), new_id: ID_AUDIO_TRACK.into(), old_kind: "replace_audio" },
+            AudioMove { old_id: "pr".into(), new_id: "pr".into(), old_kind: "replace_audio" },
+        ];
+        let mut drafts: std::collections::BTreeMap<String, Value> = [
+            ("builtin-commentary".to_string(), json!({"video": "/v.mp4", "commentary": "/c.wav", "title": "T", "bitrate_k": 128, "out_name": "o.mp4", "last_auto": "o.mp4", "suffix": "_x"})),
+            ("builtin-replace".to_string(), json!({"video": "/other.mp4", "wav": "/w.wav"})),
+            ("pr".to_string(), json!({"video": "/r.mp4", "wav": "/r.wav", "audio": {"gain_db": 3.0}})),
+            ("builtin-reencode".to_string(), json!({"input": "/i.mkv"})),
+        ]
+        .into();
+        let mut last = "builtin-replace".to_string();
+        apply_audio_moves(&moves, &mut last, &mut drafts);
+        assert_eq!(last, ID_AUDIO_TRACK);
+        assert!(!drafts.contains_key("builtin-commentary") && !drafts.contains_key("builtin-replace"));
+        assert_eq!(drafts[ID_AUDIO_TRACK], json!({"video": "/v.mp4", "audio_file": "/c.wav", "title": "T", "audio": {"bitrate_k": 128}, "out_name": "o.mp4", "last_auto": "o.mp4", "suffix": "_x"}), "the first one's state is kept");
+        assert_eq!(drafts["pr"], json!({"mode": "Replace", "video": "/r.mp4", "audio_file": "/r.wav", "audio": {"gain_db": 3.0}}));
+        assert_eq!(drafts["builtin-reencode"], json!({"input": "/i.mkv"}));
+    }
+
+    #[test]
+    fn exported_presets_of_the_old_types_import_as_the_merged_type() {
+        let a = mine("x", "Old keep", "commentary", json!({"title": "VO"}));
+        let b = mine("y", "Old replace", "replace_audio", json!({"suffix": "_n"}));
+        let (out, skipped) = prepare_import(&[], vec![a, b], &["audio_track"]);
+        assert!(skipped.is_empty(), "{skipped:?}");
+        assert_eq!((out[0].kind.as_str(), &out[0].values), ("audio_track", &json!({"title": "VO"})));
+        assert_eq!(out[1].values, json!({"mode": "Replace", "suffix": "_n"}));
     }
 }

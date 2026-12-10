@@ -549,7 +549,8 @@ impl App {
         let had_file = presets_path.exists();
         // a stored built-in "differs" when its resolved form values differ from the factory ones
         let differs = |p: &Preset| -> bool { presets::builtin_differs(p, &settings) };
-        let (mut list, notes) = pstore::load_from_with(&presets_path, &differs);
+        let (mut list, notes, audio_moves) = pstore::load_detailed(&presets_path, &differs);
+        pstore::apply_audio_moves(&audio_moves, &mut settings.last_preset, &mut settings.drafts);
         let migrated = !notes.is_empty();
         for n in notes {
             queue.log(n);
@@ -969,7 +970,8 @@ impl App {
         self.applied = Some(self.settings.appearance.clone());
         self.presets_path = pstore::presets_path();
         let differs = |p: &Preset| -> bool { presets::builtin_differs(p, &self.settings) };
-        let (mut list, notes) = pstore::load_from_with(&self.presets_path, &differs);
+        let (mut list, notes, audio_moves) = pstore::load_detailed(&self.presets_path, &differs);
+        pstore::apply_audio_moves(&audio_moves, &mut self.settings.last_preset, &mut self.settings.drafts);
         for n in notes {
             self.queue.log(n);
         }

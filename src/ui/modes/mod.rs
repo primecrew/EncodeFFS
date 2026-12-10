@@ -10,7 +10,7 @@ use ffenc::ffmpeg::runner::JobSpec;
 use ffenc::settings::Settings;
 
 pub mod batch;
-pub mod commentary;
+pub mod audio_track;
 pub mod custom;
 pub mod extract;
 pub mod frameserve;
@@ -19,7 +19,6 @@ pub mod join_audio;
 pub mod mix;
 pub mod reencode;
 pub mod remux;
-pub mod replace_audio;
 pub mod still;
 pub mod slideshow;
 pub mod subs;
@@ -172,9 +171,8 @@ pub fn all_modes() -> Vec<Box<dyn Mode>> {
         Box::new(tracks::TracksMode::default()),
         Box::new(still::StillMode::default()),
         Box::new(slideshow::SlideshowMode::default()),
-        Box::new(commentary::CommentaryMode::default()),
+        Box::new(audio_track::AudioTrackModeUi::default()),
         Box::new(extract::ExtractMode::default()),
-        Box::new(replace_audio::ReplaceAudioMode::default()),
         Box::new(mix::MixMode::default()),
         Box::new(batch::BatchMode::default()),
         Box::new(subs::SubsMode::default()),

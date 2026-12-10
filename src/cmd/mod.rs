@@ -13,9 +13,8 @@ pub mod chapters;
 pub mod chapter_text; // lenient "paste anything" chapter lists for the Chapter wizard
 pub mod reencode;   // mode 1 + mode 7 (batch uses the same builder per file)
 pub mod still;      // mode 2
-pub mod commentary; // mode 3
+pub mod audio_track; // add or replace an audio track
 pub mod extract;    // mode 4
-pub mod replace_audio; // mode 5
 pub mod mix;        // mode 6
 pub mod batch;      // mode 7 planning
 pub mod subs;       // mode 8

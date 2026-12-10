@@ -284,7 +284,7 @@ impl Mode for CustomMode {
                 }
             } else if let Some(i) = self.probe.info() {
                 if i.audio_count() > 1 {
-                    warn(ui, format!("The video has {} audio tracks; all of them are replaced by the WAV.", i.audio_count()));
+                    warn(ui, format!("The video has {} audio tracks; all of them are replaced by the new audio.", i.audio_count()));
                 }
             }
         }
