@@ -81,9 +81,15 @@ Drop files or folders anywhere on the window; they go to the selected preset. Wh
 frame, a banner names the preset, and every field that accepts a drop (input file / folder fields, the Join list) is
 highlighted. Empty input fields read "Drop a file here, or Browse…"; Browse… always works too. After the drop a short
 note says "Added to …" or that nothing in the drop fits that preset.
+- **One file box everywhere:** every single-file input (input video, new audio, subtitle source, still image, watermark
+  image, signpost, …) is the same bordered box with the path, **Browse…**, **Clear** and the green file details under it.
+  Lists of files (Join, Join audio files, Add Watermark) share one list with **Add files…**, **Add folder…** and **Clear**;
+  folder inputs (Batch, Remux, Custom pipeline in folder mode) keep a **Recent** drop-down inside the box.
+- **Drop on the box you mean:** when a preset has several file boxes, a file dropped on a box goes to that box (for
+  example **Destination video** in Copy subtitle tracks). A drop anywhere else is sorted by file type.
 - **Single-file presets** take the first matching file: a dropped folder is expanded to the files inside it (natural
-  name order), so dropping a folder on Re-encode picks its first video. Presets with a second input (additional audio,
-  replacement WAV, subtitle file, still image + audio) fill those from the same drop.
+  name order), so dropping a folder on Re-encode picks its first video. Presets with a second input (new audio,
+  subtitle file, still image + audio) fill those from the same drop.
 - **Folder presets** (Batch re-encode, Remux, Custom pipeline in batch mode) use the dropped folder (or the folder of a
   dropped file).
 - **Join / stitch files** takes every video in the drop (folders expanded), sorted naturally, duplicates ignored.
@@ -240,13 +246,14 @@ Re-encode.
   full command; the copied PowerShell command writes the script first.
 
 ## Main window (HandBrake-style)
-- **Left – presets:** **Default Presets** (the built-ins, including the **Archive codecs** folder) and **User Presets**
+- **Left – presets:** **Favorites** (pinned presets) at the top, **Default Presets** (the built-ins, in the folders
+  **Video**, **Archive codecs**, **Audio**, **Create** and **Utility**, A to Z inside each) and **User Presets**
   (your saved, duplicated and imported presets; empty until you add one). One click selects; **double-click** (or **▶ Run**,
   F5) loads the current input into that preset and opens the command preview, from where it goes to the queue.
   `*` = unsaved changes. Quick buttons **New… / Duplicate / Import… / Export**, a **search** box (name, type, folder,
   description), **Pin** to put favourites in a "Favorites" group at the top, and optional **folders**
-  (right-click › Set folder…; groups only appear once you use them). ⬆/⬇ reorder within a group; right-click has
-  everything else. The **Presets** menu has the full set of actions too.
+  (right-click › Set folder…; right-click a folder name › **Rename folder…**, and renaming to an existing name merges
+  the two). Presets are listed A to Z inside each folder; ⬆/⬇ reorder Favorites; right-click has everything else. The **Presets** menu has the full set of actions too.
 - **Middle – the selected preset's form**, with Save preset / Revert / Save as new….
 - **Right – Source** (View › Source info panel): ffprobe's summary of the input — container, duration, size, bitrate,
   video codec/profile, resolution, frame rate, pixel format, interlaced/progressive (field order), every audio track
@@ -257,9 +264,11 @@ Re-encode.
 ## Presets
 Everything in the preset panel is a **preset**: a named, saved set of options for an operation **type**.
 
-- Ships with 21 **built-in** presets: the 9 script modes, **Create Slideshow**, **Audio & subtitles**,
-  **Join / stitch files**, **Join audio files**, **Frameserver (AviSynth script)**, **Custom pipeline**, **Add chapters (no re-encode)**,
-  and four **Archive** HEVC/AV1 presets in the **Archive codecs** folder.
+- Ships with 20 **built-in** presets: Re-encode video, MP4 from still image, **Add or Replace Audio Track**, Extract audio
+  to WAV, Mix audio tracks to one (MKV), Batch re-encode folder, Copy subtitle tracks, Remux, Add Watermark,
+  **Create Slideshow**, **Audio & subtitles**, **Join / stitch files**, **Join audio files**, **Frameserver (AviSynth script)**,
+  **Custom pipeline**, **Add chapters (no re-encode)**, and four **Archive** HEVC/AV1 presets. They start in the folders
+  Video, Archive codecs, Audio, Create and Utility.
 - **Built-in presets are read-only.** They show a padlock and “Built-in, read-only” (screen readers hear
   “built-in, read-only” in the preset list), and they always have the values that ship with the app, so an update
   refreshes them. You can still change the form to try something:
@@ -293,9 +302,8 @@ Everything in the preset panel is a **preset**: a named, saved set of options fo
 |------|--------------|
 | Re-encode video | H.264 + AAC by default; optional HEVC / AV1 and AC3 or stream-copy audio. Trim start/end, duration override, resize (keeps aspect, even dims), full→limited range + BT.709 tags (warns if the source is already tagged TV range), bwdif deinterlace (auto when interlaced), gain + compressor (light/medium/strong/advanced…), chapters (off / every N min / manual list / both), passthrough video or audio, container (auto/mp4/mkv/mov), name suffix, Faststart (off for new jobs). Keeps all audio tracks with titles/languages, subtitles, attachments where the container allows. |
 | MP4 from still image | Image + audio → H.264 MP4 by default (tune stillimage, RGB→BT.709 limited); optional HEVC / AV1 / AC3. Length = audio (`-shortest`) or fixed seconds. |
-| Add Additional Audio Track | Copies video + all original audio, adds an audio file as a new AAC track named “Additional audio” (configurable). |
+| Add or Replace Audio Track | Video copied. **Keep the original audio tracks** (default: the new audio is added as another AAC track after them, named “Additional audio” unless you set a **Track name**) or **Replace them** (the new audio is the only track). Any common audio file (WAV listed first: WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA), always encoded to AAC, with bitrate and **Advanced audio** (gain, compressor, loudness, limiter; only the new track). Warns when the audio is more than ~1 s longer or shorter than the video, and notes that a lossy file is encoded again. Faststart for MP4. Replaces the old Add Additional Audio Track and Replace primary audio presets; saved presets from them are converted once. |
 | Extract audio to WAV | PCM s16le, stereo, at the chosen track’s sample rate (fallback 48000). Files with several audio tracks warn and let you extract the default track, a specific track, or each track to its own WAV (`<name> - Track 2 - Mic.wav`). |
-| Replace primary audio | Video copied, audio replaced by a WAV encoded to AAC, optional gain/compressor. |
 | Mix audio tracks (MKV) | amix of ≥2 tracks into one AAC track; video copied; chapters kept. |
 | Batch re-encode folder | Scans a folder, probes every file, include/exclude per file, same options as re-encode, per-file progress + summary. |
 | Copy subtitle tracks | Re-mux or re-encode with chosen subtitle tracks from a second file; MP4 converts text subs to mov_text (or try copy). |
@@ -363,11 +371,18 @@ Re-encode, Custom pipeline (single file and folder batch) and Batch re-encode ca
 
 ## Crop and watermark
 - **Crop** (off by default) is on every preset that re-encodes video: Re-encode (and the archive presets), Batch
-  re-encode, Join (Re-encode method), Custom pipeline (when video is encoded), Frameserving and Add Watermark. Enter
-  Top / Right / Bottom / Left in pixels in the boxes under the preview (with source and result size). One large
-  preview shows the crop outline; **◀ Previous** / **Next ▶** step through 4 frames (20, 40, 60, 80 % into the video),
-  labelled for example "2 of 4 (40 %)". With several files, a drop-down picks the file to preview. Odd values warn (with **Round to even**), a crop that removes the whole picture stops the run, and a
-  result that is not a multiple of 8 is only a note. With several files, every file is checked. The crop runs first.
+  re-encode, Join (Re-encode method), Custom pipeline (when video is encoded), Frameserving and Add Watermark. On the
+  form it is one line: **Enable cropping**, **Set up crop…** and a summary ("Top 140, Bottom 140: result 1920×800"), plus
+  any warning. Ticking the box with nothing set opens the **Set up crop** window (like Watermark); changes apply live and
+  **Done** closes it. The window shows the whole preview scaled to fit (tall 9:16 videos too); **◀ Previous** / **Next ▶**
+  step through 4 frames (20, 40, 60, 80 % into the video), and with several files a drop-down picks the file. **Drag the
+  gold edges or corners** on the preview, or type Top / Right / Bottom / Left in pixels; dragged values stay even and
+  inside the picture. Odd values warn (with **Round to even**), a crop that removes the whole picture stops the run, and
+  a result that is not a multiple of 8 is only a note. With several files, every file is checked. The crop runs first.
+- **Saved crops:** in the Set up crop window, save the four numbers under a name (e.g. "TikTok 9:16"); saving an existing
+  name replaces it. Click a saved crop to use its numbers (cropping turns on), or delete it. They are listed A to Z, kept
+  in the settings file (`crop_presets`), and shared by every preset with Crop. They are in pixels. A preset still stores
+  its own four crop numbers.
 - **Add watermark** (off by default) sits next to it; **Set up watermark…** opens the placement window: drag to move,
   corner handles to resize (shape locked unless you untick **Maintain Aspect Ratio**), opacity 0–100 %, X / Y / W / H boxes, corner and center
   buttons with a margin. Position and size are a share of the picture, so one setting suits files of any size. Any

@@ -4,10 +4,10 @@
 
 **Remux** moves the video, audio and subtitles into another container (MKV, MP4, MOV, WebM or TS) without re-encoding. It is fast and lossless.
 
-![The Remux form with C:\Videos\Recordings as the source folder, MP4 as the output container and four MKV files ticked.](images/remux.png)
+![The Remux form with C:\Videos\Recordings in the Source folder box (with Browse…, Recent and Clear), MP4 as the output container and four MKV files ticked.](images/remux.png)
 
 1. Select **Remux**.
-2. Pick the **Source folder** (drop it, **Browse…** or **Recent**). The files in it are listed. **Add files…** adds more, and **All** / **None** tick or untick them all.
+2. Pick the **Source folder**: drop it on the box, use **Browse…**, or pick one from the **Recent** drop-down in the box. The files in it are listed. **Add files…** adds more, and **All** / **None** tick or untick them all.
 3. Choose an **Output folder**. Leave it empty to write next to the sources.
 4. Choose the **Output container**.
 5. **Preview & run…**, then **Run**.

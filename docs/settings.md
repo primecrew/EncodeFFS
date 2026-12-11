@@ -22,6 +22,10 @@ Appearance changes apply straight away.
 - **Input folder** and **Output folder**: the defaults offered first in the **Recent** drop-downs next to folder fields, and where **Browse…** opens. They start as your Windows Videos folder. Output folder fields on the forms start blank (blank = same folder as the source); they are not filled in from here.
 - **Remember recent folders**: how many recent folders the **Recent** lists offer next to folder fields. 4 by default, 0 to turn it off.
 
+## Kept with your settings
+
+Your **saved crops** (from the **Set up crop** window, see [Crop and saved crops](single-file-presets.md#crop-and-saved-crops)) are kept in the same settings file. They are not in this window, and **Save**, **Apply** and **Reset to script defaults** here leave them as they are.
+
 ## FFmpeg
 
 ### FFmpeg to use

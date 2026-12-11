@@ -79,7 +79,7 @@ Then pick the signpost and press **Test the script**. It reports the size, frame
 ## Step by step
 
 1. In the editor, start DebugMode FrameServer and save the signpost `.avi`.
-2. In Encode FFS, select **Frameserver (AviSynth script)** and pick the signpost (drop it or **Browse…**). The line under it shows what the editor is serving: size, frame rate, number of frames, length and audio.
+2. In Encode FFS, select **Frameserver (AviSynth script)** (in the **Video** folder) and pick the signpost: drop it on the **Signpost .avi** box or use **Browse…** in it. The line under it shows what the editor is serving: size, frame rate, number of frames, length and audio.
 3. Check the script options. The defaults suit most HD projects.
 4. Optional: **Test the script** opens it with ffprobe and reports size, frame rate, length and audio. If it fails, it tells you why (the editor isn't serving, AviSynth+ is missing, the wrong bitness, and so on).
 5. Choose the video and audio codecs and the output, then **Preview & run…** and **Run**.
@@ -109,6 +109,6 @@ The video keeps the signpost's frame rate. To change it, type a rate in **Output
 
 ## Video
 
-H.264 (default), HEVC or AV1, with the same settings as [Re-encode](single-file-presets.md#re-encode-video): CRF, speed, optional resize and crop, chapters, MP4 or MKV. For HEVC and AV1 the 10-bit option also makes the script hand over 10-bit video.
+H.264 (default), HEVC or AV1, with the same settings as [Re-encode](single-file-presets.md#re-encode-video): CRF, speed, optional resize, watermark and crop (**Set up crop…**, see [Crop and saved crops](single-file-presets.md#crop-and-saved-crops)), chapters, MP4 or MKV. For HEVC and AV1 the 10-bit option also makes the script hand over 10-bit video.
 
 Next: [Create Slideshow](slideshow.md)

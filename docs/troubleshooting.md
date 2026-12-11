@@ -24,6 +24,8 @@ Click the FFmpeg version at the top right of the window and pick **My FFmpeg** o
 
 Known audio, image or subtitle files are not treated as video.
 
+If the preset has more than one file box, drop the file on the box you mean. A drop elsewhere on the window goes to the first box its type fits.
+
 **Scan folder** and dropping a folder only list the usual video extensions. Drop or open the file itself if its extension is unusual: it is still added, with a note that FFmpeg will check it. See [Which files you can open](getting-started.md#which-files-you-can-open).
 
 The Frameserver preset only takes a DebugMode signpost `.avi`. Remux does not take AviSynth or VapourSynth scripts.

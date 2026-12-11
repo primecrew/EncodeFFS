@@ -7,14 +7,14 @@ Encode FFS is a Windows front end for FFmpeg from PrimeCrew Software. You pick a
 ## Contents
 
 1. [Getting started](getting-started.md): install, find FFmpeg, the main window, your first encode
-2. [Single-file presets](single-file-presets.md): Re-encode, Audio & subtitles, Join, Join audio files, still image, watermark and more; the output folder and Recent list; the Chapter creator and Chapter wizard
+2. [Single-file presets](single-file-presets.md): file boxes; Re-encode, crop and saved crops, Audio & subtitles, Add or Replace Audio Track, Join, Join audio files, still image, watermark and more; the output folder and Recent list; the Chapter creator and Chapter wizard
 3. [Batch re-encode](batch.md): re-encode every video in a folder
 4. [Remux](remux.md): change the container without re-encoding
 5. [Frameserver](frameserver.md): encode straight from your editor with DebugMode FrameServer and AviSynth+ ([installing them](frameserver.md#installing-the-frameserving-tools))
 6. [Create Slideshow](slideshow.md): turn still images into a video
 7. [Custom pipeline and custom batches](custom-batch.md): build your own job, for one file or a whole folder
 8. [Trim and time formats](trim-and-time.md): cutting the start and end, and how to type times
-9. [Presets](presets.md): Default Presets, User Presets, favourites, import and export
+9. [Presets](presets.md): Default Presets and their folders, User Presets, favourites, import and export
 10. [Settings](settings.md): folders, FFmpeg, the app-managed copy, GPU encoding, appearance
 11. [Job history](history.md): what ran, how long it took and the command that was used
 12. [Analyze / check video](integrity.md): a plain-English description of a video, and a check for damaged frames, a damaged index or a cut-off file

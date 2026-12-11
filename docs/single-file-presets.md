@@ -4,11 +4,20 @@
 
 These presets work on one input at a time (Join takes a list). Pick the preset, drop or browse to the file, then **Preview & run…**.
 
+## File boxes
+
+Every place where a preset takes a file looks and works the same:
+
+- **One file** (Input video, New audio, Subtitle source, the watermark image and so on): a box with the file's path, **Browse…** and **Clear**. You can type or paste a path too. After the file is read, a green line under the path shows its length, size and tracks (or a red line if it can't be read). A new file you drop or pick replaces the old one.
+- **When a preset has two or more file boxes**, drop a file on the box you want and it goes there. For example, in **Copy subtitle tracks** a video dropped on **Destination video** goes to Destination video. Drop anywhere else on the window and the file goes where its type fits.
+- **Several files** (Join / stitch files, Join audio files, Add Watermark): one list with **Add files…**, **Add folder…** and **Clear**.
+- **A folder** (Batch re-encode folder, Remux, Custom pipeline in folder mode): the same box with **Browse…** and a **Recent** drop-down of folders you used lately.
+
 ## Re-encode video
 
 The everyday preset: H.264 video and AAC audio by default.
 
-![The Re-encode video form with a video loaded. It shows the input and output boxes, the Trim section, the container and passthrough choices and the video codec settings.](images/main-window.png)
+![The Re-encode video form with C:\Videos\Gameplay 2026-03-14.mp4 in the Input video box, with Browse…, Clear and a green line with its length, size and audio. Below are the Trim section, the output boxes, the container and passthrough choices and the video codec settings.](images/main-window.png)
 
 - **Trim**: cut time off the start and end. See [Trim and time formats](trim-and-time.md).
 - **Output folder**: leave it blank to write next to the input file; the empty box says *(same as source folder)*. The **Recent** drop-down offers your Settings default output folder first, then folders you used lately. A preset you save keeps the Output folder you chose, and fills it in again when you open it. See [Output folder and Recent](#output-folder-and-recent) below.
@@ -18,7 +27,7 @@ The everyday preset: H.264 video and AAC audio by default.
 - **CRF** sets quality: lower is better quality and a bigger file. The **(?)** next to it explains the scale and suggests a range for your video. CRF numbers are not the same across codecs.
 - **Preset** (encoder speed) and **Tune**. The **(?)** next to each opens a short note: a slower Preset gives a smaller file at the same quality but takes longer (with CRF it does not change the quality); Tune adjusts for the kind of content, and **none** is fine for most footage. HEVC and AV1 call the preset **Speed**.
 - **Output frame rate**: leave it empty to keep the source rate, or type one (for example `30`, `29.97` or `30000/1001`). FFmpeg drops or repeats frames, so the length and audio sync stay the same.
-- **Resize** (keeps the display shape, including anamorphic DVD sources), **Colour range** (full to limited range for PC/capture sources), deinterlacing (with a frame scan and a **Deinterlace anyway** override), **Crop** and **Add watermark**.
+- **Resize** (keeps the display shape, including anamorphic DVD sources), **Colour range** (full to limited range for PC/capture sources), deinterlacing (with a frame scan and a **Deinterlace anyway** override), **Add watermark** and **Crop**. See [Crop and saved crops](#crop-and-saved-crops) below.
 - **Audio**: AAC (default), AC3 or keep the original; bitrate, gain, compressor, optional loudness normalisation (off by default; choose a **Target** from the drop-down, or **Custom…**; see the **?** help), and an optional peak limiter (**Limit peaks**, off by default).
 - **Chapters**: keep the source's, create one every N minutes, or make your own list with the **Chapter creator…**. The **Chapter wizard…** turns a messy list you paste (from a web page or a video description) into chapters. See [Chapter creator and Chapter wizard](#chapter-creator-and-chapter-wizard) below.
 
@@ -36,6 +45,31 @@ Every preset's **Output folder** starts blank. Blank means the same folder as th
 - Saving a preset (**Save preset** or **Save as new preset…**) stores the Output folder on the form, and opening the preset fills it in again. Exporting a preset leaves folder paths out.
 - The app never writes over an input file, even with a blank Output folder and an empty name suffix. The run confirmation flags such a name, and the output is kept under a new name or the job stops with a message.
 
+### Crop and saved crops
+
+Crop cuts pixels off the edges of the picture, for example black bars, or the sides of a wide video to make it tall for TikTok. It is in every preset that re-encodes video: Re-encode (and the Archive presets), Batch re-encode folder, Join / stitch files (Re-encode method), Frameserver, Custom pipeline (when the video is encoded) and Add Watermark.
+
+On the form, Crop is one line: **Enable cropping**, **Set up crop…** and a short summary such as "Top 140, Bottom 140: result 1920×800" (or "No crop set yet"). A warning about the crop also shows there.
+
+![The Watermark and Crop lines on the Re-encode video form. On the Crop line, Enable cropping is ticked, with the Set up crop… button and the summary Top 140, Bottom 140: result 1920×800.](images/crop-row.png)
+
+Ticking **Enable cropping** with nothing set opens the **Set up crop** window. **Set up crop…** opens it any time. Changes apply as you make them.
+
+![The Set up crop window. A large preview of the video with a gold frame 140 pixels in from the top and bottom, the cut-off parts darkened and gold handles on the edges and corners. Below it are Previous and Next, Source 1920×1080, result 1920×800, the Top, Right, Bottom and Left boxes, Saved crops with Black bars and TikTok 9:16, a box to save the numbers under a name, and Done.](images/crop-window.png)
+
+- **The preview** shows the whole picture, made smaller to fit, so a tall phone video fits too. **◀ Previous** / **Next ▶** step through four frames (20, 40, 60 and 80 % into the video). With several files, a drop-down picks the file to look at.
+- **Drag a gold edge or corner** on the picture to set the crop. The pointer turns into a double arrow over an edge. The numbers follow as you drag, kept even and inside the picture.
+- **Top, Right, Bottom, Left** are the pixels cut off each side. Type an exact number here; the frame on the picture follows. The source and result size are on the right above them.
+- **Warnings**: an odd number shows a warning with **Round to even**. A crop that leaves nothing stops the run. A result that is not a multiple of 8 is only a note. With several files, every file is checked.
+- **Done** (or **×**) closes the window. The crop is kept with the job and saved with your preset.
+
+**Saved crops** keep numbers you use often, so you don't have to remember them:
+
+- Type a name under **Save these numbers as** (for example "TikTok 9:16") and press **Save**. If that name is already saved, the button says **Replace** and updates it.
+- Click a saved crop to use its four numbers. Cropping is turned on.
+- **Delete "name"** removes the one you clicked. Presets that already use its numbers keep them.
+- Saved crops are listed A to Z and kept in your settings, so every preset with Crop has the same list. They are in pixels, so they suit videos of the same size: a crop saved for 1920×1080 video does not fit a 1280×720 one.
+
 ### Chapter creator and Chapter wizard
 
 **Chapter creator…** opens a window where you choose the chapter mode (none, automatic every N minutes, your own list, or both), edit your list, import chapters from text and see a preview.
@@ -50,7 +84,7 @@ Your changes are kept as you edit. **Save and close** at the bottom closes the w
 2. **Check against the video.** Chapters past the end, times out of order and two chapters at the same time are flagged. **Sort by time** fixes the order. If you set a trim start, a box takes it off every time. These are warnings only.
 3. **Use or save.** **Use these chapters and close** replaces your list, **Add to my list and close** adds to it, and **Save chapter file…** writes an FFmpeg chapter file or a simple list. **Cancel** or **×** closes the wizard without using the chapters, but keeps the pasted text for this session.
 
-![The Chapter wizard with a pasted list. It found 5 chapters and skipped 1 line without a time, shows the times and cleaned-up titles in a table, warns that the last chapter is past the end of the video, and has Use these chapters and close, Add to my list and close and Cancel at the bottom.](images/chapter-wizard.png)
+![The Chapter wizard with a pasted list. It found 5 chapters and skipped 2 lines without a time, shows the times and cleaned-up titles in a table, warns that the last chapter is past the end of the video, and has Use these chapters and close, Add to my list and close and Cancel at the bottom.](images/chapter-wizard.png)
 
 ### Archive codecs
 
@@ -76,6 +110,7 @@ An added track that is a little longer or shorter than the video is fine. Beyond
 Joins several videos into one, top to bottom.
 
 - Add files by dropping them, **Add files…** or **Add folder…**. Reorder by dragging or with the arrows, or sort by name or date.
+- With the **Re-encode** method you can also crop (see [Crop and saved crops](#crop-and-saved-crops)) and add a watermark.
 - **Fast, lossless** (default) copies the streams. It needs files with the same format; if they differ, a warning explains how and offers **Switch to re-encode join**.
 - **Re-encode** scales every file to the first one's size and frame rate, so mixed sources work.
 - **One chapter per source file** is on by default, named after each file.
@@ -101,16 +136,31 @@ Joins several audio files into one, top to bottom: WAV, MP3, FLAC, M4A, AAC, Opu
 - FFmpeg reads AMR itself. The app never writes AMR, so an AMR file is always an input, never the result.
 - The length of an `.amr` file is estimated from its size, so chapter times for AMR files can be off by a fraction of a second.
 
+## Add or Replace Audio Track
+
+Puts an audio file into a video without touching the picture. It is in the **Audio** folder.
+
+![The Add or Replace Audio Track form with C:\Videos\Gameplay 2026-03-14.mp4 in the Video box and C:\Videos\Voice notes\Voice Memo 001.m4a in the New audio box, each with a green information line. Original audio is set to Keep the original audio tracks, with Track name, the AAC bitrate and Advanced audio below, a note that the file is already compressed, and an amber warning that the new audio is 8 min 36 s shorter than the video.](images/audio-track.png)
+
+- **Video**: the video. Its picture is copied, never re-encoded.
+- **New audio**: any common audio file: WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3 or WMA. WAV is listed first in **Browse…**. The new audio is always encoded to AAC.
+- **Original audio**: **Keep the original audio tracks** (the default) adds the new audio as another track, after the ones the video has. **Replace them** makes the new audio the only audio track.
+- **Track name**, the AAC **bitrate**, and **Advanced audio** (gain, compressor, loudness and the limiter). When you keep the original tracks, these only change the new track.
+- If the new audio is more than about a second longer or shorter than the video, a warning says so. The output runs to the longer of the two (the picture holds its last frame while longer audio finishes). Nothing is trimmed and the job still runs.
+- An MP3, AAC, M4A, OGG, Opus, AC3 or WMA file gets a short note that WAV or FLAC gives the best quality, because the audio is encoded again.
+- **Faststart** is there for MP4.
+
+This one preset replaces **Add Additional Audio Track** and **Replace primary audio with WAV** from earlier versions. Presets you saved from them become Add or Replace Audio Track presets with the same choice (Keep or Replace) the first time the new version starts.
+
 ## Other single-file presets
 
 | Preset | What it does |
 |--------|--------------|
 | MP4 from still image | One image plus an audio file becomes a video. Length follows the audio or a fixed time. |
-| Add Additional Audio Track | Copies the video and its audio and adds an audio file as a new track. |
+| Add or Replace Audio Track | Adds an audio file as a new track, or replaces the original audio with it. See [above](#add-or-replace-audio-track). |
 | Extract audio to WAV | Saves an audio track as WAV. With several tracks you choose one, or each to its own file. |
-| Replace primary audio with WAV | Copies the video and replaces its audio with a WAV file. |
 | Mix audio tracks to one (MKV) | Mixes two or more audio tracks into one. The video is copied. |
-| Copy subtitle tracks | Adds chosen subtitle tracks from a second file. |
+| Copy subtitle tracks | Adds chosen subtitle tracks from a second file. Drop each file on its own box (**Destination video** or **Subtitle source**). |
 | Add Watermark | Places an image on the video. Drag it into place, resize it and set the opacity. Works on files, a folder or dropped files. |
 | Add chapters (no re-encode) | Copies everything and adds chapters every 5 minutes (or your own list). |
 
