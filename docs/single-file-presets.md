@@ -28,7 +28,7 @@ The everyday preset: H.264 video and AAC audio by default.
 - **Preset** (encoder speed) and **Tune**. The **(?)** next to each opens a short note: a slower Preset gives a smaller file at the same quality but takes longer (with CRF it does not change the quality); Tune adjusts for the kind of content, and **none** is fine for most footage. HEVC and AV1 call the preset **Speed**.
 - **Output frame rate**: leave it empty to keep the source rate, or type one (for example `30`, `29.97` or `30000/1001`). FFmpeg drops or repeats frames, so the length and audio sync stay the same.
 - **Resize** (keeps the display shape, including anamorphic DVD sources), **Colour range** (full to limited range for PC/capture sources), deinterlacing (with a frame scan and a **Deinterlace anyway** override), **Add watermark** and **Crop**. See [Crop and saved crops](#crop-and-saved-crops) below.
-- **Audio**: AAC (default), AC3 or keep the original; bitrate, gain, compressor, optional loudness normalisation (off by default; choose a **Target** from the drop-down, or **Custom…**; see the **?** help), and an optional peak limiter (**Limit peaks**, off by default).
+- **Audio**: AAC (default), AC3 or keep the original; bitrate, **Channels** (**Convert to mono** mixes every channel down to one; greyed out when the audio is copied unchanged), gain, compressor, optional loudness normalisation (off by default; choose a **Target** from the drop-down, or **Custom…**; see the **?** help), and an optional peak limiter (**Limit peaks**, off by default).
 - **Chapters**: keep the source's, create one every N minutes, or make your own list with the **Chapter creator…**. The **Chapter wizard…** turns a messy list you paste (from a web page or a video description) into chapters. See [Chapter creator and Chapter wizard](#chapter-creator-and-chapter-wizard) below.
 
 All audio and subtitle tracks are kept where the container allows.
@@ -55,7 +55,7 @@ On the form, Crop is one line: **Enable cropping**, **Set up crop…** and a sho
 
 Ticking **Enable cropping** with nothing set opens the **Set up crop** window. **Set up crop…** opens it any time. Changes apply as you make them.
 
-![The Set up crop window. A large preview of the video with a gold frame 140 pixels in from the top and bottom, the cut-off parts darkened and gold handles on the edges and corners. Below it are Previous and Next, Source 1920×1080, result 1920×800, the Top, Right, Bottom and Left boxes, Saved crops with Black bars and TikTok 9:16, a box to save the numbers under a name, and Done.](images/crop-window.png)
+![The Set up crop window. A large preview of the video with a gold frame 140 pixels in from the top and bottom, the cut-off parts darkened and gold handles on the edges and corners. On the left, the Saved crops list with Black bars and TikTok 9:16, a box to save the numbers under a name, and Save and Delete. Under the preview are Previous and Next, Source 1920×1080, result 1920×800, the Top, Right, Bottom and Left boxes, and Done.](images/crop-window.png)
 
 - **The preview** shows the whole picture, made smaller to fit, so a tall phone video fits too. **◀ Previous** / **Next ▶** step through four frames (20, 40, 60 and 80 % into the video). With several files, a drop-down picks the file to look at.
 - **Drag a gold edge or corner** on the picture to set the crop. The pointer turns into a double arrow over an edge. The numbers follow as you drag, kept even and inside the picture.
@@ -63,11 +63,11 @@ Ticking **Enable cropping** with nothing set opens the **Set up crop** window. *
 - **Warnings**: an odd number shows a warning with **Round to even**. A crop that leaves nothing stops the run. A result that is not a multiple of 8 is only a note. With several files, every file is checked.
 - **Done** (or **×**) closes the window. The crop is kept with the job and saved with your preset.
 
-**Saved crops** keep numbers you use often, so you don't have to remember them:
+**Saved crops**, the list on the left of the window, keep numbers you use often, so you don't have to remember them:
 
-- Type a name under **Save these numbers as** (for example "TikTok 9:16") and press **Save**. If that name is already saved, the button says **Replace** and updates it.
+- Type a name in the **Save these numbers as** box under the list (for example "TikTok 9:16") and press **Save**. If that name is already saved, the button says **Replace** and updates it.
 - Click a saved crop to use its four numbers. Cropping is turned on.
-- **Delete "name"** removes the one you clicked. Presets that already use its numbers keep them.
+- **Delete** removes the one chosen in the list. Presets that already use its numbers keep them.
 - Saved crops are listed A to Z and kept in your settings, so every preset with Crop has the same list. They are in pixels, so they suit videos of the same size: a crop saved for 1920×1080 video does not fit a 1280×720 one.
 
 ### Chapter creator and Chapter wizard
@@ -125,7 +125,7 @@ Joins several audio files into one, top to bottom: WAV, MP3, FLAC, M4A, AAC, Opu
 - A line under the list says how the files will be joined, before you run anything. **Lossless** means the audio is copied exactly. It needs every file to have the same codec, sample rate and channels, and the output format to be able to hold that audio. If not, the note turns amber, says why (the details are under **Why it can't be lossless**) and the job is re-encoded. Nothing is blocked.
 - **Method:** **Lossless when possible, otherwise re-encode** is the default. **Always re-encode** converts even matching files.
 - **Output format:** **Same as the first file** keeps WAV, FLAC, MP3, M4A or Opus as they are, so matching files can be joined losslessly. Anything else, such as AMR, becomes M4A (AAC). You can also choose M4A (AAC), MP3, Opus, FLAC, WAV or MKA (Matroska audio, AAC) yourself. MKA is the one place a lossless join of AMR voice notes is possible.
-- When it re-encodes, every file is first converted to the same sample rate (the highest among the files) and channels (mono only if every file is mono, otherwise stereo). **Bitrate** applies to M4A, Opus and MKA, and is the default for MP3 (**Constant bitrate**). For MP3 you can also choose **Variable bitrate (VBR) quality** (V0 best, about 245 kbps average, through V9 smallest; V2, about 190 kbps, is the default quality). A **(?)** next to the choice opens a short note on what CBR and VBR mean. WAV is 16-bit (24-bit when a source is deeper) and FLAC keeps the same depth.
+- When it re-encodes, every file is first converted to the same sample rate (the highest among the files) and channels (mono only if every file is mono, otherwise stereo). **Bitrate** applies to M4A, Opus and MKA, and is the default for MP3 (**Constant bitrate**). For MP3 you can also choose **Variable bitrate (VBR) quality** (V0 best, about 245 kbps average, through V9 smallest; V2, about 190 kbps, is the default quality). A **(?)** next to the choice opens a short note on what CBR and VBR mean. WAV is 16-bit (24-bit when a source is deeper) and FLAC keeps the same depth. **Convert to mono** makes the joined file mono (it re-encodes, unless every file is mono already).
 - If the FFmpeg in use has no MP3 encoder (libmp3lame) or no Opus encoder (libopus) and the join has to encode to that format, an amber warning says so before you run. Nothing is blocked; you can pick another output format or use the app's own FFmpeg.
 
 ![The Join audio files form with MP3 chosen as the output format and Variable bitrate (VBR) quality selected at V2 (about 190 kbps average). The note under the list says the files will be re-encoded to MP3 V2.](images/join-audio-mp3.png)
@@ -145,7 +145,7 @@ Puts an audio file into a video without touching the picture. It is in the **Aud
 - **Video**: the video. Its picture is copied, never re-encoded.
 - **New audio**: any common audio file: WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3 or WMA. WAV is listed first in **Browse…**. The new audio is always encoded to AAC.
 - **Original audio**: **Keep the original audio tracks** (the default) adds the new audio as another track, after the ones the video has. **Replace them** makes the new audio the only audio track.
-- **Track name**, the AAC **bitrate**, and **Advanced audio** (gain, compressor, loudness and the limiter). When you keep the original tracks, these only change the new track.
+- **Track name**, the AAC **bitrate**, **Convert to mono**, and **Advanced audio** (gain, compressor, loudness and the limiter). When you keep the original tracks, these only change the new track.
 - If the new audio is more than about a second longer or shorter than the video, a warning says so. The output runs to the longer of the two (the picture holds its last frame while longer audio finishes). Nothing is trimmed and the job still runs.
 - An MP3, AAC, M4A, OGG, Opus, AC3 or WMA file gets a short note that WAV or FLAC gives the best quality, because the audio is encoded again.
 - **Faststart** is there for MP4.

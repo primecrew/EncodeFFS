@@ -650,6 +650,7 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //                                     FFENC_GUIDE_WIZARD_DURATION=<seconds> / FFENC_GUIDE_WIZARD_TRIM=<seconds> stand in for a probed input
 //   FFENC_GUIDE_CROPS=1               add two sample saved crops ("TikTok 9:16", "Black bars")
 //   FFENC_GUIDE_CROP_WINDOW=1         open the Set up crop window (the form's crop must be on, e.g. via FFENC_GUIDE_VALUES)
+//   FFENC_GUIDE_OPEN_RECENT=1         keep the Recent folder drop-down open (forms with one Output folder row)
 //   FFENC_GUIDE_PIN=<id>[;<id>]       pin these presets to Favorites (e.g. builtin-remux;guide-2)
 //   FFENC_GUIDE_COLLAPSE=<folder>[;<folder>]  start with these Default Presets folders closed (e.g. Audio;Create)
 //   FFENC_GUIDE_RENAME_FOLDER=<name>  open the Rename folder window for that Default Presets folder;

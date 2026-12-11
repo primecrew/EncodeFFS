@@ -379,7 +379,7 @@ Re-encode, Custom pipeline (single file and folder batch) and Batch re-encode ca
   gold edges or corners** on the preview, or type Top / Right / Bottom / Left in pixels; dragged values stay even and
   inside the picture. Odd values warn (with **Round to even**), a crop that removes the whole picture stops the run, and
   a result that is not a multiple of 8 is only a note. With several files, every file is checked. The crop runs first.
-- **Saved crops:** in the Set up crop window, save the four numbers under a name (e.g. "TikTok 9:16"); saving an existing
+- **Saved crops:** in the list on the left of the Set up crop window, save the four numbers under a name (e.g. "TikTok 9:16"); saving an existing
   name replaces it. Click a saved crop to use its numbers (cropping turns on), or delete it. They are listed A to Z, kept
   in the settings file (`crop_presets`), and shared by every preset with Crop. They are in pixels. A preset still stores
   its own four crop numbers.
@@ -429,6 +429,9 @@ commands as 0.5.3 (`tests/h264_unchanged.rs`).
   - Warnings: HEVC/AV1 don't play in every browser; an 8-bit source with 10-bit on (fine, explains why).
 - **Audio**: AAC (default), AC3 (up to 5.1; more channels are downmixed to 5.1),
   or Keep original (stream copy; not for Join). Bitrate is a drop-down of typical rates plus Custom….
+  **Channels: Convert to mono** (off by default) mixes every channel down to one (`-ac 1`); it is greyed out
+  when the audio is copied unchanged. Also in Batch, Custom pipeline (encoded audio), Add or Replace Audio Track
+  (the new track) and Join audio files.
 - **Presets**: four read-only built-ins in the **Archive codecs** folder at the bottom of **Default Presets**:
   Archive – HEVC 10-bit (game / camera footage) CRF 20 / 18 slow, Archive – AV1 10-bit (game / camera
   footage) CRF 28 / 26 speed 5 (grain off); audio AAC. Existing presets files get them on first load;

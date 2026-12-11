@@ -37,6 +37,7 @@ Default presets can't be renamed or deleted, but you can **hide** one. **Presets
 - **New…** starts from a copy of any preset or a blank one of any type.
 - **Duplicate** copies the selected preset.
 - **Save preset** (Ctrl+S) stores changes, **Revert** drops them, **Save as new…** makes a copy.
+- A preset stores every choice on its form, including the crop numbers and **Convert to mono**. Presets saved before **Convert to mono** existed open with it off. Saved crops are kept in your settings, not in a preset.
 - **Pin** puts a preset in **Favorites** at the top of the list. **Set folder…** (right-click) moves a preset to a folder, a Default Preset too. **Rename folder…** (right-click a folder name) renames it; if the name already exists, the two folders merge.
 - Presets are listed A to Z inside each folder. The arrow buttons move a pinned preset up or down in Favorites.
 - Search the list with the box at the top (Ctrl+F). It matches names, types, folders and descriptions.

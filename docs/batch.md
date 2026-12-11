@@ -10,7 +10,7 @@
 2. Drop a folder on the **Input folder** box (or anywhere on the window), type it, pick it from **Recent**, or use **Browse…**. **Scan folder** lists the videos it finds.
 3. Untick any file you want to leave out. Each file shows its length, resolution, audio tracks and chapters.
 4. Choose an **Output folder**, or leave it empty to write into the input folder.
-5. Set the **Shared settings**: container (MP4 or MKV), name suffix, trim, passthrough, chapters, and the same video and audio options as Re-encode, including **Crop** with its **Set up crop…** window and saved crops.
+5. Set the **Shared settings**: container (MP4 or MKV), name suffix, trim, passthrough, chapters, and the same video and audio options as Re-encode, including **Crop** with its **Set up crop…** window and saved crops, and **Convert to mono** under the audio (greyed out when the audio is copied unchanged).
 6. **Preview & run…** shows one command per file. **Run** queues them all.
 
 Tips:

@@ -16,7 +16,7 @@ Under **Input & output**, choose the **Input type**:
 ## The choices
 
 - **Video**: copy, re-encode (H.264 by default, or HEVC / AV1, with CRF, speed, resize, colour range and deinterlacing), or drop. Resize uses the display shape for anamorphic sources. **Deinterlace anyway** forces the filter when detection misses a file. When the video is re-encoded, **Add watermark** and **Crop** are there too, with the same **Set up crop…** window and saved crops as Re-encode (see [Crop and saved crops](single-file-presets.md#crop-and-saved-crops)).
-- **Audio**: copy all, encode all (AAC or AC3), drop, replace with a file, mix all tracks into one, or copy and add a file as an extra track. Bitrate, gain, compressor, optional loudness normalisation, an optional peak limiter, and a track title are available.
+- **Audio**: copy all, encode all (AAC or AC3), drop, replace with a file, mix all tracks into one, or copy and add a file as an extra track. Bitrate, **Convert to mono** (when the audio is encoded; greyed out for copy), gain, compressor, optional loudness normalisation, an optional peak limiter, and a track title are available.
 - **Subtitles**: **Copy as is** (MP4 converts text subtitles, because MP4 can only hold its own text format), convert text subtitles, drop, or import from a file.
 - **Trim**, **chapters** (chapter creator, auto-create when missing, or remove them), **container** (same as input, MP4, MKV, MOV, M4V, M4A or MKA), **name suffix** and **faststart**.
 - **Extra input options** and **extra output options** for anything else FFmpeg can do. They go before `-i` and before the output file. Put quotes around values with spaces.

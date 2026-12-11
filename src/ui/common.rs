@@ -291,6 +291,11 @@ pub fn recent_combo(ui: &mut Ui, id: &str, value: &mut String, default_folder: &
     let mut changed = false;
     let entries = recent_folders::menu_entries(default_folder, recents, |p| std::path::Path::new(p).is_dir());
     let combo = egui::ComboBox::from_id_salt(id).width(120.0).selected_text("Recent");
+    // guide screenshots: keep the form's Recent drop-down open (FFENC_GUIDE_OPEN_RECENT=1)
+    if std::env::var("FFENC_GUIDE_OPEN_RECENT").is_ok_and(|v| v == "1") {
+        let popup = ui.make_persistent_id(id).with("popup");
+        ui.memory_mut(|m| m.open_popup(popup));
+    }
     let resp = combo.show_ui(ui, |ui| {
         if entries.is_empty() {
             ui.label(RichText::new("No recent folders").weak());
