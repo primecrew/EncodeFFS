@@ -2499,6 +2499,8 @@ impl App {
             ed.own_ffmpeg_bin_path = self.settings.own_ffmpeg_bin_path.clone();
             // appearance is edited live on self.settings, not on the dialog copy
             ed.appearance = self.settings.appearance.clone();
+            // saved crops are edited live in the Crop window, not in this dialog
+            ed.crop_presets = self.settings.crop_presets.clone();
             // so is the app-managed FFmpeg location ("Reset to script defaults" keeps it)
             ed.managed_ffmpeg_dir = self.settings.managed_ffmpeg_dir.clone();
             // detection results and the nudge flag live on self.settings (they arrive in the background)
@@ -2693,6 +2695,21 @@ impl eframe::App for App {
         }
         self.poll_background();
         self.hw_frame(ctx);
+        // saved crops asked for by the Crop window (picture.rs)
+        let crop_edits = picture::take_crop_edits(ctx);
+        if !crop_edits.is_empty() {
+            for e in crop_edits {
+                match e {
+                    picture::CropEdit::Save { name, crop } => {
+                        ffenc::cmd::picture::save_crop_preset(&mut self.settings.crop_presets, &name, &crop);
+                    }
+                    picture::CropEdit::Delete(name) => {
+                        ffenc::cmd::picture::delete_crop_preset(&mut self.settings.crop_presets, &name);
+                    }
+                }
+            }
+            self.save_settings();
+        }
 
         self.appearance_frame(ctx);
 

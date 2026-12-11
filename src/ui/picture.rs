@@ -1,8 +1,9 @@
 //! Crop section and watermark placement (1.1), shared by every preset that re-encodes video.
 //!
 //! * [`Grabber`] – cached, background frame grabs (the app's FFmpeg) turned into textures.
-//! * [`crop_section`] – "Crop" section: Enable box, Top/Right/Bottom/Left in clock positions,
-//!   checks with a "Round to even" fix, one large preview with the crop drawn on it (Previous / Next step through 20/40/60/80 %).
+//! * [`crop_row`] / [`crop_window`] – "Crop" row (Enable box, "Set up crop…", a one-line summary, the checks) and
+//!   its window: the whole preview with draggable edges (Previous / Next step through 20/40/60/80 %), the four
+//!   numbers, "Round to even", and the user's saved crops. [`crop_section`] is both for a form without a grid.
 //! * [`watermark_row`] / [`watermark_window`] – "Add watermark" checkbox + "Set up watermark…"
 //!   wizard for the encode presets; [`watermark_editor`] is the same editor, also used inline by
 //!   the Add Watermark preset.
@@ -182,6 +183,14 @@ pub struct PictureRt {
     pub wizard_open: bool,
     /// Which of the 4 crop preview frames is shown (index into THUMB_AT).
     pub frame: usize,
+    /// The Crop window is open.
+    pub crop_open: bool,
+    /// Height the Crop window's controls took last frame (the preview gets what is left).
+    crop_below: f32,
+    /// Name typed in the Crop window's "Save these numbers as" box.
+    crop_name: String,
+    /// The saved crop last chosen or saved in the Crop window.
+    crop_pick: Option<String>,
     drag: Option<(Drag, WatermarkSettings, Pos2)>,
 }
 
@@ -229,24 +238,160 @@ fn crop_box(ui: &mut Ui, label: &str, v: &mut u32, max: u32) -> bool {
     hover_tip(r, format!("Pixels to cut off the {} edge. Use even numbers.", label.to_lowercase())).changed()
 }
 
-/// Crop rectangle drawn over a picture of a `sw`×`sh` source shown in `r`.
+/// The part of a picture shown in `r` (a `sw`×`sh` source) that the crop keeps.
+fn crop_inner(r: Rect, sw: u32, sh: u32, c: &CropSettings) -> Rect {
+    let (sx, sy) = (r.width() / sw.max(1) as f32, r.height() / sh.max(1) as f32);
+    let min = egui::pos2(r.left() + c.left as f32 * sx, r.top() + c.top as f32 * sy);
+    let max = egui::pos2(r.right() - c.right as f32 * sx, r.bottom() - c.bottom as f32 * sy);
+    let min = min.min(r.max);
+    Rect::from_min_max(min, max.max(min).min(r.max))
+}
+
+/// The crop drawn over a picture of a `sw`×`sh` source shown in `r`: what is cut is dimmed and the
+/// kept part has a gold outline (also when nothing is cropped yet, so the edges can be grabbed).
 fn paint_crop(p: &egui::Painter, r: Rect, sw: u32, sh: u32, c: &CropSettings) {
-    if sw == 0 || sh == 0 || !c.active() {
+    if sw == 0 || sh == 0 {
         return;
     }
-    let (sx, sy) = (r.width() / sw as f32, r.height() / sh as f32);
-    let inner = Rect::from_min_max(
-        egui::pos2(r.left() + c.left as f32 * sx, r.top() + c.top as f32 * sy),
-        egui::pos2(r.right() - c.right as f32 * sx, r.bottom() - c.bottom as f32 * sy),
-    );
-    let inner = Rect::from_min_max(inner.min.min(r.max), inner.max.max(inner.min.min(r.max)).min(r.max));
-    let dim = Color32::from_black_alpha(170);
-    p.rect_filled(Rect::from_min_max(r.min, egui::pos2(r.right(), inner.top())), 0.0, dim);
-    p.rect_filled(Rect::from_min_max(egui::pos2(r.left(), inner.bottom()), r.max), 0.0, dim);
-    p.rect_filled(Rect::from_min_max(egui::pos2(r.left(), inner.top()), egui::pos2(inner.left(), inner.bottom())), 0.0, dim);
-    p.rect_filled(Rect::from_min_max(egui::pos2(inner.right(), inner.top()), egui::pos2(r.right(), inner.bottom())), 0.0, dim);
+    let inner = crop_inner(r, sw, sh, c);
+    if c.active() {
+        let dim = Color32::from_black_alpha(170);
+        p.rect_filled(Rect::from_min_max(r.min, egui::pos2(r.right(), inner.top())), 0.0, dim);
+        p.rect_filled(Rect::from_min_max(egui::pos2(r.left(), inner.bottom()), r.max), 0.0, dim);
+        p.rect_filled(Rect::from_min_max(egui::pos2(r.left(), inner.top()), egui::pos2(inner.left(), inner.bottom())), 0.0, dim);
+        p.rect_filled(Rect::from_min_max(egui::pos2(inner.right(), inner.top()), egui::pos2(r.right(), inner.bottom())), 0.0, dim);
+    }
     p.rect_stroke(inner, 0.0, Stroke::new(3.0_f32, Color32::BLACK), StrokeKind::Middle);
     p.rect_stroke(inner, 0.0, Stroke::new(2.0_f32, Color32::from_rgb(255, 215, 0)), StrokeKind::Middle);
+}
+
+/// Where a crop edge or corner can be grabbed on the preview.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Grip {
+    Top,
+    Right,
+    Bottom,
+    Left,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Grip {
+    const ALL: [Grip; 8] = [Grip::Top, Grip::Right, Grip::Bottom, Grip::Left, Grip::TopLeft, Grip::TopRight, Grip::BottomLeft, Grip::BottomRight];
+    fn moves_top(self) -> bool {
+        matches!(self, Grip::Top | Grip::TopLeft | Grip::TopRight)
+    }
+    fn moves_bottom(self) -> bool {
+        matches!(self, Grip::Bottom | Grip::BottomLeft | Grip::BottomRight)
+    }
+    fn moves_left(self) -> bool {
+        matches!(self, Grip::Left | Grip::TopLeft | Grip::BottomLeft)
+    }
+    fn moves_right(self) -> bool {
+        matches!(self, Grip::Right | Grip::TopRight | Grip::BottomRight)
+    }
+    fn cursor(self) -> egui::CursorIcon {
+        match self {
+            Grip::Top | Grip::Bottom => egui::CursorIcon::ResizeVertical,
+            Grip::Left | Grip::Right => egui::CursorIcon::ResizeHorizontal,
+            Grip::TopLeft | Grip::BottomRight => egui::CursorIcon::ResizeNwSe,
+            Grip::TopRight | Grip::BottomLeft => egui::CursorIcon::ResizeNeSw,
+        }
+    }
+    /// The point of the kept area this grip sits on, and the rectangle that catches the pointer.
+    fn place(self, inner: Rect, reach: f32) -> (Pos2, Rect) {
+        let c = inner.center();
+        let at = match self {
+            Grip::Top => egui::pos2(c.x, inner.top()),
+            Grip::Bottom => egui::pos2(c.x, inner.bottom()),
+            Grip::Left => egui::pos2(inner.left(), c.y),
+            Grip::Right => egui::pos2(inner.right(), c.y),
+            Grip::TopLeft => inner.left_top(),
+            Grip::TopRight => inner.right_top(),
+            Grip::BottomLeft => inner.left_bottom(),
+            Grip::BottomRight => inner.right_bottom(),
+        };
+        let zone = match self {
+            Grip::Top | Grip::Bottom => Rect::from_min_max(egui::pos2(inner.left(), at.y - reach), egui::pos2(inner.right(), at.y + reach)),
+            Grip::Left | Grip::Right => Rect::from_min_max(egui::pos2(at.x - reach, inner.top()), egui::pos2(at.x + reach, inner.bottom())),
+            _ => Rect::from_center_size(at, Vec2::splat(reach * 2.0 + 4.0)),
+        };
+        (at, zone)
+    }
+}
+
+/// An edge dragged to `pos_px` (source pixels from that edge), kept even and at least 2 px of picture
+/// away from the opposite edge.
+fn dragged_edge(pos_px: f32, opposite: u32, total: u32) -> u32 {
+    let max = total.saturating_sub(opposite.saturating_add(2));
+    (pos_px.round().clamp(0.0, max as f32) as u32) & !1
+}
+
+/// The preview with its crop on it and the edges and corners to drag. `r` is where the `sw`×`sh`
+/// picture is drawn. Returns true when a drag changed the crop.
+fn crop_preview(ui: &mut Ui, id: egui::Id, r: Rect, sw: u32, sh: u32, crop: &mut CropSettings) -> bool {
+    paint_crop(ui.painter(), r, sw, sh, crop);
+    if sw == 0 || sh == 0 {
+        return false;
+    }
+    const REACH: f32 = 7.0;
+    let (sx, sy) = (r.width() / sw as f32, r.height() / sh as f32);
+    let inner = crop_inner(r, sw, sh, crop);
+    let mut changed = false;
+    let mut hot: Option<Grip> = None;
+    // corners come last so they win where they overlap an edge
+    for g in [Grip::Top, Grip::Right, Grip::Bottom, Grip::Left, Grip::TopLeft, Grip::TopRight, Grip::BottomLeft, Grip::BottomRight] {
+        let (at, zone) = g.place(inner, REACH);
+        let gid = id.with(("crop_grip", g as u8));
+        let resp = ui.interact(zone, gid, Sense::drag());
+        if resp.hovered() || resp.dragged() {
+            ui.ctx().set_cursor_icon(g.cursor());
+            hot = Some(g);
+        }
+        // keep the distance between where it was grabbed and the edge, so the edge does not jump
+        if resp.drag_started() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                ui.data_mut(|d| d.insert_temp(gid, p - at));
+            }
+        }
+        if resp.dragged() {
+            let off = ui.data(|d| d.get_temp::<Vec2>(gid)).unwrap_or(Vec2::ZERO);
+            if let Some(p) = resp.interact_pointer_pos().map(|p| p - off) {
+                let before = *crop;
+                let (x, y) = ((p.x - r.left()) / sx, (p.y - r.top()) / sy);
+                if g.moves_top() {
+                    crop.top = dragged_edge(y, crop.bottom, sh);
+                }
+                if g.moves_bottom() {
+                    crop.bottom = dragged_edge(sh as f32 - y, crop.top, sh);
+                }
+                if g.moves_left() {
+                    crop.left = dragged_edge(x, crop.right, sw);
+                }
+                if g.moves_right() {
+                    crop.right = dragged_edge(sw as f32 - x, crop.left, sw);
+                }
+                changed |= *crop != before;
+            }
+        }
+    }
+    // the handles, on the current (possibly just moved) crop
+    let inner = crop_inner(r, sw, sh, crop);
+    for g in Grip::ALL {
+        let (at, _) = g.place(inner, REACH);
+        let size = match g {
+            Grip::Top | Grip::Bottom => egui::vec2(34.0, 8.0),
+            Grip::Left | Grip::Right => egui::vec2(8.0, 34.0),
+            _ => egui::vec2(12.0, 12.0),
+        };
+        let fill = if hot == Some(g) { Color32::WHITE } else { Color32::from_rgb(255, 215, 0) };
+        let h = Rect::from_center_size(at, size);
+        ui.painter().rect_filled(h, 2.0, fill);
+        ui.painter().rect_stroke(h, 2.0, Stroke::new(1.5_f32, Color32::BLACK), StrokeKind::Outside);
+    }
+    changed
 }
 
 /// Plain text for one file's crop checks (worst first).
@@ -272,112 +417,249 @@ pub fn crop_issues(c: &CropSettings, srcs: &[PicSource]) -> Vec<(Severity, Strin
     out
 }
 
-/// The "Crop" section. `srcs` = the form's probed videos (may be empty).
-pub fn crop_section(ui: &mut Ui, cx: &Ctx, id: &str, crop: &mut CropSettings, srcs: &[PicSource], rt: &mut PictureRt) {
-    crate::ui::layout::section(ui, &format!("{id}.crop"), egui::CollapsingHeader::new(RichText::new("Crop").strong()), crop.enabled, |ui| {
-        let r = ui.checkbox(&mut crop.enabled, "Enable cropping");
-        hover_tip(r, CROP_TIP);
-        if !crop.enabled {
-            hint(ui, "Off: the picture is not cropped.");
-            return;
-        }
-        file_picker(ui, id, srcs, &mut rt.sel);
-        let cur = srcs.get(rt.sel);
-        let (sw, sh) = cur.map(|s| (s.width, s.height)).unwrap_or((0, 0));
-        let maxw = if sw > 0 { sw } else { 8192 };
-        let maxh = if sh > 0 { sh } else { 8192 };
-        // one large preview with Previous / Next through the 4 frames
-        if let Some(src) = cur {
-            let n = THUMB_AT.len();
-            rt.frame = rt.frame.min(n - 1);
-            let f = THUMB_AT[rt.frame];
-            let ff = ffmpeg_path(cx);
-            let pw = ui.available_width().clamp(320.0, 960.0);
-            let ph = if src.width > 0 && src.height > 0 { pw * src.height as f32 / src.width as f32 } else { pw * 9.0 / 16.0 };
-            ui.add_space(4.0);
-            match rt.grab.frame(cx.egui, ff.as_deref(), src, f, 1024) {
-                Got::Ready(t) => {
-                    let (r, _) = ui.allocate_exact_size(egui::vec2(pw, ph), Sense::hover());
-                    ui.painter().image(t.id(), r, Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
-                    paint_crop(ui.painter(), r, src.width, src.height, crop);
-                }
-                Got::Busy => status_box(ui, egui::vec2(pw, ph), "", true),
-                Got::Failed(e) => status_box(ui, egui::vec2(pw, ph), e, false),
+/// The crop's checks as lines of text, with the "Round to even" fix when something is odd.
+fn issues_ui(ui: &mut Ui, crop: &mut CropSettings, srcs: &[PicSource], sw: u32, sh: u32) {
+    let issues = crop_issues(crop, srcs);
+    for (sev, t) in &issues {
+        match sev {
+            Severity::Error => {
+                ui.label(RichText::new(format!("✖ {t}")).color(theme::c().err).strong());
             }
-            ui.horizontal(|ui| {
-                let prev = ui.add_enabled(rt.frame > 0, egui::Button::new("◀ Previous"));
-                if hover_tip(prev, "Show the frame before this one.").clicked() {
-                    rt.frame -= 1;
-                }
-                ui.label(RichText::new(format!("{} of {n} ({} %)", rt.frame + 1, (f * 100.0).round() as u32)).strong());
-                let next = ui.add_enabled(rt.frame + 1 < n, egui::Button::new("Next ▶"));
-                if hover_tip(next, "Show the next frame.").clicked() {
-                    rt.frame += 1;
-                }
-            });
-            ui.add_space(6.0);
-        } else {
-            hint(ui, "Choose a video to see a preview.");
+            Severity::Warn => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(format!("⚠ {t}")).color(theme::c().err));
+                });
+            }
+            Severity::Note => hint(ui, t.clone()),
         }
-        // clock layout under the preview: Top at 12, Right at 3, Bottom at 6, Left at 9
-        let cell = egui::vec2(150.0, ui.text_style_height(&egui::TextStyle::Body) * 2.0 + ui.spacing().interact_size.y + 8.0);
-        let mid = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
-            ui.allocate_ui_with_layout(cell, egui::Layout::top_down(egui::Align::Center), |ui| {
-                ui.set_min_size(cell);
-                add(ui)
-            });
-        };
-        ui.horizontal(|ui| {
-            mid(ui, &mut |_| {});
-            mid(ui, &mut |ui| {
-                crop_box(ui, "Top", &mut crop.top, maxh);
-            });
-        });
-        ui.horizontal(|ui| {
-            mid(ui, &mut |ui| {
-                crop_box(ui, "Left", &mut crop.left, maxw);
-            });
-            mid(ui, &mut |ui| {
-                if sw > 0 {
-                    ui.label(format!("Source {sw}×{sh}"));
-                    match crop.result_size(sw, sh) {
-                        Some((w, h)) => ui.label(RichText::new(format!("Result {w}×{h}")).strong()),
-                        None => ui.colored_label(theme::c().err, "Nothing left"),
-                    };
+    }
+    if issues.iter().any(|(s, _)| *s == Severity::Warn)
+        && hover_tip(ui.button("Round to even"), "Change odd values to even numbers so normal video encodes cleanly.").clicked()
+    {
+        crop.round_to_even(sw, sh);
+    }
+}
+
+/// One line about the crop: "Top 140, Bottom 140: result 1920×800".
+fn crop_summary(crop: &CropSettings, src: Option<&PicSource>) -> String {
+    if !crop.active() {
+        return "No crop set yet".into();
+    }
+    match src.filter(|s| s.width > 0).and_then(|s| crop.result_size(s.width, s.height)) {
+        Some((w, h)) => format!("{}: result {w}×{h}", crop.edges_text()),
+        None => crop.edges_text(),
+    }
+}
+
+/// Grid row: "Crop  [x] Enable cropping  [Set up crop…]  Top 140, Bottom 140: result 1920×800". Checking the
+/// box while nothing is cropped yet opens the Crop window ([`crop_window`], shown by the caller).
+pub fn crop_row(ui: &mut Ui, crop: &mut CropSettings, srcs: &[PicSource], rt: &mut PictureRt) {
+    // user-guide screenshots only (see shot.rs): open the window once
+    static GUIDE_OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if crop.enabled && !srcs.is_empty() && std::env::var("FFENC_GUIDE_CROP_WINDOW").is_ok_and(|v| v == "1") && !GUIDE_OPENED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        rt.crop_open = true;
+    }
+    row_label_tip(ui, "Crop", CROP_TIP);
+    ui.vertical(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            let was = crop.enabled;
+            hover_tip(ui.checkbox(&mut crop.enabled, "Enable cropping"), CROP_TIP);
+            if crop.enabled && !was && !crop.active() {
+                rt.crop_open = true; // walk the user through it
+            }
+            if hover_tip(ui.add_enabled(crop.enabled, egui::Button::new("Set up crop…")), "Open the preview: drag the edges or type the numbers, and use your saved crops.").clicked() {
+                rt.crop_open = true;
+            }
+            if crop.enabled {
+                let cur = srcs.get(rt.sel.min(srcs.len().saturating_sub(1)));
+                let text = crop_summary(crop, cur);
+                if crop.active() {
+                    ui.label(text);
                 } else {
-                    hint(ui, "Choose a video to see its size.");
+                    hint(ui, text);
                 }
-            });
-            mid(ui, &mut |ui| {
-                crop_box(ui, "Right", &mut crop.right, maxw);
-            });
-        });
-        ui.horizontal(|ui| {
-            mid(ui, &mut |_| {});
-            mid(ui, &mut |ui| {
-                crop_box(ui, "Bottom", &mut crop.bottom, maxh);
-            });
-        });
-        let issues = crop_issues(crop, srcs);
-        for (sev, t) in &issues {
-            match sev {
-                Severity::Error => {
-                    ui.label(RichText::new(format!("✖ {t}")).color(theme::c().err).strong());
-                }
-                Severity::Warn => {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new(format!("⚠ {t}")).color(theme::c().err));
-                    });
-                }
-                Severity::Note => hint(ui, t.clone()),
             }
-        }
-        if issues.iter().any(|(s, _)| *s == Severity::Warn)
-            && hover_tip(ui.button("Round to even"), "Change odd values to even numbers so normal video encodes cleanly.").clicked()
-        {
-            crop.round_to_even(sw, sh);
+        });
+        if crop.enabled {
+            let (sw, sh) = srcs.get(rt.sel).map(|s| (s.width, s.height)).unwrap_or((0, 0));
+            issues_ui(ui, crop, srcs, sw, sh);
         }
     });
+    ui.end_row();
+}
+
+/// The Crop window (open while `rt.crop_open` and cropping is on). Like the watermark window it is a
+/// normal movable window; changes apply as they are made, and Done (or the ✕) closes it.
+pub fn crop_window(cx: &Ctx, id: &str, crop: &mut CropSettings, srcs: &[PicSource], rt: &mut PictureRt) {
+    if !rt.crop_open || !crop.enabled {
+        rt.crop_open = false;
+        return;
+    }
+    let mut open = true;
+    let mut done = false;
+    super::common::fit(egui::Window::new("Set up crop").id(egui::Id::new((id, "crop_win"))).open(&mut open).collapsible(false).resizable(true).default_size([820.0, 760.0]), cx.egui, false)
+        .remember("crop", true)
+        .show(cx.egui, |ui| crop_editor(ui, cx, id, crop, srcs, rt, &mut done));
+    if !open || done {
+        rt.crop_open = false;
+    }
+}
+
+/// The Crop window's content: the whole preview (sized to the room left by the controls under it),
+/// Previous / Next, the four edges, the checks, the saved crops and Done.
+fn crop_editor(ui: &mut Ui, cx: &Ctx, id: &str, crop: &mut CropSettings, srcs: &[PicSource], rt: &mut PictureRt, done: &mut bool) {
+    file_picker(ui, id, srcs, &mut rt.sel);
+    let cur = srcs.get(rt.sel);
+    let (sw, sh) = cur.map(|s| (s.width, s.height)).unwrap_or((0, 0));
+    let maxw = if sw > 0 { sw } else { 8192 };
+    let maxh = if sh > 0 { sh } else { 8192 };
+    let below_from;
+    if let Some(src) = cur {
+        let n = THUMB_AT.len();
+        rt.frame = rt.frame.min(n - 1);
+        let f = THUMB_AT[rt.frame];
+        let ff = ffmpeg_path(cx);
+        // room for the picture: what the window has, minus the controls under it (measured last frame)
+        let room_h = ui.available_height().min(cx.egui.screen_rect().height() - 60.0);
+        let below = if rt.crop_below > 0.0 { rt.crop_below } else { 320.0 };
+        let max_h = (room_h - below - 16.0).max(140.0);
+        let (iw, ih) = if src.width > 0 && src.height > 0 { (src.width as f32, src.height as f32) } else { (16.0, 9.0) };
+        let scale = ((ui.available_width() - 16.0).max(200.0) / iw).min(max_h / ih);
+        let size = egui::vec2(iw * scale, ih * scale);
+        let (outer, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size.y + 12.0), Sense::hover());
+        let r = Rect::from_center_size(outer.center(), size);
+        match rt.grab.frame(cx.egui, ff.as_deref(), src, f, 1024) {
+            Got::Ready(t) => {
+                ui.painter().image(t.id(), r, Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE);
+                crop_preview(ui, egui::Id::new((id, "crop_preview")), r, src.width, src.height, crop);
+            }
+            Got::Busy => {
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+                status_box(&mut child, size, "", true);
+            }
+            Got::Failed(e) => {
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+                status_box(&mut child, size, e, false);
+            }
+        }
+        below_from = ui.cursor().top();
+        ui.horizontal(|ui| {
+            let prev = ui.add_enabled(rt.frame > 0, egui::Button::new("◀ Previous"));
+            if hover_tip(prev, "Show the frame before this one.").clicked() {
+                rt.frame -= 1;
+            }
+            ui.label(RichText::new(format!("{} of {n} ({} %)", rt.frame + 1, (f * 100.0).round() as u32)).strong());
+            let next = ui.add_enabled(rt.frame + 1 < n, egui::Button::new("Next ▶"));
+            if hover_tip(next, "Show the next frame.").clicked() {
+                rt.frame += 1;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if sw > 0 {
+                    match crop.result_size(sw, sh) {
+                        Some((w, h)) => ui.label(RichText::new(format!("Source {sw}×{sh}, result {w}×{h}")).strong()),
+                        None => ui.colored_label(theme::c().err, format!("Source {sw}×{sh}, nothing left")),
+                    };
+                }
+            });
+        });
+        ui.add_space(2.0);
+        hint(ui, "Drag a gold edge or corner on the picture, or type the numbers.");
+        ui.add_space(2.0);
+    } else {
+        hint(ui, "Choose a video to see a preview. You can still type the numbers and use your saved crops.");
+        below_from = ui.cursor().top();
+    }
+    ui.horizontal_wrapped(|ui| {
+        crop_box(ui, "Top", &mut crop.top, maxh);
+        ui.add_space(10.0);
+        crop_box(ui, "Right", &mut crop.right, maxw);
+        ui.add_space(10.0);
+        crop_box(ui, "Bottom", &mut crop.bottom, maxh);
+        ui.add_space(10.0);
+        crop_box(ui, "Left", &mut crop.left, maxw);
+    });
+    issues_ui(ui, crop, srcs, sw, sh);
+    ui.separator();
+    saved_crops_ui(ui, cx, crop, rt);
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        if ui.add(egui::Button::new(RichText::new("Done").strong())).clicked() {
+            *done = true;
+        }
+        hint(ui, "The crop is kept with this job and saved with the preset.");
+    });
+    rt.crop_below = (ui.min_rect().bottom() - below_from).max(0.0);
+}
+
+/// "Saved crops": pick one to use its four numbers, or save the current numbers under a name.
+/// The list lives in the settings (shared by every preset with Crop); changes are queued with
+/// [`queue_crop_edit`] and the window applies them.
+fn saved_crops_ui(ui: &mut Ui, cx: &Ctx, crop: &mut CropSettings, rt: &mut PictureRt) {
+    use ffenc::cmd::picture::{clean_crop_preset_name, find_crop_preset, CROP_PRESET_NAME_MAX};
+    let list = &cx.settings.crop_presets;
+    ui.label(RichText::new("Saved crops").strong());
+    if list.is_empty() {
+        hint(ui, "Nothing saved yet. Set the numbers, type a name and press Save.");
+    }
+    ui.horizontal_wrapped(|ui| {
+        for p in list {
+            let edges = p.crop().edges_text();
+            let tip = if edges.is_empty() { "No edges cut.".to_string() } else { format!("{edges}. Click to use these numbers.") };
+            let chosen = rt.crop_pick.as_deref() == Some(p.name.as_str());
+            if hover_tip(ui.selectable_label(chosen, &p.name), &tip).clicked() {
+                *crop = p.crop();
+                rt.crop_pick = Some(p.name.clone());
+                rt.crop_name = p.name.clone();
+            }
+        }
+    });
+    let picked = rt.crop_pick.clone().filter(|n| find_crop_preset(list, n).is_some());
+    ui.horizontal(|ui| {
+        ui.label("Save these numbers as");
+        ui.add(egui::TextEdit::singleline(&mut rt.crop_name).hint_text("for example TikTok 9:16").desired_width(200.0).char_limit(CROP_PRESET_NAME_MAX));
+        let name = clean_crop_preset_name(&rt.crop_name);
+        let exists = find_crop_preset(list, &name).is_some();
+        let tip = if exists { "A saved crop with this name exists. Replace its numbers with the ones above." } else { "Keep the four numbers above under this name, to use again in any preset with Crop." };
+        if hover_tip(ui.add_enabled(!name.is_empty(), egui::Button::new(if exists { "Replace" } else { "Save" })), tip).clicked() {
+            queue_crop_edit(cx.egui, CropEdit::Save { name: name.clone(), crop: *crop });
+            rt.crop_pick = Some(name);
+        }
+        if let Some(n) = picked {
+            if hover_tip(ui.button(format!("Delete \"{n}\"")), "Remove this saved crop. Presets that already use its numbers keep them.").clicked() {
+                queue_crop_edit(cx.egui, CropEdit::Delete(n));
+                rt.crop_pick = None;
+            }
+        }
+    });
+    hint(ui, "Saved crops are in pixels, so they fit videos of the same size. They are kept for every preset.");
+}
+
+/// A change to the saved crops, asked for by the Crop window and applied by the app (which owns the
+/// settings and saves them).
+#[derive(Clone)]
+pub enum CropEdit {
+    Save { name: String, crop: CropSettings },
+    Delete(String),
+}
+
+fn crop_edits_id() -> egui::Id {
+    egui::Id::new("crop_edits")
+}
+
+fn queue_crop_edit(ctx: &egui::Context, e: CropEdit) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<CropEdit>>(crop_edits_id()).push(e));
+    ctx.request_repaint();
+}
+
+/// The saved-crop changes asked for since the last call.
+pub fn take_crop_edits(ctx: &egui::Context) -> Vec<CropEdit> {
+    ctx.data_mut(|d| std::mem::take(d.get_temp_mut_or_default::<Vec<CropEdit>>(crop_edits_id())))
+}
+
+/// The Crop row on its own (for forms that have no video-options grid) and its window.
+pub fn crop_section(ui: &mut Ui, cx: &Ctx, id: &str, crop: &mut CropSettings, srcs: &[PicSource], rt: &mut PictureRt) {
+    egui::Grid::new((id, "crop_sec")).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| crop_row(ui, crop, srcs, rt));
+    crop_window(cx, id, crop, srcs, rt);
 }
 
 // ---------------------------------------------------------------- watermark
@@ -681,4 +963,64 @@ pub fn check_image(pic: &PictureSettings) -> Result<(), String> {
         return Err(format!("Watermark image not found: {p}"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod crop_drag_tests {
+    use super::*;
+    use egui::{Event, PointerButton, RawInput};
+
+    /// Run one frame of the preview with the given pointer events; the picture is 1000×500 source
+    /// pixels drawn at half size at (100, 100).
+    fn frame(ctx: &egui::Context, crop: &mut CropSettings, events: Vec<Event>) {
+        let input = RawInput { events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0))), ..Default::default() };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let r = Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(500.0, 250.0));
+                crop_preview(ui, egui::Id::new("t"), r, 1000, 500, crop);
+            });
+        });
+    }
+
+    fn drag(crop: &mut CropSettings, from: Pos2, to: Pos2) {
+        let ctx = egui::Context::default();
+        let btn = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(&ctx, crop, vec![Event::PointerMoved(from)]);
+        frame(&ctx, crop, vec![btn(from, true)]);
+        frame(&ctx, crop, vec![Event::PointerMoved(from + (to - from) * 0.5)]);
+        frame(&ctx, crop, vec![Event::PointerMoved(to)]);
+        frame(&ctx, crop, vec![btn(to, false)]);
+    }
+
+    #[test]
+    fn dragging_the_top_edge_down_sets_top_in_source_pixels() {
+        let mut c = CropSettings { enabled: true, ..Default::default() };
+        // the top edge is at y 100; 25 screen px down is 50 source px
+        drag(&mut c, egui::pos2(350.0, 100.0), egui::pos2(350.0, 125.0));
+        assert_eq!((c.top, c.bottom, c.left, c.right), (50, 0, 0, 0));
+    }
+
+    #[test]
+    fn dragging_a_corner_moves_two_edges_and_the_edge_stays_put_after() {
+        let mut c = CropSettings { enabled: true, top: 100, bottom: 0, left: 0, right: 100 };
+        // bottom-left corner of the kept area: x 100, y 350
+        drag(&mut c, egui::pos2(100.0, 350.0), egui::pos2(120.0, 330.0));
+        assert_eq!((c.left, c.bottom), (40, 40));
+        assert_eq!((c.top, c.right), (100, 100));
+    }
+
+    #[test]
+    fn dragging_past_the_other_edge_is_held_inside_the_picture() {
+        let mut c = CropSettings { enabled: true, bottom: 400, ..Default::default() };
+        drag(&mut c, egui::pos2(350.0, 100.0), egui::pos2(350.0, 340.0));
+        assert_eq!(c.top, 98); // always leaves 2 px of picture
+        assert_eq!(c.bottom, 400);
+    }
+
+    #[test]
+    fn dragged_values_are_even_and_never_negative() {
+        assert_eq!(dragged_edge(51.0, 0, 500), 50);
+        assert_eq!(dragged_edge(-30.0, 0, 500), 0);
+        assert_eq!(dragged_edge(900.0, 100, 500), 398);
+    }
 }

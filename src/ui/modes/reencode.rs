@@ -194,13 +194,14 @@ impl Mode for ReencodeMode {
                 let interlaced = summary.as_ref().map(|s| s.interlaced);
                 deinterlace_ui(ui, &mut st.deinterlace, &mut st.deinterlace_anyway, interlaced);
                 crate::ui::picture::watermark_row(ui, &mut st.picture.watermark, &mut self.pic);
+                crate::ui::picture::crop_row(ui, &mut st.picture.crop, &pic_srcs, &mut self.pic);
             });
-            crate::ui::picture::crop_section(ui, cx, "m1", &mut st.picture.crop, &pic_srcs, &mut self.pic);
         } else if summary.as_ref().map(|s| s.interlaced).unwrap_or(false) {
             warn(ui, "Input is interlaced, but video passthrough is selected, so no deinterlacing will be applied.");
         }
         if st.passthrough.encodes_video() {
             crate::ui::picture::watermark_window(cx, "m1", &mut st.picture, &pic_srcs, &mut self.pic);
+            crate::ui::picture::crop_window(cx, "m1", &mut st.picture.crop, &pic_srcs, &mut self.pic);
         }
 
         if st.passthrough.encodes_audio() {

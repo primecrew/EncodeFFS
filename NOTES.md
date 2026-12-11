@@ -59,6 +59,18 @@ Detailed implementation notes. The user-facing history is in [CHANGELOG.md](CHAN
   Mapping is `-map [vout] -map 0:a? -map 0:s? -map 0:d? -map 0:t?` (a negative `-map -0:v` also drops `[vout]`).
 - Join (re-encode): per-file crop before the scale/pad; the overlay goes after `concat`. Copy method ignores both with a warning.
 - `ffmpeg::framegrab`: one PNG frame through the app's resolved FFmpeg; `ui::picture::Grabber` caches async grabs.
+- Crop UI (1.5.0-test1): `ui::picture::crop_row` is the one-line form row (checkbox, "Set up crop…", summary, warnings) and
+  `crop_window` the pop-out (`fit(Window).remember("crop")`, like the watermark one); `crop_section` is row + window for forms
+  with no video grid (Add Watermark). Ticking the box with all four edges 0 opens the window. `crop_preview` has eight
+  `ui.interact` grips (4 edges, 4 corners), converts the pointer to source pixels (keeping the grab offset), clamps via
+  `dragged_edge` (even, leaves >= 2 px) and writes `CropSettings` directly; the preview is sized from the room left after the
+  controls (`PictureRt::crop_below`, measured last frame). Headless drag tests are in `picture.rs` (`crop_drag_tests`).
+- Saved crops: `Settings.crop_presets: Vec<cmd::picture::CropPreset>` (`#[serde(default)]`, pixels, A-Z, names matched
+  case-insensitively, max 60 chars), shared by every mode. The window cannot reach `Settings` (`Ctx.settings` is read-only),
+  so it queues `picture::CropEdit::{Save,Delete}` in egui temp data; `App::update` applies them with `save_crop_preset` /
+  `delete_crop_preset` and calls `save_settings()`. The Settings dialog keeps the live list when it saves. A main preset
+  still stores plain `CropSettings` numbers, not a reference to a saved crop.
+  Guide shots: `FFENC_GUIDE_CROPS=1`, `FFENC_GUIDE_CROP_WINDOW=1`.
 - Off = unchanged: `tests/h264_unchanged.rs` checks disabled settings holding values; `tests/picture_ffmpeg.rs` runs a real crop + 50 % watermark encode and checks size, length, audio copy and blended pixels.
 
 ## 0.6.0-rc.3 — Visible exe name Encode FFS.exe

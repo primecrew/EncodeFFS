@@ -154,6 +154,76 @@ impl CropSettings {
     }
 }
 
+impl CropSettings {
+    /// The edges that cut something, in the order of the form: "Top 140, Bottom 140"
+    /// (empty when nothing is cropped).
+    pub fn edges_text(&self) -> String {
+        [("Top", self.top), ("Right", self.right), ("Bottom", self.bottom), ("Left", self.left)]
+            .iter()
+            .filter(|(_, n)| *n != 0)
+            .map(|(s, n)| format!("{s} {n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// A crop the user saved under a name (for example "TikTok 9:16"), kept in the settings and shared
+/// by every preset that has Crop. It holds the four edges in pixels; whether cropping is on stays
+/// a choice of each form.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CropPreset {
+    pub name: String,
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+    pub left: u32,
+}
+
+/// Longest name a saved crop keeps.
+pub const CROP_PRESET_NAME_MAX: usize = 60;
+
+impl CropPreset {
+    /// The crop it describes, with cropping switched on.
+    pub fn crop(&self) -> CropSettings {
+        CropSettings { enabled: true, top: self.top, right: self.right, bottom: self.bottom, left: self.left }
+    }
+}
+
+/// The name as it will be stored: trimmed, no longer than [`CROP_PRESET_NAME_MAX`].
+pub fn clean_crop_preset_name(name: &str) -> String {
+    name.trim().chars().take(CROP_PRESET_NAME_MAX).collect::<String>().trim_end().to_string()
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// The saved crop called `name` (upper / lower case does not matter).
+pub fn find_crop_preset<'a>(list: &'a [CropPreset], name: &str) -> Option<&'a CropPreset> {
+    list.iter().find(|p| same_name(&p.name, name))
+}
+
+/// Save the edges of `c` as `name`; a crop with the same name (case ignored) is replaced. The list
+/// stays A to Z. Returns false when the name is empty (nothing is saved).
+pub fn save_crop_preset(list: &mut Vec<CropPreset>, name: &str, c: &CropSettings) -> bool {
+    let name = clean_crop_preset_name(name);
+    if name.is_empty() {
+        return false;
+    }
+    list.retain(|p| !same_name(&p.name, &name));
+    list.push(CropPreset { name, top: c.top, right: c.right, bottom: c.bottom, left: c.left });
+    list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name)));
+    true
+}
+
+/// Remove the saved crop called `name`. Returns true when there was one.
+pub fn delete_crop_preset(list: &mut Vec<CropPreset>, name: &str) -> bool {
+    let before = list.len();
+    list.retain(|p| !same_name(&p.name, name));
+    list.len() != before
+}
+
 // ---------------------------------------------------------------- watermark
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -525,5 +595,42 @@ mod tests {
         assert!(!p.any());
         let w: WatermarkSettings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
         assert!(w.lock_aspect && w.opacity_pct == 70);
+    }
+
+    #[test]
+    fn edges_text_lists_only_the_cut_edges_in_form_order() {
+        let c = CropSettings { enabled: true, top: 140, right: 0, bottom: 140, left: 0 };
+        assert_eq!(c.edges_text(), "Top 140, Bottom 140");
+        let c = CropSettings { enabled: true, top: 0, right: 8, bottom: 0, left: 4 };
+        assert_eq!(c.edges_text(), "Right 8, Left 4");
+        assert_eq!(CropSettings::default().edges_text(), "");
+    }
+
+    #[test]
+    fn saved_crops_replace_by_name_stay_sorted_and_can_be_deleted() {
+        let mut v = vec![];
+        let c = |t, b| CropSettings { enabled: true, top: t, right: 0, bottom: b, left: 0 };
+        assert!(!save_crop_preset(&mut v, "   ", &c(1, 1)), "an empty name saves nothing");
+        assert!(save_crop_preset(&mut v, "TikTok", &c(420, 420)));
+        assert!(save_crop_preset(&mut v, "  black bars  ", &c(140, 140)));
+        assert!(save_crop_preset(&mut v, "Zoom", &c(2, 2)));
+        assert_eq!(v.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["black bars", "TikTok", "Zoom"]);
+        // same name (any case) replaces
+        assert!(save_crop_preset(&mut v, "tiktok", &c(500, 500)));
+        assert_eq!(v.len(), 3);
+        assert_eq!(find_crop_preset(&v, "TIKTOK").map(|p| (p.name.as_str(), p.top)), Some(("tiktok", 500)));
+        assert!(find_crop_preset(&v, "TikTok").unwrap().crop().enabled);
+        assert!(delete_crop_preset(&mut v, "Zoom"));
+        assert!(!delete_crop_preset(&mut v, "Zoom"));
+        assert_eq!(v.len(), 2);
+        // long names are cut
+        assert!(save_crop_preset(&mut v, &"x".repeat(200), &c(0, 0)));
+        assert!(v.iter().all(|p| p.name.chars().count() <= CROP_PRESET_NAME_MAX));
+    }
+
+    #[test]
+    fn a_saved_crop_reads_back_with_missing_fields() {
+        let p: CropPreset = serde_json::from_str(r#"{"name":"A","top":4}"#).unwrap();
+        assert_eq!((p.name.as_str(), p.top, p.left), ("A", 4, 0));
     }
 }

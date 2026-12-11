@@ -216,9 +216,10 @@ impl Mode for BatchMode {
                 range_ui(ui, &mut bs.range_convert, probed_range);
                 deinterlace_ui(ui, &mut bs.deinterlace, &mut bs.deinterlace_anyway, if self.rows.is_empty() { None } else { Some(any_interlaced) });
                 crate::ui::picture::watermark_row(ui, &mut bs.picture.watermark, &mut self.pic);
+                crate::ui::picture::crop_row(ui, &mut bs.picture.crop, &pic_srcs, &mut self.pic);
             });
-            crate::ui::picture::crop_section(ui, cx, "m7", &mut bs.picture.crop, &pic_srcs, &mut self.pic);
             crate::ui::picture::watermark_window(cx, "m7", &mut bs.picture, &pic_srcs, &mut self.pic);
+            crate::ui::picture::crop_window(cx, "m7", &mut bs.picture.crop, &pic_srcs, &mut self.pic);
         } else if any_interlaced {
             warn(ui, "Interlaced video detected, but video passthrough is selected, so no deinterlacing will be applied.");
         }

@@ -220,12 +220,13 @@ impl Mode for JoinMode {
             egui::Grid::new("joinv").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 crate::ui::codecs_ui::video_codec_ui(ui, "join", &mut self.st.video, None, &cx.ff_status());
                 crate::ui::picture::watermark_row(ui, &mut self.st.picture.watermark, &mut self.pic);
+                crate::ui::picture::crop_row(ui, &mut self.st.picture.crop, &pic_srcs, &mut self.pic);
             });
             if self.st.picture.watermark.enabled {
                 hint(ui, "The watermark is placed on the joined picture (the first file's size, after cropping).");
             }
-            crate::ui::picture::crop_section(ui, cx, "join", &mut self.st.picture.crop, &pic_srcs, &mut self.pic);
             crate::ui::picture::watermark_window(cx, "join", &mut self.st.picture, &pic_srcs[..pic_srcs.len().min(1)], &mut self.pic);
+            crate::ui::picture::crop_window(cx, "join", &mut self.st.picture.crop, &pic_srcs, &mut self.pic);
             section(ui, "Audio");
             egui::Grid::new("joina").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| crate::ui::codecs_ui::audio_codec_ui(ui, "joina", &mut self.st.audio, false, &cx.ff_status()));
         }

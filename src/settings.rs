@@ -313,6 +313,8 @@ pub struct Settings {
     pub output_folder: String,
     /// Folders recently used on folder-based presets, newest first.
     pub recent_folders: Vec<String>,
+    /// Crops the user saved by name (Crop pop-out), A to Z. Shared by every preset with Crop.
+    pub crop_presets: Vec<crate::cmd::picture::CropPreset>,
     /// How many recent folders to keep (0 = none). Default 4, maximum 20.
     pub recent_folder_limit: u32,
     pub crf: u32,
@@ -412,6 +414,7 @@ impl Default for Settings {
             input_folder: default_videos_dir_string(),
             output_folder: default_videos_dir_string(),
             recent_folders: Vec::new(),
+            crop_presets: Vec::new(),
             recent_folder_limit: crate::recent_folders::DEFAULT_LIMIT,
             crf: 22,
             audio_bitrate_k: 192,
@@ -957,6 +960,19 @@ mod tests {
         assert_eq!(s.commentary_name, "Additional audio");
         assert_eq!(s.fallback_sample_rate, 48000);
         assert!(s.validate().is_ok());
+    }
+    #[test]
+    fn saved_crops_survive_a_save_and_old_files_have_none() {
+        let dir = std::env::temp_dir().join(format!("set_{}", crate::util::unique_id()));
+        let p = dir.join("s.json");
+        let mut s = Settings::default();
+        assert!(crate::cmd::picture::save_crop_preset(&mut s.crop_presets, "TikTok", &crate::cmd::picture::CropSettings { enabled: true, top: 420, right: 0, bottom: 420, left: 0 }));
+        s.save_to(&p).unwrap();
+        assert_eq!(Settings::load_from(&p).crop_presets, s.crop_presets);
+        // a settings file from before saved crops existed still loads
+        std::fs::write(&p, r#"{"crf": 30}"#).unwrap();
+        assert!(Settings::load_from(&p).crop_presets.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
     #[test]
     fn roundtrip_and_partial_json() {

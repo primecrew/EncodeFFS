@@ -22,7 +22,7 @@ pub fn run(kind: &str, out: &Path) -> eframe::Result<()> {
     let out = out.to_path_buf();
     let viewport = egui::ViewportBuilder::default()
         .with_title("Encode FFS")
-        .with_inner_size(if matches!(kind.as_str(), "crop" | "crop-warn" | "watermark" | "reencode-wm" | "codec-missing" | "codec-gpu" | "trim-section" | "trim-popup") { [1100.0, 900.0] } else { [1100.0, 700.0] })
+        .with_inner_size(if matches!(kind.as_str(), "crop" | "crop-warn" | "crop-row" | "watermark" | "reencode-wm" | "codec-missing" | "codec-gpu" | "trim-section" | "trim-popup") { [1100.0, 900.0] } else { [1100.0, 700.0] })
         .with_min_inner_size([800.0, 500.0]);
     let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
     eframe::run_native(
@@ -64,7 +64,7 @@ struct Live {
 
 impl Live {
     fn new(kind: &str) -> Option<Live> {
-        if !matches!(kind, "crop" | "crop-warn" | "watermark" | "reencode-wm" | "codec-missing" | "codec-gpu" | "trim-section" | "trim-popup") {
+        if !matches!(kind, "crop" | "crop-warn" | "crop-row" | "watermark" | "reencode-wm" | "codec-missing" | "codec-gpu" | "trim-section" | "trim-popup") {
             return None;
         }
         use ffenc::cmd::picture::{CropSettings, PictureSettings, WatermarkSettings};
@@ -82,13 +82,19 @@ impl Live {
             .into_iter()
             .collect();
         let crop = match kind {
-            "crop" | "watermark" => CropSettings { enabled: true, top: 140, right: 0, bottom: 140, left: 0 },
+            "crop" | "crop-row" | "watermark" => CropSettings { enabled: true, top: 140, right: 0, bottom: 140, left: 0 },
             "crop-warn" => CropSettings { enabled: true, top: 141, right: 0, bottom: 140, left: 0 },
             _ => CropSettings::default(),
         };
         let watermark = WatermarkSettings { enabled: true, image: image.clone(), x: 0.7375, y: 0.785, w: 0.25, opacity_pct: 70, ..Default::default() };
         let pic = PictureSettings { crop, watermark };
         let mut settings = ffenc::settings::Settings::default();
+        if matches!(kind, "crop" | "crop-warn" | "crop-row") {
+            // a couple of crops the user might have saved
+            let c = |top, bottom| CropSettings { enabled: true, top, right: 0, bottom, left: 0 };
+            ffenc::cmd::picture::save_crop_preset(&mut settings.crop_presets, "TikTok 9:16", &CropSettings { enabled: true, top: 0, right: 656, bottom: 0, left: 656 });
+            ffenc::cmd::picture::save_crop_preset(&mut settings.crop_presets, "Black bars", &c(140, 140));
+        }
         if kind == "codec-gpu" {
             // GPU encoding on, with a (fake) working NVIDIA detection for the FFmpeg in use
             settings.hw = fake_hw("settings-hw-on");
@@ -132,6 +138,8 @@ impl Live {
         // "crop" shows the second preview frame so the "2 of 4 (40 %)" label is visible
         let mut rt = super::picture::PictureRt::default();
         rt.frame = usize::from(kind == "crop");
+        // the Crop window is the picture; "crop-row" is the form's row only
+        rt.crop_open = matches!(kind, "crop" | "crop-warn");
         Some(Live { settings, ff, mode, pic, rt, srcs })
     }
 
@@ -146,7 +154,7 @@ impl Live {
         let cx = super::modes::Ctx { settings: &self.settings, ffprobe: ffprobe.as_deref(), egui: ctx, has_xfade: None, encoders: no_av1, ff: self.ff.as_ref(), managed_encoders: None, switch_to_managed: None, get_managed: Some(&get) };
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).vertical_scroll_offset(0.0).show(ui, |ui| match kind {
-                "crop" | "crop-warn" => {
+                "crop" | "crop-warn" | "crop-row" => {
                     ui.heading("Re-encode video");
                     super::picture::crop_section(ui, &cx, "shot", &mut self.pic.crop, &self.srcs, &mut self.rt);
                 }
@@ -640,6 +648,8 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_WIZARD=1              open the Chapter wizard (on a preset with the chapter creator, e.g. Re-encode);
 //                                     FFENC_GUIDE_WIZARD_TEXT=<file> pre-fills the paste box,
 //                                     FFENC_GUIDE_WIZARD_DURATION=<seconds> / FFENC_GUIDE_WIZARD_TRIM=<seconds> stand in for a probed input
+//   FFENC_GUIDE_CROPS=1               add two sample saved crops ("TikTok 9:16", "Black bars")
+//   FFENC_GUIDE_CROP_WINDOW=1         open the Set up crop window (the form's crop must be on, e.g. via FFENC_GUIDE_VALUES)
 //   FFENC_GUIDE_PIN=<id>[;<id>]       pin these presets to Favorites (e.g. builtin-remux;guide-2)
 //   FFENC_GUIDE_COLLAPSE=<folder>[;<folder>]  start with these Default Presets folders closed (e.g. Audio;Create)
 //   FFENC_GUIDE_RENAME_FOLDER=<name>  open the Rename folder window for that Default Presets folder;
@@ -748,6 +758,11 @@ impl GuideShot {
                 app.pre.list.push(mine("guide-1", "Game clips 1080p (CRF 20)", true, serde_json::json!({"video": {"crf": 20}})));
                 app.pre.list.push(mine("guide-2", "Phone video, 720p", false, serde_json::json!({"resize_height": 720})));
             }
+        }
+        if env("FFENC_GUIDE_CROPS") == "1" {
+            let cs = &mut app.settings.crop_presets;
+            ffenc::cmd::picture::save_crop_preset(cs, "TikTok 9:16", &ffenc::cmd::picture::CropSettings { enabled: true, top: 0, right: 656, bottom: 0, left: 656 });
+            ffenc::cmd::picture::save_crop_preset(cs, "Black bars", &ffenc::cmd::picture::CropSettings { enabled: true, top: 140, right: 0, bottom: 140, left: 0 });
         }
         let rename = env("FFENC_GUIDE_RENAME_FOLDER");
         if !rename.is_empty() {

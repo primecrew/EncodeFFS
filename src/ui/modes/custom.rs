@@ -248,11 +248,12 @@ impl Mode for CustomMode {
                 let detected = self.probe.info().and_then(|i| i.video_summary().ok()).map(|v| v.interlaced);
                 deinterlace_ui(ui, &mut o.deinterlace, &mut o.deinterlace_anyway, detected);
                 crate::ui::picture::watermark_row(ui, &mut o.picture.watermark, &mut self.pic);
+                crate::ui::picture::crop_row(ui, &mut o.picture.crop, &pic_srcs, &mut self.pic);
             }
         });
         if o.video == VideoAction::X264 {
-            crate::ui::picture::crop_section(ui, cx, "cu", &mut o.picture.crop, &pic_srcs, &mut self.pic);
             crate::ui::picture::watermark_window(cx, "cu", &mut o.picture, &pic_srcs, &mut self.pic);
+            crate::ui::picture::crop_window(cx, "cu", &mut o.picture.crop, &pic_srcs, &mut self.pic);
         }
 
         section(ui, "Audio");

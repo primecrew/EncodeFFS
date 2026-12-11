@@ -691,9 +691,10 @@ impl Mode for FrameserveMode {
             hint(ui, format!("{} (follows the colour format and the 10-bit option)", st.color.pix_fmt(conflicts::script_bit_depth(&st.video))));
             ui.end_row();
             crate::ui::picture::watermark_row(ui, &mut st.picture.watermark, &mut self.pic);
+            crate::ui::picture::crop_row(ui, &mut st.picture.crop, &pic_srcs, &mut self.pic);
         });
-        crate::ui::picture::crop_section(ui, cx, "fs", &mut st.picture.crop, &pic_srcs, &mut self.pic);
         crate::ui::picture::watermark_window(cx, "fs", &mut st.picture, &pic_srcs, &mut self.pic);
+        crate::ui::picture::crop_window(cx, "fs", &mut st.picture.crop, &pic_srcs, &mut self.pic);
         if st.picture.any() && pic_srcs.is_empty() {
             hint(ui, "Crop and watermark need the picture size: use “Test the script”.");
         }
