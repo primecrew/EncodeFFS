@@ -6,9 +6,9 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
-## 1.5.0-test1 (2026-12-09)
+## 1.5.0-test2 (2026-12-11)
 
-Private test build of the next version. Not a public release.
+Second private test build of the next version. Not a public release. New since 1.5.0-test1: one Add or Replace Audio Track preset, the same file box everywhere, and Crop in its own window with saved crops. The user guide, README and screenshots are updated to match.
 
 ### New
 - **Add or Replace Audio Track:** the two presets **Add Additional Audio Track** and **Replace primary audio with WAV** are now one preset in the Audio folder. Pick the video and the new audio (any common audio file: WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3 or WMA), then choose **Keep the original audio tracks** (the default: the new track is added after the existing ones, as before) or **Replace them** (the new audio is the only audio track). The new audio is always encoded to AAC. Both choices have a **Track name**, the AAC bitrate, and the **Advanced audio** options (gain, compressor, loudness, limiter); when you keep the originals, those options only change the new track. Faststart is still there for MP4. The picture is copied, never re-encoded.
@@ -20,6 +20,13 @@ Private test build of the next version. Not a public release.
 - **Drop a file on the box you mean:** when a preset has more than one file box, drop a file on the box you want and it goes there. For example, in Copy subtitle tracks a video dropped on **Destination video** goes to Destination video, not to Subtitle source. Drop anywhere else on the window and it is sorted by file type as before.
 - **Crop opens in its own window:** in every preset that has Crop (Re-encode video, Batch re-encode folder, Join / stitch files, Frameserver, Custom pipeline, Add Watermark), Crop is now one tidy line: **Enable cropping**, **Set up crop…** and a short summary such as "Top 140, Bottom 140: result 1920x800". Ticking **Enable cropping** with nothing set opens the window for you, as Watermark does. The window shows the whole picture (a tall phone video fits too, with nothing to scroll), **Previous** / **Next** to look at other frames, the Top, Right, Bottom and Left numbers, the source and result size, any warning with **Round to even**, and **Done**. Changes apply as you make them. Drag the gold edges or corners on the picture to set the crop, or type exact numbers; the two stay in step. What is saved in your presets and what FFmpeg is asked to do are unchanged.
 - **Saved crops:** in the Crop window, give the numbers a name (for example "TikTok 9:16") and press **Save**, so you never have to remember them. Click a saved crop to use its four numbers (and turn cropping on). Saving under a name you already have replaces it (**Replace**); **Delete** removes one. They are listed A to Z, kept in your settings, and the same list is there in every preset with Crop. Saved crops are in pixels, so they suit videos of the same size.
+- **User guide refreshed:** the help pages and screenshots now show the preset folders (20 Default Presets), the file boxes, Add or Replace Audio Track, and the Crop line with the Set up crop window. New sections: **File boxes**, **Crop and saved crops** and **Add or Replace Audio Track** (Single-file presets), and the list of Default Preset folders (Presets).
+
+## 1.5.0-test1 (2026-12-09)
+
+Private test build of the next version. Not a public release.
+
+### New
 - **Preset folders:** the Default Presets now start in folders (Video, Archive codecs, Audio, Create, Utility), A to Z inside each. A preset you already put in your own folder stays there, and the folders open and close as before. Right-click a folder name and choose **Rename folder…** (Default or User Presets); renaming to a name that already exists merges the two folders. User Presets are also listed A to Z inside their folders, and only Favorites can be moved by hand with the arrows.
 
 ## 1.4.0 (2026-12-09)

@@ -59,7 +59,7 @@ Detailed implementation notes. The user-facing history is in [CHANGELOG.md](CHAN
   Mapping is `-map [vout] -map 0:a? -map 0:s? -map 0:d? -map 0:t?` (a negative `-map -0:v` also drops `[vout]`).
 - Join (re-encode): per-file crop before the scale/pad; the overlay goes after `concat`. Copy method ignores both with a warning.
 - `ffmpeg::framegrab`: one PNG frame through the app's resolved FFmpeg; `ui::picture::Grabber` caches async grabs.
-- Crop UI (1.5.0-test1): `ui::picture::crop_row` is the one-line form row (checkbox, "Set up crop…", summary, warnings) and
+- Crop UI (1.5.0-test2): `ui::picture::crop_row` is the one-line form row (checkbox, "Set up crop…", summary, warnings) and
   `crop_window` the pop-out (`fit(Window).remember("crop")`, like the watermark one); `crop_section` is row + window for forms
   with no video grid (Add Watermark). Ticking the box with all four edges 0 opens the window. `crop_preview` has eight
   `ui.interact` grips (4 edges, 4 corners), converts the pointer to source pixels (keeping the grab offset), clamps via
