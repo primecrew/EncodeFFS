@@ -28,7 +28,7 @@ The version of FFmpeg in use is shown at the top right of the window.
 
 ## The main window
 
-- **Top: menu bar and header.** The File, Presets, View and Help menus, with the FFmpeg version in use on the right (hover it to see the folder). Below them, the app icon, name and version, for example "Encode FFS v1.5.0-test2".
+- **Top: menu bar and header.** The File, Presets, View and Help menus, with the FFmpeg version in use on the right (hover it to see the folder). Below them, the app icon, name and version, for example "Encode FFS v1.5.0".
 - **Left: presets.** Favorites (presets you pin) at the top, then the Default Presets in folders (Video, Archive codecs, Audio, Create, Utility), then User Presets (the ones you save). Click one to select it. See [Presets](presets.md).
 - **Middle: the form** for the selected preset: input, output and options.
 - **Right: Source.** What ffprobe reports about the input file: container, length, size, video, audio tracks, subtitles and chapters. Turn it on or off in **View › Source info panel**.
@@ -94,7 +94,7 @@ Tab moves between controls and Esc closes dialogs.
 
 **Help › Check for updates…** looks on GitHub for a newer Encode FFS. **Automatically check for updates** in File › Settings… is on by default (at most once a day). A bar offers **Update now**, **Skip this version** and **Later**. This is separate from FFmpeg updates (**Help › Check for FFmpeg updates…**).
 
-![A bar under the header: Encode FFS 1.6.0 is available (you have 1.5.0-test2), with Update now, Skip this version, Later, and a Release notes link.](images/update-bar.png)
+![A bar under the header: Encode FFS 1.6.0 is available (you have 1.5.0), with Update now, Skip this version, Later, and a Release notes link.](images/update-bar.png)
 
 If the app hits an unexpected error, it writes a crash log in the logs folder and tells you where it is. **Help › Open logs folder** opens that folder. Nothing is sent anywhere. **Help › About** shows the version, with a link to the project on GitHub (**Help › Encode FFS on GitHub** opens the same page).
 
