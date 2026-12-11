@@ -61,6 +61,10 @@ pub fn build(pr: &AudioTrackParams) -> Result<BuiltCommand, String> {
             }
             a.push_all(["-map", "1:a", "-c:v", "copy", "-c:a", "copy"]);
             a.push_all([format!("-c:a:{n}"), "aac".into(), format!("-b:a:{n}"), format!("{}k", pr.audio.bitrate_k)]);
+            if pr.audio.mono {
+                // only the new track: the original tracks are copied as they are
+                a.push_all([format!("-ac:a:{n}"), "1".into()]);
+            }
             if let Some(chain) = chain {
                 a.push_all([format!("-filter:a:{n}"), chain]);
             }
@@ -273,5 +277,18 @@ mod tests {
         for f in ["a.wav", "a.flac", "a.mka"] {
             assert!(!is_lossy(Path::new(f)), "{f}");
         }
+    }
+
+    #[test]
+    fn convert_to_mono_keep_only_the_new_track_and_replace_the_new_audio() {
+        let mut pr = base();
+        pr.audio.mono = true;
+        let s = build(&pr).unwrap().args.join(" ");
+        assert!(s.contains("-c:a copy -c:a:1 aac -b:a:1 160k -ac:a:1 1 "), "{s}");
+        assert!(!s.contains("-ac 1"), "no global -ac that would touch the copied tracks: {s}");
+        let mut pr = replace();
+        pr.audio.mono = true;
+        let s = build(&pr).unwrap().args.join(" ");
+        assert!(s.contains("-c:a aac -b:a 192k -ac 1"), "{s}");
     }
 }

@@ -336,6 +336,9 @@ pub fn plan(inputs: &[AudioJoinInput], format: AudioFormat, method: AudioJoinMet
     if audio.filter_chain().is_some() {
         reasons.push("gain, compressor, loudness or the limiter is on, and those need a re-encode".to_string());
     }
+    if audio.mono && !inputs.iter().all(|f| f.channels == Some(1)) {
+        reasons.push("Convert to mono is on, and that needs a re-encode".to_string());
+    }
     let blockers = lossless_blockers(inputs, format);
     if !blockers.is_empty() {
         let differ = inputs.iter().skip(1).any(|f| inputs.first().is_some_and(|a| f.codec != a.codec || f.sample_rate != a.sample_rate || f.channels != a.channels));
@@ -422,6 +425,10 @@ fn encoder_args(pl: &JoinPlan, audio: &AudioEncode) -> Vec<String> {
             }
         }
         AudioFormat::Wav => a.push_all(["-c:a", if pl.deep { "pcm_s24le" } else { "pcm_s16le" }]),
+    }
+    // AAC already gets it from aac_args
+    if audio.mono && !matches!(pl.format, AudioFormat::M4a | AudioFormat::Mka | AudioFormat::Same) {
+        a.push_all(["-ac", "1"]);
     }
     a
 }

@@ -245,6 +245,8 @@ impl Mode for JoinAudioMode {
             } else if show_rate {
                 bitrate_ui(ui, "Bitrate", &mut self.st.audio.bitrate_k);
             }
+            // never greyed out: ticking it makes a lossless join re-encode (unless every file is mono already)
+            crate::ui::common::mono_row(ui, &mut self.st.audio, true);
             audio_filters_ui(ui, "joinaudio", &mut self.st.audio);
         });
 

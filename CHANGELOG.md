@@ -6,6 +6,8 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+- **Convert to mono:** a **Convert to mono** box in the Audio section mixes every audio channel down to one (FFmpeg `-ac 1`). It is in every preset that uses the shared audio options: Re-encode video (and the Archive presets), Batch re-encode folder, Join / stitch files (Re-encode method), Frameserver, Custom pipeline, MP4 from still image, Create Slideshow, Add Watermark, Add or Replace Audio Track and Join audio files. It is off by default, so existing presets and commands stay as they were. When the audio is copied unchanged (Passthrough copies audio, Audio codec **Keep original audio**, or Custom pipeline **Copy all tracks**), the box is greyed out. In Add or Replace Audio Track with **Keep the original audio tracks**, only the new track becomes mono; the original tracks are copied as they are.
+
 ## 1.5.0-test2 (2026-12-11)
 
 Second private test build of the next version. Not a public release. New since 1.5.0-test1: one Add or Replace Audio Track preset, the same file box everywhere, and Crop in its own window with saved crops. The user guide, README and screenshots are updated to match.

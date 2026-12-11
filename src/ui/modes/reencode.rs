@@ -204,6 +204,9 @@ impl Mode for ReencodeMode {
             crate::ui::picture::crop_window(cx, "m1", &mut st.picture.crop, &pic_srcs, &mut self.pic);
         }
 
+        if !st.passthrough.encodes_audio() {
+            crate::ui::common::audio_copied_ui(ui, "m1a", &mut st.audio);
+        }
         if st.passthrough.encodes_audio() {
             section(ui, "Audio");
             egui::Grid::new("m1a").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {

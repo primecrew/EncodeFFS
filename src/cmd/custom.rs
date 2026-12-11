@@ -364,6 +364,10 @@ pub fn build(pr: &CustomParams) -> Result<BuiltCommand, String> {
             let n = pr.audio_count;
             a.push_all(["-map".to_string(), "0:a?".to_string(), "-map".to_string(), format!("{}:a:0", audio_idx.unwrap())]);
             a.push_all(["-c:a".to_string(), "copy".to_string(), format!("-c:a:{n}"), "aac".to_string(), format!("-b:a:{n}"), format!("{}k", pr.audio_encode.bitrate_k)]);
+            if pr.audio_encode.mono {
+                // only the added track: the original tracks are copied as they are
+                a.push_all([format!("-ac:a:{n}"), "1".to_string()]);
+            }
             if let Some(c) = &chain {
                 a.push_all([format!("-filter:a:{n}"), c.clone()]);
             }

@@ -790,10 +790,31 @@ pub fn bitrate_ui_ex(ui: &mut Ui, label: &str, k: &mut u32, choices: &[u32], ran
     ui.end_row();
 }
 
-/// Bitrate + gain + compressor rows.
+/// Bitrate + convert to mono + gain + compressor rows.
 pub fn audio_encode_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
     bitrate_ui(ui, "AAC bitrate", &mut a.bitrate_k);
+    mono_row(ui, a, true);
     audio_filters_ui(ui, id, a);
+}
+
+pub const MONO_TIP: &str = "Mix all audio channels down to one mono channel (-ac 1).";
+
+/// "Channels  [ ] Convert to mono". `enabled` is false when the audio is copied (passthrough), so the box is greyed out.
+pub fn mono_row(ui: &mut Ui, a: &mut AudioEncode, enabled: bool) {
+    row_label_tip(ui, "Channels", MONO_TIP);
+    ui.horizontal(|ui| {
+        let r = hover_tip(ui.add_enabled(enabled, egui::Checkbox::new(&mut a.mono, "Convert to mono")), MONO_TIP);
+        if !enabled {
+            r.on_disabled_hover_text("Not available while the audio is copied unchanged.");
+        }
+    });
+    ui.end_row();
+}
+
+/// The Audio section when the audio is copied (passthrough): only the greyed-out Convert to mono box.
+pub fn audio_copied_ui(ui: &mut Ui, id: &str, a: &mut AudioEncode) {
+    section(ui, "Audio");
+    egui::Grid::new((id, "audio_copied")).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| mono_row(ui, a, false));
 }
 
 /// Whether any advanced audio processing is turned on (for the collapsed-section hint).

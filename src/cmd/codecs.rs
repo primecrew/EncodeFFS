@@ -261,8 +261,10 @@ pub fn audio_args(au: &AudioEncode) -> Vec<String> {
         AudioCodec::Aac => au.aac_args(),
         AudioCodec::Ac3 => {
             let mut a: Vec<String> = vec!["-c:a".into(), "ac3".into(), "-b:a".into(), format!("{}k", au.ac3_bitrate_k)];
-            // AC3 holds at most 5.1: downmix 7.1 etc. (5.1 and less pass unchanged)
-            if au.source_channels.is_some_and(|c| c > 6) {
+            if au.mono {
+                a.push_all(["-ac", "1"]);
+            } else if au.source_channels.is_some_and(|c| c > 6) {
+                // AC3 holds at most 5.1: downmix 7.1 etc. (5.1 and less pass unchanged)
                 a.push_all(["-ac", "6"]);
             }
             a
@@ -887,6 +889,18 @@ mod tests {
         let au = AudioEncode { codec: AudioCodec::Ac3, ..Default::default() };
         assert_eq!(needed_encoders(Some(&v), Some(&au)), ["libsvtav1", "ac3"]);
         assert!(needed_encoders(Some(&VideoEncode::default()), Some(&AudioEncode::default())).is_empty());
+    }
+
+    #[test]
+    fn convert_to_mono_for_every_encoded_audio_codec() {
+        let aac = AudioEncode { mono: true, ..Default::default() };
+        assert_eq!(s(&audio_args(&aac)), "-c:a aac -b:a 192k -ac 1");
+        let mut ac3 = AudioEncode { codec: AudioCodec::Ac3, mono: true, source_channels: Some(8), ..Default::default() };
+        assert_eq!(s(&audio_args(&ac3)), "-c:a ac3 -b:a 448k -ac 1", "mono wins over the 5.1 downmix");
+        ac3.mono = false;
+        assert_eq!(s(&audio_args(&ac3)), "-c:a ac3 -b:a 448k -ac 6");
+        let copy = AudioEncode { codec: AudioCodec::Copy, mono: true, ..Default::default() };
+        assert_eq!(s(&audio_args(&copy)), "-c:a copy", "copied audio is never changed");
     }
 }
 

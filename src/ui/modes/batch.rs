@@ -223,6 +223,9 @@ impl Mode for BatchMode {
         } else if any_interlaced {
             warn(ui, "Interlaced video detected, but video passthrough is selected, so no deinterlacing will be applied.");
         }
+        if !bs.passthrough.encodes_audio() {
+            crate::ui::common::audio_copied_ui(ui, "m7a", &mut bs.audio);
+        }
         if bs.passthrough.encodes_audio() {
             section(ui, "Audio");
             egui::Grid::new("m7a").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {

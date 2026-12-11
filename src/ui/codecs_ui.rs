@@ -429,16 +429,21 @@ pub fn audio_codec_ui_ex(ui: &mut Ui, id: &str, a: &mut AudioEncode, allow_copy:
         AudioCodec::Aac => {
             bitrate_ui(ui, "AAC bitrate", &mut a.bitrate_k);
             if show_filters {
+                crate::ui::common::mono_row(ui, a, true);
                 audio_filters_ui(ui, id, a);
             }
         }
         AudioCodec::Ac3 => {
             bitrate_ui_ex(ui, "AC3 bitrate", &mut a.ac3_bitrate_k, &AC3_BITRATES, 96..=640);
             if show_filters {
+                crate::ui::common::mono_row(ui, a, true);
                 audio_filters_ui(ui, id, a);
             }
         }
         AudioCodec::Copy => {
+            if show_filters {
+                crate::ui::common::mono_row(ui, a, false);
+            }
             // Keep this warning outside Advanced audio so it stays visible when that section is collapsed.
             if show_filters && a.filter_chain().is_some() {
                 let c = ffenc::cmd::conflicts::copy_ignores_filters();

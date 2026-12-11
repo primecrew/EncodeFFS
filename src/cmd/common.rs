@@ -381,10 +381,13 @@ pub struct AudioEncode {
     /// First audio stream sample rate (from ffprobe; not saved). Used for loudnorm aresample.
     #[serde(skip)]
     pub source_sample_rate: Option<u32>,
+    /// Mix every channel down to one mono channel (`-ac 1`). Off by default; missing in older presets = off.
+    #[serde(default)]
+    pub mono: bool,
 }
 impl Default for AudioEncode {
     fn default() -> Self {
-        AudioEncode { bitrate_k: 192, gain_db: 0.0, compressor: CompressorPreset::None, advanced: CompressorParams::default(), loudness: Default::default(), limiter: Default::default(), codec: Default::default(), ac3_bitrate_k: 448, source_channels: None, source_sample_rate: None }
+        AudioEncode { bitrate_k: 192, gain_db: 0.0, compressor: CompressorPreset::None, advanced: CompressorParams::default(), loudness: Default::default(), limiter: Default::default(), codec: Default::default(), ac3_bitrate_k: 448, source_channels: None, source_sample_rate: None, mono: false }
     }
 }
 
@@ -469,7 +472,11 @@ impl AudioEncode {
 
     /// `-c:a aac -b:a Nk`
     pub fn aac_args(&self) -> Vec<String> {
-        vec!["-c:a".into(), "aac".into(), "-b:a".into(), format!("{}k", self.bitrate_k)]
+        let mut a: Vec<String> = vec!["-c:a".into(), "aac".into(), "-b:a".into(), format!("{}k", self.bitrate_k)];
+        if self.mono {
+            a.push_all(["-ac", "1"]);
+        }
+        a
     }
 }
 
@@ -844,5 +851,17 @@ mod tests {
         assert!(Passthrough::Audio.encodes_video() && !Passthrough::Audio.encodes_audio());
         assert!(!Passthrough::Video.encodes_video() && Passthrough::Video.encodes_audio());
         assert!(!Passthrough::Both.encodes_video() && !Passthrough::Both.encodes_audio());
+    }
+
+    #[test]
+    fn convert_to_mono_adds_ac_1_only_when_on() {
+        let off = AudioEncode::default();
+        assert!(!off.mono);
+        assert_eq!(off.aac_args(), vec!["-c:a", "aac", "-b:a", "192k"]);
+        let on = AudioEncode { mono: true, ..Default::default() };
+        assert_eq!(on.aac_args(), vec!["-c:a", "aac", "-b:a", "192k", "-ac", "1"]);
+        // older presets without the field load with mono off
+        let old: AudioEncode = serde_json::from_str(r#"{"bitrate_k":160}"#).unwrap();
+        assert!(!old.mono);
     }
 }

@@ -281,6 +281,8 @@ impl Mode for CustomMode {
             }
             if o.audio.encodes() {
                 audio_encode_ui(ui, "cu_ae", &mut o.audio_encode);
+            } else if o.audio == AudioAction::Copy {
+                crate::ui::common::mono_row(ui, &mut o.audio_encode, false);
             }
         });
         if o.audio == AudioAction::Replace {
