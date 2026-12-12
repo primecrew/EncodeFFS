@@ -6,6 +6,8 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+## 1.5.1 (2026-12-12)
+
 - **Icon credit:** Help › About, the README, the COPYRIGHT file and the user guide now credit the app icon to Paul Davey (Mattahan) and the GANT icon collection, used with permission.
 
 ## 1.5.0 (2026-12-11)
