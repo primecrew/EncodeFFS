@@ -401,6 +401,7 @@ fn show_about(ctx: &egui::Context) {
         ui.label(format!("Build: {} {}", std::env::consts::OS, std::env::consts::ARCH));
         ui.label("Licensed under GPL v3");
         ui.hyperlink_to("Encode FFS on GitHub", ffenc::PROJECT_URL);
+        common::about_icon_credit(ui);
     });
 }
 

@@ -6,6 +6,8 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+- **Icon credit:** Help › About, the README, the COPYRIGHT file and the user guide now credit the app icon to Paul Davey (Mattahan) and the GANT icon collection, used with permission.
+
 ## 1.5.0 (2026-12-11)
 
 Preset folders and Favorites, one Add or Replace Audio Track preset, the same file box everywhere, Crop in its own window with draggable edges and saved crops, Convert to mono, and a refreshed user guide.

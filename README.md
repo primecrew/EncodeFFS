@@ -718,6 +718,10 @@ Usually not needed: a Custom pipeline preset covers most new workflows. For a ne
 3. Register it in `all_modes()` in `src/ui/modes/mod.rs`; optionally add a factory preset to `BUILTINS` in `src/presets.rs`.
 4. Optionally add a case to `tests/integration_ffmpeg.rs`.
 
+## Credits
+
+App icon from the GANT icon collection by Paul Davey (Mattahan), [mattahan.com](https://mattahan.com), used with permission.
+
 ## License
 
 Copyright (C) 2026 PrimeCrew Software. Licensed under the GNU General Public License v3.0 or later. See LICENSE.

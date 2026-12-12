@@ -13,6 +13,16 @@ use ffenc::util::fmt_hms;
 
 use super::option_tips;
 
+/// About dialog: the approved credit for the app icon, right under "Encode FFS on GitHub".
+pub fn about_icon_credit(ui: &mut Ui) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.label("App icon from the GANT icon collection by Paul Davey (Mattahan), ");
+        ui.hyperlink_to("mattahan.com", "https://mattahan.com");
+        ui.label(", used with permission.");
+    });
+}
+
 /// Result of a closure run on a background thread.
 pub struct Bg<T> {
     rx: Receiver<T>,
