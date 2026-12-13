@@ -328,7 +328,7 @@ impl Mode for JoinAudioMode {
 
 
 /// CBR / VBR choice for an MP3 re-encode, plus the matching bitrate or quality row.
-fn mp3_rate_ui(ui: &mut egui::Ui, id: &str, bitrate_k: &mut u32, mp3: &mut Mp3Settings) {
+pub(super) fn mp3_rate_ui(ui: &mut egui::Ui, id: &str, bitrate_k: &mut u32, mp3: &mut Mp3Settings) {
     ui.horizontal(|ui| {
         row_label_tip(ui, "MP3 encoding", option_tips::MP3_ENCODING);
         mp3_help_button(ui, id);
@@ -357,7 +357,7 @@ fn mp3_rate_ui(ui: &mut egui::Ui, id: &str, bitrate_k: &mut u32, mp3: &mut Mp3Se
 }
 
 /// Clickable (?) next to the MP3 CBR / VBR choice; opens a short pop-up. Never changes the value.
-fn mp3_help_button(ui: &mut egui::Ui, id: &str) {
+pub(super) fn mp3_help_button(ui: &mut egui::Ui, id: &str) {
     let open_id = ui.id().with(("mp3_help", id));
     let r = ui.add(egui::Button::new("(?)").small()).on_hover_text("What constant bitrate and VBR quality mean");
     if r.clicked() {

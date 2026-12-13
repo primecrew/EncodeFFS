@@ -422,6 +422,41 @@ pub fn section(ui: &mut Ui, title: &str) {
     ui.separator();
 }
 
+/// A small clickable (?) that opens a pop-up window with `text` (paragraphs split by a blank line).
+/// Never changes a value. `guide_var` is an environment variable that opens it for the guide's
+/// screenshots (FFENC_GUIDE_*=1).
+pub fn help_button(ui: &mut Ui, id: &str, title: &str, hover: &str, text: &str, guide_var: &str) {
+    let open_id = ui.id().with(("help_popup", id));
+    let r = ui.add(egui::Button::new("(?)").small()).on_hover_text(hover);
+    if r.clicked() {
+        let now = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+        ui.data_mut(|d| d.insert_temp(open_id, !now));
+    }
+    let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+    if !guide_var.is_empty() && std::env::var(guide_var).ok().as_deref() == Some("1") {
+        open = true;
+    }
+    if open {
+        egui::Window::new(title)
+            .id(open_id)
+            .collapsible(false)
+            .resizable(false)
+            .pivot(egui::Align2::LEFT_TOP)
+            .default_pos(r.rect.right_top() + egui::vec2(8.0, 0.0))
+            .open(&mut open)
+            .show(ui.ctx(), |ui| {
+                ui.set_max_width(460.0);
+                for (i, para) in text.split("\n\n").enumerate() {
+                    if i > 0 {
+                        ui.add_space(6.0);
+                    }
+                    ui.label(para);
+                }
+            });
+        ui.data_mut(|d| d.insert_temp(open_id, open));
+    }
+}
+
 /// Heading that is safe to use as the first cell of a 2-column Grid row (no `add_space` / separator).
 pub fn grid_section(ui: &mut Ui, title: &str) {
     ui.label(RichText::new(title).strong());

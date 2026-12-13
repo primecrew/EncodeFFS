@@ -8,7 +8,7 @@ Everything in the list on the left is a **preset**: a named set of options for o
 
 ## Default Presets and User Presets
 
-- **Default Presets** come with the app (20 of them), sorted into folders, each A to Z. They show a padlock and "Built-in, read-only". An update to the app can refresh them.
+- **Default Presets** come with the app (21 of them), sorted into folders, each A to Z. They show a padlock and "Built-in, read-only". An update to the app can refresh them.
 - **Favorites** sits at the top of the list once you pin a preset (see **Pin** below).
 - **User Presets** are the ones you make. They are fully yours: save, rename, delete.
 
@@ -16,7 +16,7 @@ Everything in the list on the left is a **preset**: a named set of options for o
 |--------|-----------------------|
 | Video | Batch re-encode folder, Frameserver (AviSynth script), Re-encode video |
 | Archive codecs | Archive – AV1 10-bit (camera / game footage), Archive – HEVC 10-bit (camera / game footage) |
-| Audio | Add or Replace Audio Track, Extract audio to WAV, Join audio files, Mix audio tracks to one (MKV) |
+| Audio | Add or Replace Audio Track, Convert audio, Extract audio to WAV, Join audio files, Mix audio tracks to one (MKV) |
 | Create | Add Watermark, Create Slideshow, MP4 from still image |
 | Utility | Add chapters (no re-encode), Audio & subtitles, Copy subtitle tracks, Custom pipeline, Join / stitch files, Remux |
 

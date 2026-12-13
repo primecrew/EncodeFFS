@@ -10,6 +10,7 @@ use ffenc::ffmpeg::runner::JobSpec;
 use ffenc::settings::Settings;
 
 pub mod batch;
+pub mod audio_convert;
 pub mod audio_track;
 pub mod custom;
 pub mod extract;
@@ -179,6 +180,7 @@ pub fn all_modes() -> Vec<Box<dyn Mode>> {
         Box::new(remux::RemuxMode::default()),
         Box::new(join::JoinMode::default()),
         Box::new(join_audio::JoinAudioMode::default()),
+        Box::new(audio_convert::AudioConvertMode::default()),
         Box::new(watermark::WatermarkMode::default()),
         Box::new(frameserve::FrameserveMode::default()),
         Box::new(custom::CustomMode::default()),

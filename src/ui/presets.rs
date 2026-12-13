@@ -1848,10 +1848,10 @@ mod tests {
         let f = |n: &str| names_in(&pu, &def.folders.iter().find(|f| f.name == n).unwrap().items);
         assert_eq!(f("Video"), ["Batch re-encode folder", "Frameserver (AviSynth script)", "Re-encode video"]);
         assert_eq!(f("Archive codecs"), ["Archive – AV1 10-bit (camera footage)", "Archive – AV1 10-bit (game footage)", "Archive – HEVC 10-bit (camera footage)", "Archive – HEVC 10-bit (game footage)"]);
-        assert_eq!(f("Audio"), ["Add or Replace Audio Track", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)"]);
+        assert_eq!(f("Audio"), ["Add or Replace Audio Track", "Convert audio", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)"]);
         assert_eq!(f("Create"), ["Add Watermark", "Create Slideshow", "MP4 from still image"]);
         assert_eq!(f("Utility"), ["Add chapters (no re-encode)", "Audio & subtitles", "Copy subtitle tracks", "Custom pipeline", "Join / stitch files", "Remux"]);
-        assert_eq!(def.count(), 20);
+        assert_eq!(def.count(), 21);
         assert!(blocks[1].is_empty());
         assert_eq!(blocks[1].empty_hint, Some(USER_PRESETS_HINT));
     }

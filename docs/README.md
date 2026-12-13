@@ -7,7 +7,7 @@ Encode FFS is a Windows front end for FFmpeg from PrimeCrew Software. You pick a
 ## Contents
 
 1. [Getting started](getting-started.md): install, find FFmpeg, the main window, your first encode
-2. [Single-file presets](single-file-presets.md): file boxes; Re-encode, crop and saved crops, Audio & subtitles, Add or Replace Audio Track, Join, Join audio files, still image, watermark and more; the output folder and Recent list; the Chapter creator and Chapter wizard
+2. [Single-file presets](single-file-presets.md): file boxes; Re-encode, crop and saved crops, Audio & subtitles, Add or Replace Audio Track, Join, Join audio files, Convert audio, still image, watermark and more; the output folder and Recent list; the Chapter creator and Chapter wizard
 3. [Batch re-encode](batch.md): re-encode every video in a folder
 4. [Remux](remux.md): change the container without re-encoding
 5. [Frameserver](frameserver.md): encode straight from your editor with DebugMode FrameServer and AviSynth+ ([installing them](frameserver.md#installing-the-frameserving-tools))

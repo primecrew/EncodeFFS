@@ -10,7 +10,7 @@ Every place where a preset takes a file looks and works the same:
 
 - **One file** (Input video, New audio, Subtitle source, the watermark image and so on): a box with the file's path, **Browse…** and **Clear**. You can type or paste a path too. After the file is read, a green line under the path shows its length, size and tracks (or a red line if it can't be read). A new file you drop or pick replaces the old one.
 - **When a preset has two or more file boxes**, drop a file on the box you want and it goes there. For example, in **Copy subtitle tracks** a video dropped on **Destination video** goes to Destination video. Drop anywhere else on the window and the file goes where its type fits.
-- **Several files** (Join / stitch files, Join audio files, Add Watermark): one list with **Add files…**, **Add folder…** and **Clear**.
+- **Several files** (Join / stitch files, Join audio files, Convert audio, Add Watermark): one list with **Add files…**, **Add folder…** and **Clear**.
 - **A folder** (Batch re-encode folder, Remux, Custom pipeline in folder mode): the same box with **Browse…** and a **Recent** drop-down of folders you used lately.
 
 ## Re-encode video
@@ -135,6 +135,26 @@ Joins several audio files into one, top to bottom: WAV, MP3, FLAC, M4A, AAC, Opu
 - Only the first audio track of each file is used. A picture stored in a file (cover art) is not carried over.
 - FFmpeg reads AMR itself. The app never writes AMR, so an AMR file is always an input, never the result.
 - The length of an `.amr` file is estimated from its size, so chapter times for AMR files can be off by a fraction of a second.
+
+## Convert audio
+
+Converts audio files to another format, one file after another: WAV, MP3, FLAC, M4A, AAC, Opus, OGG, MKA, AC3 and WMA go in, and MP3, FLAC, WAV, AAC (M4A), Opus or Ogg Vorbis come out. Use it to shrink a folder of WAV files to MP3, to turn MP3 files into a lossless-looking FLAC archive, or to make an Opus copy for a phone. Every file becomes its own job, so a failed file never stops the rest.
+
+- Add files by dropping them, **Add files…** or **Add folder…**. Each row shows the file's length, codec, sample rate and channels. Only the first audio track of a file is converted; if a file has more, a note says so.
+- **Output format** has a **(?)** next to it that explains each format in plain words:
+  - **MP3** plays everywhere. Choose **Constant bitrate (CBR)** (a fixed bitrate, 192 kbps by default, up to 320) or **Variable bitrate (VBR) quality** (V0 best, about 245 kbps average, through V9 smallest; V2, about 190 kbps, is a good choice). It is the same choice as in Join audio files, with the same **(?)**.
+  - **FLAC (lossless)** keeps every detail and is about half the size of WAV. **Compression** 0 to 8 only changes the file size and the time it takes; the sound is identical. The default is 5.
+  - **WAV (uncompressed)** is **16-bit** (CD quality, the default) or **24-bit**.
+  - **AAC (M4A)** is a bitrate of 128, 160, 192 (default), 256 or 320 kbps.
+  - **Opus** is a bitrate of 64, 96, 128 (default), 160, 192 or 256 kbps. It is very good for its size and is the usual choice for voice.
+  - **Ogg Vorbis** is a quality from q3 to q10 (default q6, about 192 kbps).
+- **Channels** are kept as they are. Tick **Convert to mono** to mix everything down to one channel.
+- **Tags and cover art:** title, artist, album, track number, year, genre and comment are copied to the new file (a **(?)** explains this). A cover picture is copied too when the new format can hold one: MP3, FLAC and M4A. WAV, Opus and Ogg Vorbis files are written without the picture, and the form says so before you run. MP3 files are written with ID3v2.3 tags, which every player and car stereo reads.
+- **Advanced audio** is the same section as in the other presets: gain, compressor, loudness normalisation and the peak limiter. They change the sound of every converted file.
+- **Output:** the default is **(same as source folder)**: each converted file is saved next to its original. Or pick a folder with **Browse…** or the **Recent** list. **Name suffix** (empty by default) is added to each name, for example `_mp3`.
+- **Your files are never overwritten.** If a result would have the same name as its source (for example an MP3 converted to MP3 in the same folder with no suffix), it is saved as `name_converted.mp3` instead, and a note under the list says so. Two files that would get the same name get `_2`, `_3` and so on.
+- Converting from MP3, AAC, Opus, OGG or another lossy format to a lossy format compresses the sound a second time, which can lose a little quality. An amber note says so; nothing is blocked. For the best result start from WAV or FLAC.
+- If the FFmpeg in use has no encoder for the chosen format (libmp3lame, libopus or libvorbis), an amber warning says so before you run. You can pick another format or use the app's own FFmpeg.
 
 ## Add or Replace Audio Track
 

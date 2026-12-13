@@ -6,6 +6,8 @@ Create Slideshow is part of this stable build (the old **Slideshow** branch is a
 
 ## Unreleased
 
+- **Convert audio:** a new built-in preset in the Audio folder that converts audio files (WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA) to MP3, FLAC, WAV, AAC (M4A), Opus or Ogg Vorbis, one file after another. MP3 has the same **Constant bitrate (CBR)** or **Variable bitrate (VBR) quality** choice as Join audio files; FLAC has a compression level, WAV is 16 or 24-bit, and AAC, Opus and Ogg Vorbis have a bitrate or quality list. **(?)** buttons next to **Output format**, the MP3 choice and **Tags and cover art** explain each option in plain words. Titles, artist, album and the other tags are copied, and cover art is kept in MP3, FLAC and M4A files (MP3 tags are written as ID3v2.3). **Convert to mono** and the **Advanced audio** options (gain, compressor, loudness, limiter) are there too. Results go next to the originals by default, with an optional **Name suffix**, and a file is never overwritten: a result with its source's name is saved as `name_converted`. Converting one lossy format to another shows a warning, never a block. Existing preset lists pick the new preset up on their own, and the list now has 21 built-in presets.
+
 ## 1.5.1 (2026-12-12)
 
 - **Icon credit:** Help › About, the README, the COPYRIGHT file and the user guide now credit the app icon to Paul Davey (Mattahan) and the GANT icon collection, used with permission.

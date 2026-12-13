@@ -22,6 +22,7 @@ pub mod remux;      // mode 9
 pub mod custom;     // composable "custom" preset type
 pub mod join;       // join / stitch files
 pub mod audio_join; // join audio files (audio-only join)
+pub mod audio_convert; // convert audio files (MP3, FLAC, WAV, AAC, Opus, Ogg Vorbis), one job per file
 pub mod tracks;     // audio & subtitles tool (0.4)
 pub mod frameserve; // AviSynth frameserving (0.5)
 pub mod slideshow;  // Create Slideshow (slideshow branch)

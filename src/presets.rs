@@ -107,6 +107,7 @@ pub const BUILTINS: &[(&str, &str, &str, &str)] = &[
     ("builtin-remux", "remux", "Remux", "Stream-copy into MKV, MP4, MOV, WebM or TS (never overwrites)."),
     ("builtin-join", "join", "Join / stitch files", "Concatenate several videos into one – lossless when they match, or re-encoded – with a chapter per file."),
     ("builtin-join-audio", "join_audio", "Join audio files", "Join several audio files (WAV, MP3, FLAC, M4A, Opus, phone voice notes such as AMR) into one – lossless when they match, otherwise re-encoded – with gain, loudness and a limiter."),
+    ("builtin-audio-convert", "audio_convert", "Convert audio", "Convert audio files to MP3, FLAC, WAV, AAC (M4A), Opus or Ogg Vorbis, one file after another. Tags and cover art are kept (MP3, FLAC, M4A); optional mono, gain, loudness and a limiter."),
     ("builtin-watermark", "watermark", "Add Watermark", "Put an image (logo, name) on one or more videos: drag it into place, resize it, set the opacity. Full video and audio choices; audio is copied as-is by default."),
     ("builtin-frameserve", "frameserve", "Frameserver (AviSynth script)", "Encode straight from your editor through DebugMode FrameServer: pick the signpost .avi, the app writes the AviSynth script (ConvertToYUV420 by default) and encodes it with H.264 + AAC by default (or HEVC / AV1 and AC3 / copy)."),
     ("builtin-custom", "custom", "Custom pipeline", "Build your own: video / audio / subtitle actions, trim, chapters, container, extra ffmpeg args."),
@@ -134,7 +135,7 @@ pub fn default_category(id: &str) -> &'static str {
     match id {
         "builtin-reencode" | "builtin-batch" | "builtin-frameserve" => FOLDER_VIDEO,
         "builtin-hevc-game" | "builtin-hevc-camera" | "builtin-av1-game" | "builtin-av1-camera" => EXPERIMENTAL_GROUP,
-        "builtin-join-audio" | "builtin-extract" | "builtin-audio-track" | "builtin-mix" => FOLDER_AUDIO,
+        "builtin-join-audio" | "builtin-audio-convert" | "builtin-extract" | "builtin-audio-track" | "builtin-mix" => FOLDER_AUDIO,
         "builtin-slideshow" | "builtin-still" | "builtin-watermark" => FOLDER_CREATE,
         "builtin-remux" | "builtin-join" | "builtin-addchapters" | "builtin-tracks" | "builtin-subs" | "builtin-custom" => FOLDER_UTILITY,
         _ => "",
@@ -942,7 +943,7 @@ mod tests {
         };
         assert_eq!(folder("Video"), ["Batch re-encode folder", "Frameserver (AviSynth script)", "Re-encode video"]);
         assert_eq!(folder(EXPERIMENTAL_GROUP).len(), 4);
-        assert_eq!(folder("Audio"), ["Add or Replace Audio Track", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)"]);
+        assert_eq!(folder("Audio"), ["Add or Replace Audio Track", "Convert audio", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)"]);
         assert_eq!(folder("Create"), ["Add Watermark", "Create Slideshow", "MP4 from still image"]);
         assert_eq!(folder("Utility"), ["Add chapters (no re-encode)", "Audio & subtitles", "Copy subtitle tracks", "Custom pipeline", "Join / stitch files", "Remux"]);
         assert!(factory_all().iter().all(|p| !p.category.is_empty()), "every built-in starts in a folder");
@@ -1024,6 +1025,52 @@ mod tests {
         let mut again = l.clone();
         assert!(apply_default_categories(&mut again, CATEGORY_DEFAULTS_VERSION).is_empty());
         assert!(apply_default_categories(&mut again, 0).is_empty(), "nothing left to change");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn convert_audio_appears_in_the_audio_folder_of_an_existing_1_5_1_file() {
+        // the preset is a built-in of every fresh install
+        let f = factory("builtin-audio-convert").unwrap();
+        assert_eq!((f.kind.as_str(), f.name.as_str(), f.category.as_str()), ("audio_convert", "Convert audio", "Audio"));
+        assert_eq!(BUILTINS.len(), 21);
+        // a presets file saved by 1.5.0 / 1.5.1: current folders marker, no Convert audio, a favorite and a folder of the user's own
+        let dir = tmp();
+        let mut list: Vec<Preset> = factory_all().into_iter().filter(|p| p.id != "builtin-audio-convert").collect();
+        list.iter_mut().find(|p| p.id == "builtin-remux").unwrap().pinned = true;
+        list.iter_mut().find(|p| p.id == "builtin-mix").unwrap().category = "My audio".into();
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("presets.json");
+        // saved the way 1.5.1 did: it had never heard of Convert audio
+        let write_old = |list: &[Preset]| {
+            let mut v: Value = serde_json::from_str(&to_json(list)).unwrap();
+            v["known_builtins"].as_array_mut().unwrap().retain(|k| k != "builtin-audio-convert");
+            std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        };
+        write_old(&list);
+        let before = std::fs::read_to_string(&path).unwrap();
+        assert!(before.contains("category_defaults") && !before.contains("builtin-audio-convert"));
+        let (l, _) = load_from_with(&path, &differs_raw);
+        let c = l.iter().find(|p| p.id == "builtin-audio-convert").expect("added by enforce_builtins");
+        assert!(!c.hidden, "a new built-in is visible, not hidden like a deleted one");
+        assert_eq!((c.category.as_str(), c.kind.as_str(), c.name.as_str()), ("Audio", "audio_convert", "Convert audio"));
+        assert!(c.is_builtin() && !c.pinned);
+        assert_eq!(l.len(), 21);
+        // nothing else moved
+        assert!(l.iter().find(|p| p.id == "builtin-remux").unwrap().pinned);
+        assert_eq!(l.iter().find(|p| p.id == "builtin-mix").unwrap().category, "My audio");
+        assert_eq!(l.iter().find(|p| p.id == "builtin-join-audio").unwrap().category, "Audio");
+        // and it stays once saved (deleting it later is respected as for every built-in)
+        save_to(&path, &l).unwrap();
+        let (l2, _) = load_from_with(&path, &differs_raw);
+        assert!(l2.iter().any(|p| p.id == "builtin-audio-convert" && !p.hidden));
+        // a user preset called "Convert audio" is renamed, never replaces the built-in
+        let mut with_mine = list.clone();
+        with_mine.push(mine("u1", "Convert audio", "audio_convert", Value::Null));
+        write_old(&with_mine);
+        let (l3, notes) = load_from_with(&path, &differs_raw);
+        assert!(notes.iter().any(|n| n.contains("Convert audio")), "{notes:?}");
+        assert_eq!(l3.iter().filter(|p| p.name == "Convert audio").count(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

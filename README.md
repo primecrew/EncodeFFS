@@ -93,6 +93,7 @@ note says "Added to …" or that nothing in the drop fits that preset.
 - **Folder presets** (Batch re-encode, Remux, Custom pipeline in batch mode) use the dropped folder (or the folder of a
   dropped file).
 - **Join / stitch files** takes every video in the drop (folders expanded), sorted naturally, duplicates ignored.
+- **Convert audio** takes every audio file in the drop (folders expanded; the usual audio types: WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA), sorted naturally, duplicates ignored.
 - **Join audio files** takes every audio file in the drop (folders expanded; WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA, AIFF and the phone
   voice-note types AMR, AWB, 3GA, 3GP/3G2 and CAF), sorted naturally, duplicates ignored. Those extra types are accepted only there.
 - **Video files:** the usual containers FFmpeg can read are accepted, including MP4, MKV, MOV, AVI, FLV, WebM, MPEG/TS, WMV, VOB, 3GP, OGV, RM, MXF and others, plus AviSynth and VapourSynth scripts (`.avs`, `.vpy`). The file picker lists them under **Video files**, with **All files (*.*)** as well. If you drop or open a file whose extension isn't in that list (and isn't a known audio, image or subtitle type), it is still added, with a note that FFmpeg will check the file. Folder scans (and dropping a folder on a folder-based preset) only list the usual video extensions. Remux does not take AviSynth or VapourSynth scripts. The Frameserver preset still takes only the DebugMode signpost `.avi`.
@@ -118,6 +119,28 @@ Built-in preset (type "Join / stitch files", editable like any other) that joins
   the probed durations, accumulated in milliseconds; written with the same FFMETADATA1 writer as the chapter creator.
 - Output: folder, name (auto `<first file><suffix>.<container>`, suffix `_joined`), container mp4 / mkv / mov,
   faststart.
+
+## Convert audio
+Built-in preset (type "Convert audio", folder Audio) that converts each audio file in a list to another format. One FFmpeg job
+per file, in a group, so one bad file does not stop the others. Code: `src/cmd/audio_convert.rs` (command builder) and
+`src/ui/modes/audio_convert.rs` (form).
+- **Inputs:** `ANY_AUDIO_EXTS` (WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA). Only the first audio track is used
+  (`-map 0:a:0`); a note appears when a file has more.
+- **Output formats:** MP3 (`libmp3lame`; reuses Join audio files' CBR / VBR V0–V9 model, CBR up to 320, and always
+  `-id3v2_version 3`), FLAC (`-compression_level 0–8`, default 5; 24-bit sources keep their depth), WAV (`pcm_s16le`, or
+  `pcm_s24le`), AAC `.m4a` (`aac`, 128–320 kbps, default 192), Opus (`libopus`, 64–256 kbps, default 128) and Ogg Vorbis
+  (`libvorbis -q:a 3–10`, default 6). The **(?)** next to **Output format** explains them; the MP3 choice has the same **(?)**
+  as Join audio files.
+- **Channels:** kept by default; **Convert to mono** adds `-ac 1`. **Advanced audio** (gain, compressor, loudness, limiter)
+  is the shared filter chain, with the two-pass loudness measure.
+- **Metadata and cover art:** `-map_metadata 0` always (plus the stream tags, which is where Ogg and Opus keep theirs).
+  A cover picture found by the probe is mapped and copied (`-c:v copy`) for MP3, FLAC and M4A; WAV, Opus and Ogg Vorbis get
+  `-vn`. A file with no cover never gets a picture mapping, so it cannot fail on one.
+- **Output:** folder default is the source folder, plus an optional **Name suffix**. A result that would equal its source
+  (or another file in the batch) is renamed `_converted`, `_converted_2` … (or `_2`, `_3` between two results) and a note says so.
+  The builder refuses to write over its own source.
+- **Warnings (never blocks):** lossy source to lossy format, a cover that the format cannot hold, extra audio tracks, a missing
+  encoder in the FFmpeg in use.
 
 ## Join audio files
 Built-in preset (type "Join audio files") that joins several audio files into one, top to bottom. It is the audio-only
@@ -264,9 +287,9 @@ Re-encode.
 ## Presets
 Everything in the preset panel is a **preset**: a named, saved set of options for an operation **type**.
 
-- Ships with 20 **built-in** presets: Re-encode video, MP4 from still image, **Add or Replace Audio Track**, Extract audio
+- Ships with 21 **built-in** presets: Re-encode video, MP4 from still image, **Add or Replace Audio Track**, Extract audio
   to WAV, Mix audio tracks to one (MKV), Batch re-encode folder, Copy subtitle tracks, Remux, Add Watermark,
-  **Create Slideshow**, **Audio & subtitles**, **Join / stitch files**, **Join audio files**, **Frameserver (AviSynth script)**,
+  **Create Slideshow**, **Audio & subtitles**, **Join / stitch files**, **Join audio files**, **Convert audio**, **Frameserver (AviSynth script)**,
   **Custom pipeline**, **Add chapters (no re-encode)**, and four **Archive** HEVC/AV1 presets. They start in the folders
   Video, Archive codecs, Audio, Create and Utility.
 - **Built-in presets are read-only.** They show a padlock and “Built-in, read-only” (screen readers hear
@@ -310,6 +333,7 @@ Everything in the preset panel is a **preset**: a named, saved set of options fo
 | Remux | Stream copy into MKV, MP4, MOV, WebM or TS (never re-encodes). Never overwrites; files already in the chosen container are skipped. Warns when a video, audio or subtitle track (or attachments) cannot be copied into the chosen container. For MP4, FLAC/Opus/Vorbis/PCM get a note that many players will not play them. MPEG-TS notes that chapters and track names are mostly lost. Optional delete of source only after the output verifies. Older “Remux MKV → MP4” presets still load as Remux with MP4. |
 | **Join / stitch files** | Concatenate several videos: lossless concat demuxer or re-encode with the concat filter, chapter per file (see above). |
 | **Join audio files** | Concatenate several audio files (WAV, MP3, FLAC, M4A, Opus, phone voice notes such as AMR): lossless when they match, otherwise re-encoded; gain, loudness and limiter; chapter per file (see above). |
+| **Convert audio** | Convert audio files to MP3 (CBR or VBR), FLAC, WAV, AAC (M4A), Opus or Ogg Vorbis, one job per file; tags and cover art kept (MP3, FLAC, M4A); optional mono; gain, loudness and limiter; never overwrites the source (see above). |
 | **Audio & subtitles** | Keep/remove/rename/reorder tracks, add commentary or second-language audio, replace audio, add/remove subtitles, extract audio or subtitles (see above). |
 | **Create Slideshow** | Still images → H.264/AAC MP4 by default, with optional HEVC / AV1 / AC3, audio and crossfades (see above). |
 | **Frameserver (AviSynth script)** | DebugMode FrameServer signpost .avi → generated AviSynth script → H.264/AAC (default) or HEVC / AV1, MP4/MKV (see above). |
@@ -702,6 +726,7 @@ Live network tests: `cargo test --lib live -- --ignored` (`FFENC_LIVE=btbn-stabl
 - `src/cmd/frameserve.rs` – AviSynth script generator (quoting, colour/matrix/bit depth/trim/fps/audio) and the encode command; `src/ffmpeg/avisynth.rs` – avisynth demuxer and avisynth.dll (32/64-bit) checks.
 - `src/cmd/join.rs` – join/stitch: concat list writer, compatibility check, chapter-per-file math, both command builders.
 - `src/cmd/audio_join.rs` – Join audio files: lossless-or-re-encode plan, output formats, the lossless and concat-filter command builders.
+- `src/cmd/audio_convert.rs` – Convert audio: per-file command builder for MP3 / FLAC / WAV / AAC / Opus / Ogg Vorbis, cover art and tag passthrough, the never-overwrite-the-source naming.
 - `src/cmdline.rs` – Windows cmd / PowerShell quoting for the copied commands.
 - `assets/` – `icon-source.png` (app artwork), `make_icon.py` → `app.ico` (16–256 px), `app.rc`, manifest.
 - `src/cmd/chapters.rs` – chapter list building, validation, FFMETADATA1 writer/parser, timestamp/list parsing, temp files.

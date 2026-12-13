@@ -306,12 +306,13 @@ pub struct Encoders {
     pub ac3: bool,
     pub libmp3lame: bool,
     pub libopus: bool,
+    pub libvorbis: bool,
 }
 
 impl Encoders {
     pub fn from_list(encoders_output: &str) -> Self {
         let has = |n: &str| crate::ffmpeg::version::has_encoder(encoders_output, n);
-        Encoders { libx265: has("libx265"), libsvtav1: has("libsvtav1"), ac3: has("ac3"), libmp3lame: has("libmp3lame"), libopus: has("libopus") }
+        Encoders { libx265: has("libx265"), libsvtav1: has("libsvtav1"), ac3: has("ac3"), libmp3lame: has("libmp3lame"), libopus: has("libopus"), libvorbis: has("libvorbis") }
     }
     pub fn video(&self, c: VideoCodec) -> bool {
         match c {
@@ -777,7 +778,7 @@ mod tests {
         assert!(!none.ac3, "ac3_fixed is not ac3");
         assert!(!none.libmp3lame && !none.libopus);
         let audio = Encoders::from_list(" A....D libmp3lame           libmp3lame MP3 (MPEG audio layer 3)\n A....D libopus              libopus Opus\n A....D aac                  AAC (Advanced Audio Coding)\n");
-        assert!(audio.libmp3lame && audio.libopus && !audio.ac3);
+        assert!(audio.libmp3lame && audio.libopus && !audio.ac3 && !audio.libvorbis);
     }
 
     #[test]
