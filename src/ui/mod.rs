@@ -2896,6 +2896,11 @@ impl eframe::App for App {
             });
         });
 
+        // a drop handed to a file box that did not take it (it was not drawn in this pass): the preset sorts it
+        if let Some(p) = intake::take_unplaced(ctx) {
+            self.route_paths(ctx, vec![p], false);
+        }
+
         if self.pending_run.is_some() && self.preview.is_none() && self.error.is_none() {
             self.start_preview(ctx);
         }

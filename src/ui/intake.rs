@@ -503,6 +503,18 @@ pub fn claim_drop(ctx: &egui::Context, paths: &[PathBuf]) -> Option<Vec<PathBuf>
     Some(rest)
 }
 
+/// Called by the window after the form was drawn. A file that `claim_drop` handed to a slot but
+/// that no slot took in this pass (the form did not draw that slot) is returned so the window can
+/// route it through the preset's `on_drop` instead of losing the drop.
+pub fn take_unplaced(ctx: &egui::Context) -> Option<PathBuf> {
+    let now = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| {
+        let del = d.get_temp::<Delivery>(delivery_id()).filter(|x| x.pass == now)?;
+        d.remove::<Delivery>(delivery_id());
+        Some(PathBuf::from(del.path))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -617,6 +629,51 @@ mod tests {
         assert_eq!(rest, Some(vec![]));
         assert!(changed);
         assert_eq!(value, wav.to_string_lossy());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A drop claimed for a slot that is then not drawn is handed back, not lost; one the slot took is not.
+    #[test]
+    fn a_claimed_drop_no_slot_took_is_handed_back() {
+        let d = tmp("unplaced");
+        let wav = d.join("note.wav");
+        std::fs::write(&wav, b"x").unwrap();
+        let ctx = egui::Context::default();
+        let mut value = String::new();
+        // pass 1: draw the slot
+        let draw = |ctx: &egui::Context, pointer: Option<Pos2>, drop: Option<&Path>, show_slot: bool, value: &mut String| -> Option<PathBuf> {
+            let mut raw = egui::RawInput::default();
+            if let Some(p) = pointer {
+                raw.events.push(egui::Event::PointerMoved(p));
+            }
+            let mut back = None;
+            let _ = ctx.run(raw, |ctx| {
+                if let Some(p) = drop {
+                    let _ = claim_drop(ctx, &[p.to_path_buf()]);
+                }
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    if show_slot {
+                        egui::Grid::new("g").show(ui, |ui| {
+                            Slot::file("audio", "Audio", "an audio file", "Audio", &["wav"], "").show(ui, value, |_| {});
+                        });
+                    }
+                });
+                back = take_unplaced(ctx);
+            });
+            back
+        };
+        assert!(draw(&ctx, None, None, true, &mut value).is_none());
+        let rect = ctx.data(|d| d.get_temp::<Registry>(registry_id())).unwrap().targets[0].rect;
+        let at = Some(rect.center());
+        draw(&ctx, at, None, true, &mut value);
+        // the slot is drawn: it takes the file, nothing is handed back
+        assert!(draw(&ctx, at, Some(&wav), true, &mut value).is_none());
+        assert_eq!(value, wav.to_string_lossy());
+        // the slot is not drawn in the pass of the drop: the file comes back for on_drop
+        draw(&ctx, at, None, true, &mut value);
+        value.clear();
+        assert_eq!(draw(&ctx, at, Some(&wav), false, &mut value), Some(wav.clone()));
+        assert!(value.is_empty());
         let _ = std::fs::remove_dir_all(d);
     }
 }

@@ -376,3 +376,57 @@ mod source_range_tests {
         assert_eq!(m2.st.source_range, SourceRange::KeepTv);
     }
 }
+
+#[cfg(test)]
+mod drop_tests {
+    use super::*;
+
+    /// A video dropped on the window ends up in the Input field, with and without the pointer over it
+    /// (claim_drop first, then on_drop, as the window routes it).
+    #[test]
+    fn a_dropped_video_fills_the_input() {
+        let dir = std::env::temp_dir().join(format!("ffenc_re_drop_{}", ffenc::util::unique_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let clip = dir.join("clip.mkv");
+        std::fs::write(&clip, b"x").unwrap();
+        let settings = Settings::default();
+        let egui_ctx = egui::Context::default();
+        let mut m = ReencodeMode::default();
+        let frame = |m: &mut ReencodeMode, pointer: Option<egui::Pos2>, drop: Option<&std::path::Path>| {
+            let mut raw = egui::RawInput::default();
+            raw.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0)));
+            if let Some(p) = pointer {
+                raw.events.push(egui::Event::PointerMoved(p));
+            }
+            let _ = egui_ctx.run(raw, |ctx| {
+                let cx = Ctx { settings: &settings, ffprobe: None, egui: ctx, has_xfade: None, encoders: None, ff: None, managed_encoders: None, switch_to_managed: None, get_managed: None };
+                if let Some(p) = drop {
+                    let paths = vec![p.to_path_buf()];
+                    match crate::ui::intake::claim_drop(ctx, &paths) {
+                        Some(rest) => {
+                            if !rest.is_empty() {
+                                m.on_drop(&rest, &cx);
+                            }
+                        }
+                        None => m.on_drop(&paths, &cx),
+                    }
+                }
+                egui::CentralPanel::default().show(ctx, |ui| m.ui(ui, &cx));
+            });
+        };
+        // no pointer position: the preset's on_drop takes it
+        frame(&mut m, None, None);
+        frame(&mut m, None, Some(&clip));
+        assert_eq!(m.st.input, clip.to_string_lossy(), "dropped without a pointer position");
+        // pointer over the top of the form (the Input video box)
+        m.st.input.clear();
+        let at = Some(egui::pos2(300.0, 60.0));
+        for _ in 0..3 {
+            frame(&mut m, at, None);
+        }
+        frame(&mut m, at, Some(&clip));
+        frame(&mut m, at, None);
+        assert_eq!(m.st.input, clip.to_string_lossy(), "dropped over the form");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
