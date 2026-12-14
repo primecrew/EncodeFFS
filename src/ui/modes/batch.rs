@@ -260,8 +260,7 @@ impl Mode for BatchMode {
                 let found = (!self.rows.is_empty()).then(|| {
                     let n = self.rows.iter().filter(|r| r.include && r.info.is_ok()).count();
                     let il = self.rows.iter().filter(|r| r.include).filter_map(|r| r.info.as_ref().ok()).filter(|i| i.video_summary().map(|v| v.interlaced).unwrap_or(false)).count();
-                    let line = if il == 0 { format!("Found: none of the {n} videos is interlaced.") } else { format!("Found: {il} of the {n} videos are interlaced; those are deinterlaced.") };
-                    (il > 0, line)
+                    (il > 0, interlaced_found_line(il, n))
                 });
                 deinterlace_auto_ui(ui, &mut bs.deinterlace_choice, found);
                 crate::ui::picture::watermark_row(ui, &mut bs.picture.watermark, &mut self.pic);
@@ -389,6 +388,15 @@ impl Mode for BatchMode {
     }
 }
 
+/// The line under Deinterlace in Batch: what the scan found, in words that stay true whether the box is ticked or not.
+fn interlaced_found_line(interlaced: usize, total: usize) -> String {
+    match interlaced {
+        0 => format!("Found: none of the {total} videos is interlaced."),
+        1 => format!("Found: 1 of the {total} videos is interlaced."),
+        n => format!("Found: {n} of the {total} videos are interlaced."),
+    }
+}
+
 #[cfg(test)]
 mod source_range_tests {
     use super::*;
@@ -452,5 +460,12 @@ mod source_range_tests {
         assert!(m.run_blocker().is_some());
         m.st.bs.passthrough = ffenc::cmd::common::Passthrough::Both;
         assert!(m.run_blocker().is_none());
+    }
+
+    #[test]
+    fn the_interlaced_found_line_reads_right_for_one_and_many() {
+        assert_eq!(super::interlaced_found_line(0, 4), "Found: none of the 4 videos is interlaced.");
+        assert_eq!(super::interlaced_found_line(1, 4), "Found: 1 of the 4 videos is interlaced.");
+        assert_eq!(super::interlaced_found_line(3, 4), "Found: 3 of the 4 videos are interlaced.");
     }
 }
