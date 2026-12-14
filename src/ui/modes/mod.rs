@@ -157,6 +157,21 @@ pub fn apply_media_fix(
     }
 }
 
+/// Source range for a remembered Re-encode / Batch state. Saves from before 1.5.1's Source range
+/// had a "range_convert" checkbox: ticked becomes "Full range: convert" (what that save asked
+/// for); unticked or missing becomes Auto. A save that already has "source_range" keeps it.
+pub fn migrate_source_range(v: &serde_json::Value, loaded: ffenc::cmd::common::SourceRange) -> ffenc::cmd::common::SourceRange {
+    use ffenc::cmd::common::SourceRange;
+    if v.get("source_range").is_some() {
+        return loaded;
+    }
+    if v.get("range_convert").and_then(|b| b.as_bool()) == Some(true) {
+        SourceRange::ConvertFull
+    } else {
+        SourceRange::Auto
+    }
+}
+
 /// Deserialize remembered state or fall back to `default`.
 pub fn restore<T: serde::de::DeserializeOwned>(v: &serde_json::Value, default: T) -> T {
     if v.is_null() {

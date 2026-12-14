@@ -39,6 +39,121 @@ impl ColorRange {
     }
 }
 
+/// Source range: treat the input as TV (limited) range and keep it there. Used instead of
+/// [`RANGE_FILTER`] when the source is already limited, so its levels are not squeezed again.
+pub const KEEP_TV_FILTER: &str = "scale=in_range=tv:out_range=tv";
+
+/// The Source range choice on Re-encode and Batch re-encode (saved with the preset).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SourceRange {
+    /// Check each file: convert only files that say they are full range (or RGB).
+    #[default]
+    Auto,
+    /// Always convert full range to TV levels (the old "Colour range" checkbox).
+    ConvertFull,
+    /// Always treat the file as TV (limited) range and leave its levels alone.
+    KeepTv,
+}
+
+impl SourceRange {
+    pub const ALL: [SourceRange; 3] = [SourceRange::Auto, SourceRange::ConvertFull, SourceRange::KeepTv];
+    pub fn label(self) -> &'static str {
+        match self {
+            SourceRange::Auto => "Auto (check each file)",
+            SourceRange::ConvertFull => "Full range: convert to TV levels",
+            SourceRange::KeepTv => "Already TV (limited): leave as is",
+        }
+    }
+}
+
+/// What ffprobe says about a file's range (first video stream).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DetectedRange {
+    /// Tagged full range (`pc`).
+    Full,
+    /// A `yuvj*` pixel format, which is full range by definition.
+    FullYuvj,
+    /// Tagged TV / limited range (`tv`).
+    Limited,
+    /// RGB pixels (e.g. a frameserved Vegas AVI): always full range, needs converting to TV levels.
+    Rgb,
+    /// YUV with no range tag.
+    UntaggedYuv,
+    /// Not probed (or no video stream).
+    #[default]
+    Unknown,
+}
+
+/// True for RGB / palette pixel formats (ffprobe `pix_fmt`).
+pub fn is_rgb_pix_fmt(pix: &str) -> bool {
+    let p = pix.trim().to_ascii_lowercase();
+    p.starts_with("rgb") || p.starts_with("bgr") || p.starts_with("gbr") || p.starts_with("argb") || p.starts_with("abgr")
+        || p.starts_with("0rgb") || p.starts_with("0bgr") || p.starts_with("x2rgb") || p.starts_with("x2bgr")
+        || p.starts_with("pal8") || p.starts_with("bayer")
+}
+
+/// Classify a source from its ffprobe `color_range` tag and `pix_fmt`.
+pub fn detect_range(tag: Option<ColorRange>, pix_fmt: Option<&str>) -> DetectedRange {
+    let pix = pix_fmt.map(|p| p.trim().to_ascii_lowercase()).filter(|p| !p.is_empty() && p != "unknown");
+    if pix.as_deref().map(is_rgb_pix_fmt).unwrap_or(false) {
+        return DetectedRange::Rgb;
+    }
+    if pix.as_deref().map(|p| p.starts_with("yuvj")).unwrap_or(false) {
+        return DetectedRange::FullYuvj;
+    }
+    match tag {
+        Some(ColorRange::Full) => DetectedRange::Full,
+        Some(ColorRange::Limited) => DetectedRange::Limited,
+        None if pix.is_some() => DetectedRange::UntaggedYuv,
+        None => DetectedRange::Unknown,
+    }
+}
+
+/// The range step that goes into the command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RangeAction {
+    /// No range filter and no colour tags (video copy, or the historic unticked checkbox).
+    #[default]
+    None,
+    /// [`RANGE_FILTER`] + BT.709 limited tags: full range is squeezed to TV levels.
+    Convert,
+    /// [`KEEP_TV_FILTER`] + BT.709 limited tags: already TV range, levels left as they are.
+    KeepTv,
+}
+
+/// What the Source range setting does with one file, with a plain sentence for the form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangeDecision {
+    pub action: RangeAction,
+    pub note: String,
+    /// True when the note is a gentle warning (manual choice that disagrees with the file).
+    pub warn: bool,
+}
+
+/// Decide the range step for one file. Auto never squeezes a file that says it is TV range,
+/// and treats untagged YUV as TV range (most video is); RGB and full-range files are converted.
+pub fn decide_range(setting: SourceRange, detected: DetectedRange) -> RangeDecision {
+    use DetectedRange as D;
+    let d = |action, note: &str, warn| RangeDecision { action, note: note.to_string(), warn };
+    match setting {
+        SourceRange::Auto => match detected {
+            D::Full | D::FullYuvj => d(RangeAction::Convert, "Source is full range, so it is converted to TV levels.", false),
+            D::Rgb => d(RangeAction::Convert, "Source is RGB (for example frameserved video), so it is converted to TV levels.", false),
+            D::Limited => d(RangeAction::KeepTv, "Source is already TV range (limited), so it is left as is.", false),
+            D::UntaggedYuv => d(RangeAction::KeepTv, "Source has no range tag, so it is treated as TV range and left as is (most video is). If dark scenes look crushed, pick Full range.", false),
+            D::Unknown => d(RangeAction::None, "Range not checked, so nothing is changed.", false),
+        },
+        SourceRange::ConvertFull => match detected {
+            D::Limited => d(RangeAction::Convert, "This file says it is already TV range. Converting it again makes blacks grey.", true),
+            _ => d(RangeAction::Convert, "Converted from full range to TV levels (your choice).", false),
+        },
+        SourceRange::KeepTv => match detected {
+            D::Full | D::FullYuvj | D::Rgb => d(RangeAction::KeepTv, "This file says it is full range. Leaving it as is can make dark scenes look crushed.", true),
+            _ => d(RangeAction::KeepTv, "Left as is (your choice).", false),
+        },
+    }
+}
+
 /// BT.709 limited-range tags (script: Get-ColorRangeMetadataArgs).
 pub fn color_tag_args() -> Vec<String> {
     ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
@@ -863,5 +978,71 @@ mod tests {
         // older presets without the field load with mono off
         let old: AudioEncode = serde_json::from_str(r#"{"bitrate_k":160}"#).unwrap();
         assert!(!old.mono);
+    }
+}
+
+#[cfg(test)]
+mod source_range_tests {
+    use super::*;
+
+    #[test]
+    fn detect_range_branches() {
+        use DetectedRange as D;
+        assert_eq!(detect_range(Some(ColorRange::Limited), Some("yuv420p")), D::Limited);
+        assert_eq!(detect_range(Some(ColorRange::Full), Some("yuv420p")), D::Full);
+        assert_eq!(detect_range(None, Some("yuvj420p")), D::FullYuvj);
+        // yuvj is full range even when the tag says otherwise
+        assert_eq!(detect_range(Some(ColorRange::Limited), Some("yuvj422p")), D::FullYuvj);
+        assert_eq!(detect_range(None, Some("yuv420p")), D::UntaggedYuv);
+        assert_eq!(detect_range(None, Some("yuv420p10le")), D::UntaggedYuv);
+        for rgb in ["rgb24", "bgr24", "bgra", "gbrp", "gbrp10le", "argb", "rgba", "0rgb", "pal8"] {
+            assert_eq!(detect_range(None, Some(rgb)), D::Rgb, "{rgb}");
+            assert_eq!(detect_range(Some(ColorRange::Limited), Some(rgb)), D::Rgb, "{rgb} tagged tv is still RGB");
+        }
+        assert_eq!(detect_range(None, None), D::Unknown);
+        assert_eq!(detect_range(None, Some("")), D::Unknown);
+        assert_eq!(detect_range(Some(ColorRange::Limited), None), D::Limited);
+        assert_eq!(detect_range(Some(ColorRange::Full), None), D::Full);
+    }
+
+    #[test]
+    fn auto_converts_only_full_and_rgb() {
+        use DetectedRange as D;
+        let a = |d| decide_range(SourceRange::Auto, d);
+        assert_eq!(a(D::Full).action, RangeAction::Convert);
+        assert_eq!(a(D::FullYuvj).action, RangeAction::Convert);
+        assert_eq!(a(D::Rgb).action, RangeAction::Convert);
+        assert_eq!(a(D::Limited).action, RangeAction::KeepTv);
+        assert_eq!(a(D::UntaggedYuv).action, RangeAction::KeepTv);
+        assert_eq!(a(D::Unknown).action, RangeAction::None);
+        assert!(a(D::Limited).note.contains("already TV range"));
+        assert!(a(D::Full).note.contains("converted to TV levels"));
+        for d in [D::Full, D::FullYuvj, D::Rgb, D::Limited, D::UntaggedYuv, D::Unknown] {
+            assert!(!a(d).warn, "Auto never warns ({d:?})");
+        }
+    }
+
+    #[test]
+    fn manual_overrides_win_and_warn_on_disagreement() {
+        use DetectedRange as D;
+        for d in [D::Full, D::FullYuvj, D::Rgb, D::Limited, D::UntaggedYuv, D::Unknown] {
+            assert_eq!(decide_range(SourceRange::ConvertFull, d).action, RangeAction::Convert);
+            assert_eq!(decide_range(SourceRange::KeepTv, d).action, RangeAction::KeepTv);
+        }
+        assert!(decide_range(SourceRange::ConvertFull, D::Limited).warn);
+        assert!(!decide_range(SourceRange::ConvertFull, D::UntaggedYuv).warn);
+        assert!(decide_range(SourceRange::KeepTv, D::Full).warn);
+        assert!(decide_range(SourceRange::KeepTv, D::Rgb).warn);
+        assert!(!decide_range(SourceRange::KeepTv, D::Limited).warn);
+    }
+
+    #[test]
+    fn source_range_serde_default_is_auto() {
+        assert_eq!(SourceRange::default(), SourceRange::Auto);
+        for r in SourceRange::ALL {
+            let j = serde_json::to_string(&r).unwrap();
+            assert_eq!(serde_json::from_str::<SourceRange>(&j).unwrap(), r);
+        }
+        assert_eq!(KEEP_TV_FILTER, "scale=in_range=tv:out_range=tv");
     }
 }

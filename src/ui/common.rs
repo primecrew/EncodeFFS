@@ -1189,6 +1189,43 @@ pub fn range_ui(ui: &mut Ui, v: &mut bool, probed: Option<Option<ffenc::cmd::com
     }
 }
 
+/// Source range row for Re-encode and Batch re-encode: a small drop-down, a (?) pop-up and
+/// one line saying what happens to the current file(s). `note` is (text, is_warning);
+/// `source` is the probed tag, for the "already TV range" conversion warning.
+pub fn source_range_ui(ui: &mut Ui, id: &str, v: &mut ffenc::cmd::common::SourceRange, note: Option<(String, bool)>, source: Option<ffenc::cmd::common::ColorRange>) {
+    use ffenc::cmd::common::SourceRange;
+    let conflict = ffenc::cmd::conflicts::source_already_limited(*v == SourceRange::ConvertFull, source);
+    row_label_tip(ui, "Source range", option_tips::SOURCE_RANGE);
+    ui.vertical(|ui| {
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt(format!("{id}_srcrange")).selected_text(v.label()).show_ui(ui, |ui| {
+                for r in SourceRange::ALL {
+                    ui.selectable_value(v, r, r.label());
+                }
+            });
+            help_button(ui, &format!("{id}_srcrange_help"), "About Source range", "How the app handles the file's colour range", option_tips::SOURCE_RANGE_HELP, "FFENC_GUIDE_SOURCE_RANGE_HELP");
+        });
+        match note {
+            Some((n, true)) if conflict.is_none() => {
+                warn(ui, n);
+                if ui.small_button("Use Auto").on_hover_text("Let the app check each file's range").clicked() {
+                    *v = SourceRange::Auto;
+                }
+            }
+            Some((n, false)) => hint(ui, n),
+            _ => {}
+        }
+    });
+    ui.end_row();
+    if let Some(c) = conflict {
+        ui.label("");
+        if let ConflictAction::Fix(_) = conflict_warning_ui(ui, &c, false) {
+            *v = SourceRange::Auto;
+        }
+        ui.end_row();
+    }
+}
+
 pub fn faststart_ui(ui: &mut Ui, v: &mut bool, enabled: bool) {
     row_label_tip(ui, "Faststart", option_tips::FASTSTART);
     ui.add_enabled(enabled, egui::Checkbox::new(v, "Move index to the front for faster streaming (MP4 only)"));

@@ -24,7 +24,7 @@ fn params(input: &Path, output: &Path, video: VideoEncode, audio: AudioEncode) -
         passthrough: Passthrough::None,
         video,
         audio,
-        range_convert: false,
+        range: ffenc::cmd::common::RangeAction::None,
         resize: None,
         deinterlace: false,
         chapters: None,

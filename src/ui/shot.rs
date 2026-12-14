@@ -647,6 +647,7 @@ fn save_png(path: &Path, image: &ColorImage) -> bool {
 //   FFENC_GUIDE_MP3_HELP=1            open the About MP3 bitrate and quality popup (Join audio files)
 //   FFENC_GUIDE_CONVERT_HELP=1        open the (?) pop-up next to Output format (Convert audio)
 //   FFENC_GUIDE_CONVERT_TAGS_HELP=1   open the (?) pop-up next to Tags and cover art (Convert audio)
+//   FFENC_GUIDE_SOURCE_RANGE_HELP=1   open the (?) pop-up next to Source range (Re-encode / Batch re-encode)
 //   FFENC_GUIDE_CHAPTER_CREATOR=1     open the Chapter creator (on a preset that has it, e.g. builtin-reencode)
 //   FFENC_GUIDE_WIZARD=1              open the Chapter wizard (on a preset with the chapter creator, e.g. Re-encode);
 //                                     FFENC_GUIDE_WIZARD_TEXT=<file> pre-fills the paste box,

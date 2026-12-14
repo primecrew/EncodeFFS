@@ -29,6 +29,20 @@ pub const FILM_GRAIN_DENOISE_OFF: &str = "Turn film grain on first. Denoise only
 
 pub const COLOUR_RANGE: &str = "Converts full-range (PC) video to TV (limited) range and tags the file that way. Most game captures and camera files are already TV range. Squeezing twice gives grey blacks — check a dark scene, and leave this off unless the source is full range.";
 
+/// Hover on the Source range row (Re-encode and Batch re-encode).
+pub const SOURCE_RANGE: &str = "How the app handles the file's black and white levels. Auto checks each file: full-range files are converted to TV levels, and files already in TV range are left alone so blacks don't turn grey.";
+
+/// The (?) pop-up next to Source range.
+pub const SOURCE_RANGE_HELP: &str = "Video stores black and white at one of two sets of levels. TV range (also called limited) puts black at 16 and white at 235. Full range (also called PC) uses 0 to 255. TVs, Plex and web players expect TV range.
+
+Auto (check each file) reads each file's own range label. Files that say they are full range, and RGB video such as a Vegas frameserve, are converted to TV levels. Files that are already TV range are left as they are, so the picture is never squeezed twice. An OBS recording set to Limited stays exactly as recorded; one set to Full is converted.
+
+A file with no range label is treated as TV range, because nearly all video is. The line under the drop-down says what Auto decided for the current file.
+
+Pick a manual choice only when a file is labelled wrong. Use “Full range: convert to TV levels” for a file that really is full range but isn't labelled that way (dark scenes look crushed). Use “Already TV (limited): leave as is” for a file labelled full range that really isn't (blacks come out grey).
+
+Either way the new file is labelled TV range, BT.709, so TVs show it correctly.";
+
 pub const FASTSTART: &str = "Moves the MP4 index to the front so playback can start before the whole file loads (web, Plex over network, phones). Adds a short rewrite at the end. MP4/MOV only.";
 
 pub const CONTAINER: &str = "The kind of output file: MP4 plays in more places; MKV can keep more kinds of audio, subtitles and attachments. Where Auto is offered, MKV inputs stay MKV and everything else becomes MP4.";
@@ -159,6 +173,7 @@ pub const LISTED_ROWS: &[(&str, &str)] = &[
     ("Speed", SPEED),
     ("Film grain", FILM_GRAIN),
     ("Colour range", COLOUR_RANGE),
+    ("Source range", SOURCE_RANGE),
     ("Faststart", FASTSTART),
     ("Container", CONTAINER),
     ("Deinterlace", DEINTERLACE),
@@ -316,6 +331,8 @@ mod tests {
             "option_tips::FILM_GRAIN_DENOISE",
             "option_tips::FILM_GRAIN_DENOISE_OFF",
             "option_tips::COLOUR_RANGE",
+            "option_tips::SOURCE_RANGE",
+            "option_tips::SOURCE_RANGE_HELP",
             "option_tips::FASTSTART",
             "option_tips::CONTAINER",
             "option_tips::DEINTERLACE",

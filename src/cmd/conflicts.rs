@@ -227,7 +227,7 @@ pub fn detect(c: &Choices) -> Vec<Conflict> {
             kind: ConflictKind::SourceAlreadyLimited,
             fix: Some(Fix {
                 button: "Turn off the range conversion",
-                hint: "Turns off “Convert full-range to limited-range”, so a TV-range source is not squeezed again.",
+                hint: "Turns off the full-to-TV range conversion, so a TV-range source is not squeezed again.",
             }),
         });
     }

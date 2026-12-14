@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 
-use super::{default_audio, default_video, restore, Ctx, Mode, Plan};
+use super::{default_audio, default_video, migrate_source_range, restore, Ctx, Mode, Plan};
 use crate::ui::intake::Slot;
 use crate::ui::common::*;
 use ffenc::cmd::chapters::{self, ChapterMode, ManualChapter};
@@ -35,7 +35,8 @@ struct State {
     trim_end: f64,
     resize: bool,
     resize_height: u32,
-    range_convert: bool,
+    /// Source range (Auto = check each file). Older saves had a range_convert checkbox; see load().
+    source_range: SourceRange,
     deinterlace: bool,
     deinterlace_anyway: bool,
     chapter_mode: ChapterMode,
@@ -82,7 +83,7 @@ impl State {
             trim_end: s.trim_end,
             resize: false,
             resize_height: 720,
-            range_convert: false,
+            source_range: SourceRange::Auto,
             deinterlace: true,
             deinterlace_anyway: false,
             chapter_mode: ChapterMode::Off,
@@ -190,7 +191,11 @@ impl Mode for ReencodeMode {
                     }
                 });
                 ui.end_row();
-                range_ui(ui, &mut st.range_convert, self.probe.info().map(|i| i.video_color_range()));
+                let note = self.probe.info().map(|i| {
+                    let d = decide_range(st.source_range, i.video_range_detected());
+                    (d.note, d.warn)
+                });
+                source_range_ui(ui, "m1", &mut st.source_range, note, self.probe.info().and_then(|i| i.video_color_range()));
                 let interlaced = summary.as_ref().map(|s| s.interlaced);
                 deinterlace_ui(ui, &mut st.deinterlace, &mut st.deinterlace_anyway, interlaced);
                 crate::ui::picture::watermark_row(ui, &mut st.picture.watermark, &mut self.pic);
@@ -264,6 +269,7 @@ impl Mode for ReencodeMode {
         crate::ui::codecs_ui::check_available(cx, st.passthrough.encodes_video().then_some(&st.video), st.passthrough.encodes_audio().then_some(&st.audio))?;
         let mut audio = st.audio.clone();
         crate::ui::codecs_ui::apply_source_audio(&mut audio, Some(info));
+        let range_decision = decide_range(st.source_range, info.video_range_detected());
         let pr = ReencodeParams {
             input: input.clone(),
             output: output.clone(),
@@ -273,7 +279,7 @@ impl Mode for ReencodeMode {
             passthrough: st.passthrough,
             video: st.video.clone(),
             audio,
-            range_convert: st.range_convert,
+            range: if st.passthrough.encodes_video() { range_decision.action } else { RangeAction::None },
             resize,
             deinterlace: st.deinterlace && (v.interlaced || st.deinterlace_anyway),
             chapters,
@@ -293,7 +299,12 @@ impl Mode for ReencodeMode {
         if let Some((_, text)) = &pr.chapters {
             cmd.warnings.push(format!("Chapters:\n{}", text.trim_end()));
         }
+        let mut notes = vec![];
+        if st.passthrough.encodes_video() {
+            notes.push(format!("Source range: {}", range_decision.note));
+        }
         Ok(Plan {
+            notes,
             jobs: vec![JobSpec::new(
                 format!("Re-encode {}", input.file_name().unwrap_or_default().to_string_lossy()),
                 cmd,
@@ -318,17 +329,50 @@ impl Mode for ReencodeMode {
 
     fn load(&mut self, v: &serde_json::Value, s: &Settings) {
         self.st = restore(v, State::from_settings(s));
+        self.st.source_range = migrate_source_range(v, self.st.source_range);
         self.probe = ProbeSlot::default();
         self.pic = Default::default();
     }
 
     fn conflict_warnings(&self) -> Vec<ffenc::cmd::conflicts::Conflict> {
         let out = PathBuf::from(self.st.out_dir.trim()).join(self.st.out_name.trim());
-        ffenc::cmd::conflicts::detect(&super::media_choices(&self.st.video, &self.st.audio, &self.st.container, &self.st.out_name, &self.st.last_auto, out, self.st.range_convert, self.probe.info().and_then(|i| i.video_color_range())))
+        ffenc::cmd::conflicts::detect(&super::media_choices(&self.st.video, &self.st.audio, &self.st.container, &self.st.out_name, &self.st.last_auto, out, self.st.source_range == SourceRange::ConvertFull, self.probe.info().and_then(|i| i.video_color_range())))
     }
 
     fn apply_conflict_fix(&mut self, kind: ffenc::cmd::conflicts::ConflictKind) {
         let out = PathBuf::from(self.st.out_dir.trim()).join(self.st.out_name.trim());
-        super::apply_media_fix(kind, &mut self.st.video, &mut self.st.audio, &mut self.st.container, &mut self.st.out_name, &mut self.st.last_auto, out, Some(&mut self.st.range_convert));
+        let mut convert = self.st.source_range == SourceRange::ConvertFull;
+        super::apply_media_fix(kind, &mut self.st.video, &mut self.st.audio, &mut self.st.container, &mut self.st.out_name, &mut self.st.last_auto, out, Some(&mut convert));
+        if self.st.source_range == SourceRange::ConvertFull && !convert {
+            self.st.source_range = SourceRange::Auto;
+        }
+    }
+}
+
+#[cfg(test)]
+mod source_range_tests {
+    use super::*;
+
+    fn loaded(j: &str) -> SourceRange {
+        let mut m = ReencodeMode::default();
+        m.load(&serde_json::from_str(j).unwrap(), &Settings::default());
+        m.st.source_range
+    }
+
+    #[test]
+    fn old_saves_load_and_new_ones_round_trip() {
+        assert_eq!(State::default().source_range, SourceRange::Auto);
+        assert_eq!(loaded(r#"{"crf_unused": 1}"#), SourceRange::Auto, "no field: Auto");
+        assert_eq!(loaded(r#"{"range_convert": false}"#), SourceRange::Auto, "old unticked box: Auto");
+        assert_eq!(loaded(r#"{"range_convert": true}"#), SourceRange::ConvertFull, "old ticked box keeps converting");
+        assert_eq!(loaded(r#"{"range_convert": true, "source_range": "KeepTv"}"#), SourceRange::KeepTv);
+        let mut m = ReencodeMode::default();
+        m.st.source_range = SourceRange::KeepTv;
+        let v = m.save();
+        assert_eq!(v["source_range"], "KeepTv");
+        assert!(v.get("range_convert").is_none());
+        let mut m2 = ReencodeMode::default();
+        m2.load(&v, &Settings::default());
+        assert_eq!(m2.st.source_range, SourceRange::KeepTv);
     }
 }

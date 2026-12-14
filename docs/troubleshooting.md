@@ -54,7 +54,7 @@ If a check line at the top of the Frameserver form starts with **Problem:**, Avi
 
 ## Dark scenes look grey or washed out
 
-The levels were probably squeezed from full range to TV range twice. In Re-encode, leave **Convert full-range to limited-range** off for normal captures (OBS and similar). For frameserving from Vegas, use **PC.709** for 8-bit projects and **Rec709** for 32-bit full-range projects.
+The levels were probably squeezed from full range to TV range twice. In Re-encode and Batch re-encode, leave **Source range** on **Auto (check each file)**: a file that is already TV range is not squeezed again. If a file has no range label and is really full range (dark scenes look crushed), choose **Full range: convert to TV levels**. In the other presets, leave **Convert full-range to limited-range** off for normal captures (OBS and similar). For frameserving from Vegas, use **PC.709** for 8-bit projects and **Rec709** for 32-bit full-range projects.
 
 ## Which codec should I use?
 

@@ -265,7 +265,7 @@ impl Mode for WatermarkMode {
                 passthrough: Passthrough::None,
                 video: st.video.clone(),
                 audio,
-                range_convert: st.range_convert,
+                range: if st.range_convert { RangeAction::Convert } else { RangeAction::None },
                 resize,
                 deinterlace: st.deinterlace && (v.interlaced || st.deinterlace_anyway),
                 chapters: None,

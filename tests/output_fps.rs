@@ -79,7 +79,7 @@ fn thirty_to_five_keeps_duration_and_audio() {
             passthrough: Passthrough::None,
             video: VideoEncode { crf: 30, preset: "ultrafast".into(), output_fps: fps.into(), ..Default::default() },
             audio: AudioEncode::default(),
-            range_convert: false,
+            range: ffenc::cmd::common::RangeAction::None,
             resize: None,
             deinterlace: false,
             chapters: None,

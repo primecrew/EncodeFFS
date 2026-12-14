@@ -30,8 +30,9 @@ pub struct ReencodeParams {
     pub passthrough: Passthrough,
     pub video: VideoEncode,
     pub audio: AudioEncode,
-    /// Full -> limited BT.709 conversion + tagging (only when video is re-encoded).
-    pub range_convert: bool,
+    /// Range step (only when video is re-encoded): convert full range to TV levels, keep a
+    /// TV-range source as is, or nothing. Both Convert and KeepTv add the BT.709 limited tags.
+    pub range: RangeAction,
     /// Final (even) dimensions when resizing.
     pub resize: Option<ResizeSize>,
     /// Apply bwdif (caller passes `interlaced && user wants it`).
@@ -116,7 +117,12 @@ pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
         let resize = pr.resize.map(|s| s.filter());
         let crop = pr.picture.crop_filter();
         let deint = pr.deinterlace.then(|| DEINTERLACE_FILTER.to_string());
-        let range = pr.range_convert.then(|| super::codecs::range_filter(&pr.video));
+        let range = match pr.range {
+            RangeAction::Convert => Some(super::codecs::range_filter(&pr.video)),
+            RangeAction::KeepTv => Some(super::codecs::keep_tv_filter(&pr.video)),
+            RangeAction::None => None,
+        };
+        let tags = pr.range != RangeAction::None;
         warnings.extend(super::codecs::check_video(&pr.video, &pr.output)?);
         if let Some(ov) = overlay {
             // crop, deinterlace, watermark, then resize / range / frame rate in one graph
@@ -125,17 +131,17 @@ pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
             a.push("-filter_complex".into());
             a.push(super::picture::overlay_graph("0:v", pre.as_deref(), ov, wm_input, post.as_deref(), "vout"));
             let v = VideoEncode { output_fps: String::new(), ..pr.video.clone() };
-            a.extend(super::codecs::video_args(&v, None, pr.range_convert, &pr.output));
+            a.extend(super::codecs::video_args(&v, None, tags, &pr.output));
         } else {
             let filter = join_filters(&[crop, deint, resize, range]);
-            a.extend(super::codecs::video_args(&pr.video, filter.as_deref(), pr.range_convert, &pr.output));
+            a.extend(super::codecs::video_args(&pr.video, filter.as_deref(), tags, &pr.output));
         }
     } else {
         a.push_all(["-c:v", "copy"]);
         if pr.deinterlace {
             warnings.push("Video passthrough selected: no deinterlacing filter will be applied.".into());
         }
-        if pr.resize.is_some() || pr.range_convert {
+        if pr.resize.is_some() || pr.range != RangeAction::None {
             warnings.push("Video passthrough selected: resize / range conversion are ignored.".into());
         }
         if pr.picture.crop.is_some() || pr.picture.overlay.is_some() {
@@ -218,7 +224,7 @@ mod tests {
             passthrough: Passthrough::None,
             video: VideoEncode::default(),
             audio: AudioEncode::default(),
-            range_convert: false,
+            range: RangeAction::None,
             resize: None,
             deinterlace: false,
             chapters: None,
@@ -277,7 +283,7 @@ mod tests {
         ] {
             let mut pr = base();
             pr.passthrough = pt;
-            pr.range_convert = true;
+            pr.range = RangeAction::Convert;
             pr.audio.gain_db = 2.0;
             let b = build(&pr).unwrap();
             let cv = b.args.iter().position(|x| x == "-c:v").unwrap();
@@ -297,7 +303,7 @@ mod tests {
         let mut pr = base();
         pr.deinterlace = true;
         pr.resize = Some(ResizeSize::pixels(1280, 720));
-        pr.range_convert = true;
+        pr.range = RangeAction::Convert;
         let b = build(&pr).unwrap();
         let i = b.args.iter().position(|x| x == "-vf").unwrap();
         assert_eq!(b.args[i + 1], format!("{DEINTERLACE_FILTER},scale=1280:720,{RANGE_FILTER}"));
@@ -357,7 +363,7 @@ mod tests {
         use super::super::codecs::VideoCodec;
         // H.264 + range convert: historic filter, byte-identical
         let mut pr = base();
-        pr.range_convert = true;
+        pr.range = RangeAction::Convert;
         pr.deinterlace = true;
         pr.resize = Some(ResizeSize::pixels(1280, 720));
         let b = build(&pr).unwrap();
@@ -409,7 +415,7 @@ mod tests {
         pr.picture.crop = Some(super::super::picture::CropPx { w: 1920, h: 800, x: 0, y: 140 });
         pr.picture.overlay = Some(wm());
         pr.video.output_fps = "30".into();
-        pr.range_convert = true;
+        pr.range = RangeAction::Convert;
         let b = build(&pr).unwrap();
         let s = b.args.join(" ");
         assert!(s.starts_with("-y -ss 5 -i /in/My Video.mkv -f ffmetadata -i /tmp/ch.txt -i /img/logo.png -t 90 -filter_complex "), "{s}");
@@ -443,10 +449,104 @@ mod tests {
         let mut pr = base();
         pr.deinterlace = true;
         pr.resize = Some(ResizeSize::pixels(1280, 720));
-        pr.range_convert = true;
+        pr.range = RangeAction::Convert;
         pr.trim_start = 1.0;
         let old = build(&pr).unwrap();
         pr.picture = super::super::picture::PictureSettings::default().resolve(1920, 1080, None).unwrap().0;
         assert_eq!(build(&pr).unwrap(), old);
+    }
+}
+
+#[cfg(test)]
+mod source_range_tests {
+    use super::*;
+    use crate::cmd::codecs::VideoCodec;
+
+    fn base() -> ReencodeParams {
+        ReencodeParams {
+            input: "/in/a.mkv".into(),
+            output: "/out/a_encoded.mkv".into(),
+            duration_s: 100.0,
+            trim_start: 0.0,
+            trim_end: 0.0,
+            passthrough: Passthrough::None,
+            video: VideoEncode::default(),
+            audio: AudioEncode::default(),
+            range: RangeAction::None,
+            resize: None,
+            deinterlace: false,
+            chapters: None,
+            faststart: false,
+            subtitle_streams: vec![],
+            has_attachments: false,
+            picture: Default::default(),
+        }
+    }
+    fn j(pr: &ReencodeParams) -> String {
+        build(pr).unwrap().args.join(" ")
+    }
+
+    #[test]
+    fn keep_tv_has_no_squeeze_but_keeps_tags() {
+        let mut pr = base();
+        pr.range = RangeAction::KeepTv;
+        let s = j(&pr);
+        assert!(s.contains("-pix_fmt yuv420p -vf scale=in_range=tv:out_range=tv -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709"), "{s}");
+        assert!(!s.contains("in_range=full"), "{s}");
+    }
+
+    #[test]
+    fn convert_is_the_historic_command() {
+        let mut pr = base();
+        pr.range = RangeAction::Convert;
+        let s = j(&pr);
+        assert!(s.contains(&format!("-vf {RANGE_FILTER} -color_range tv -colorspace bt709")), "{s}");
+    }
+
+    #[test]
+    fn none_has_no_filter_and_no_tags() {
+        let s = j(&base());
+        assert!(!s.contains("-vf") && !s.contains("-color_range"), "{s}");
+    }
+
+    #[test]
+    fn keep_tv_with_resize_deinterlace_fps_and_ten_bit() {
+        let mut pr = base();
+        pr.range = RangeAction::KeepTv;
+        pr.deinterlace = true;
+        pr.resize = Some(ResizeSize { width: 1280, height: 720, anamorphic: false });
+        pr.video.output_fps = "30".into();
+        let s = j(&pr);
+        assert!(s.contains(&format!("-vf {DEINTERLACE_FILTER},scale=1280:720,{KEEP_TV_FILTER},fps=30 -color_range tv")), "{s}");
+        pr.video = VideoEncode { codec: VideoCodec::Hevc, ten_bit: true, crf: 22, ..Default::default() };
+        let s = j(&pr);
+        assert!(s.contains("-pix_fmt yuv420p10le -vf"), "{s}");
+        assert!(s.contains(&format!("{KEEP_TV_FILTER},format=yuv420p10le -color_range tv")), "{s}");
+    }
+
+    #[test]
+    fn keep_tv_in_the_watermark_graph() {
+        let mut pr = base();
+        pr.picture.overlay = Some(super::super::picture::OverlayPx { image: "/w/logo.png".into(), w: 100, h: None, x: 10, y: 10, opacity: 1.0 });
+        pr.range = RangeAction::KeepTv;
+        let b = build(&pr).unwrap();
+        let i = b.args.iter().position(|a| a == "-filter_complex").unwrap();
+        assert!(b.args[i + 1].ends_with(&format!("{KEEP_TV_FILTER}[vout]")), "{}", b.args[i + 1]);
+        assert!(!b.args[i + 1].contains("in_range=full"));
+        let s = b.args.join(" ");
+        assert!(s.contains("-color_range tv -colorspace bt709"), "{s}");
+        pr.range = RangeAction::Convert;
+        let b = build(&pr).unwrap();
+        let i = b.args.iter().position(|a| a == "-filter_complex").unwrap();
+        assert!(b.args[i + 1].ends_with(&format!("{RANGE_FILTER}[vout]")), "{}", b.args[i + 1]);
+    }
+
+    #[test]
+    fn video_copy_ignores_range_without_warning_when_none() {
+        let mut pr = base();
+        pr.passthrough = Passthrough::Both;
+        let b = build(&pr).unwrap();
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+        assert!(!b.args.join(" ").contains("scale="));
     }
 }

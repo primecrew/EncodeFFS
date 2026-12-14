@@ -19,7 +19,7 @@ fn re(out: &str) -> ReencodeParams {
         passthrough: Passthrough::None,
         video: VideoEncode::default(),
         audio: AudioEncode::default(),
-        range_convert: false,
+        range: ffenc::cmd::common::RangeAction::None,
         resize: None,
         deinterlace: false,
         chapters: None,
@@ -41,7 +41,7 @@ fn cases() -> Vec<(&'static str, String)> {
     p.audio.bitrate_k = 320;
     p.audio.gain_db = 3.0;
     p.audio.compressor = CompressorPreset::Medium;
-    p.range_convert = true;
+    p.range = ffenc::cmd::common::RangeAction::Convert;
     p.resize = Some(ResizeSize::pixels(1280, 720));
     p.deinterlace = true;
     p.faststart = true;

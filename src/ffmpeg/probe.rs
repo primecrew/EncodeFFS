@@ -634,6 +634,15 @@ impl MediaInfo {
         self.video().and_then(|v| v.color_range.as_deref().and_then(ColorRange::parse))
     }
 
+    /// What the colour range of the first real video stream looks like (tag + pixel format),
+    /// for Source range = Auto.
+    pub fn video_range_detected(&self) -> crate::cmd::common::DetectedRange {
+        match self.video() {
+            Some(v) => crate::cmd::common::detect_range(v.color_range.as_deref().and_then(ColorRange::parse), v.pix_fmt.as_deref()),
+            None => crate::cmd::common::DetectedRange::Unknown,
+        }
+    }
+
     /// Script's Get-VideoInfo validation.
     pub fn video_summary(&self) -> Result<VideoSummary, String> {
         let v = self.video().ok_or("No video stream found")?;

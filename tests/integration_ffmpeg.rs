@@ -156,7 +156,7 @@ fn all_modes_end_to_end() {
         passthrough: Passthrough::None,
         video: VideoEncode { crf: 30, preset: "ultrafast".into(), tune: Some("film".into()), ..Default::default() },
         audio: AudioEncode { bitrate_k: 128, gain_db: 3.0, compressor: CompressorPreset::Medium, ..Default::default() },
-        range_convert: true,
+        range: ffenc::cmd::common::RangeAction::Convert,
         resize: { let (w, h) = resize_dims(320, 240, 120).unwrap(); Some(ResizeSize::pixels(w, h)) },
         deinterlace: false,
         chapters: Some((chf.clone(), chapters::ffmetadata(&ch))),
@@ -195,7 +195,7 @@ fn all_modes_end_to_end() {
             passthrough: pt,
             video: VideoEncode { crf: 30, preset: "ultrafast".into(), tune: None, ..Default::default() },
             audio: AudioEncode { gain_db: -2.0, ..Default::default() },
-            range_convert: true,
+            range: ffenc::cmd::common::RangeAction::Convert,
             resize: None,
             deinterlace: false,
             chapters: None,
@@ -220,7 +220,7 @@ fn all_modes_end_to_end() {
         passthrough: Passthrough::None,
         video: VideoEncode { crf: 30, preset: "ultrafast".into(), tune: None, ..Default::default() },
         audio: AudioEncode::default(),
-        range_convert: false,
+        range: ffenc::cmd::common::RangeAction::None,
         resize: None,
         deinterlace: true,
         chapters: None,
@@ -339,7 +339,7 @@ fn all_modes_end_to_end() {
             let p = bdir.join(f);
             let i = info(&env, &p);
             let v = i.video_summary().unwrap();
-            batch::BatchInput { path: p, duration_s: v.duration_s, field_order: v.field_order, interlaced_by_scan: v.interlaced_by_scan, sar: v.sar, dar: v.dar, subtitle_streams: i.subtitle_refs(), has_attachments: i.has_attachments(), has_chapters: i.has_chapters(), width: v.width, height: v.height }
+            batch::BatchInput { path: p, duration_s: v.duration_s, field_order: v.field_order, interlaced_by_scan: v.interlaced_by_scan, sar: v.sar, dar: v.dar, subtitle_streams: i.subtitle_refs(), has_attachments: i.has_attachments(), has_chapters: i.has_chapters(), range: i.video_range_detected(), width: v.width, height: v.height }
         })
         .collect();
     let bs = batch::BatchSettings {
@@ -448,7 +448,7 @@ fn all_modes_end_to_end() {
         passthrough: Passthrough::None,
         video: VideoEncode { crf: 18, preset: "veryslow".into(), tune: None, ..Default::default() },
         audio: AudioEncode::default(),
-        range_convert: false,
+        range: ffenc::cmd::common::RangeAction::None,
         resize: Some(ResizeSize::pixels(3840, 2880)),
         deinterlace: false,
         chapters: None,

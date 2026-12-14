@@ -17,6 +17,7 @@ Tips:
 
 - **Create chapters for files without any, every N min** adds chapters only to files that have none. Files with chapters keep theirs.
 - Each file gets its own progress line in the queue. If one file fails, the others still run.
+- **Source range** works per file: with **Auto (check each file)**, full-range and RGB files are converted to TV levels and files that are already TV range (or have no range label) are left as is, so a folder of mixed OBS Limited and Full recordings comes out right. The line under the drop-down counts what Auto will do, and **Preview & run…** shows it too. A manual choice applies to every file.
 - Trim applies to every file. See [Trim and time formats](trim-and-time.md).
 - The **Recent** list starts with your Settings folder, then folders you used lately.
 
