@@ -191,7 +191,7 @@ impl Mode for AudioConvertMode {
             hint(ui, format!("…and {} more files are renamed the same way.", renamed.len() - 3));
         }
 
-        section(ui, "Output format");
+        section(ui, "Convert to");
         egui::Grid::new("convaudio_a").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             ui.horizontal(|ui| {
                 row_label_tip(ui, "Output format", "What the converted files are. Each format is explained under the (?).");

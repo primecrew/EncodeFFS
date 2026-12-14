@@ -51,7 +51,7 @@ pub const FASTSTART: &str = "Moves the MP4 index to the front so playback can st
 
 pub const CONTAINER: &str = "The kind of output file: MP4 plays in more places; MKV can keep more kinds of audio, subtitles and attachments. Where Auto is offered, MKV inputs stay MKV and everything else becomes MP4.";
 
-pub const DEINTERLACE: &str = "Turns interlaced video (the old “combed” look) into normal progressive frames at double the frame rate (bwdif). In Re-encode and Batch the box is ticked only when ffprobe says the file is interlaced, the line under it says what was found, and you can tick or clear it yourself.";
+pub const DEINTERLACE: &str = "Turns interlaced video (the old “combed” look) into normal progressive frames at double the frame rate, so motion stays smooth (the bwdif double-rate filter). In Re-encode and Batch the box is ticked only when ffprobe says the file is interlaced, the line under it says what was found, and you can tick or clear it yourself.";
 
 pub const RESIZE: &str = "Changes the height of the picture; the width stays in proportion to the display shape. Anamorphic sources (typical DVD rips) use that display shape, not the stored pixel size, and are tagged square after resizing. Leave this off to keep the original size.";
 

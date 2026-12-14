@@ -1115,7 +1115,7 @@ pub fn loudness_help_body(ui: &mut Ui) {
 pub fn deinterlace_ui(ui: &mut Ui, deinterlace: &mut bool, anyway: &mut bool, detected: Option<bool>) {
     row_label_tip(ui, "Deinterlace", crate::ui::option_tips::DEINTERLACE);
     ui.vertical(|ui| {
-        ui.checkbox(deinterlace, "bwdif double-rate deinterlace (recommended)");
+        ui.checkbox(deinterlace, "Deinterlace (smooth motion), recommended").on_hover_text(crate::ui::option_tips::DEINTERLACE);
         ui.horizontal(|ui| {
             ui.checkbox(anyway, "Deinterlace anyway").on_hover_text(crate::ui::option_tips::DEINTERLACE_ANYWAY);
         });
@@ -1273,7 +1273,7 @@ pub fn deinterlace_auto_ui(ui: &mut Ui, choice: &mut Option<bool>, found: Option
     ui.vertical(|ui| {
         let interlaced = found.as_ref().map(|f| f.0).unwrap_or(false);
         let mut on = ffenc::cmd::common::deinterlace_wanted(*choice, interlaced);
-        if ui.checkbox(&mut on, "bwdif double-rate deinterlace").changed() {
+        if ui.checkbox(&mut on, "Deinterlace (smooth motion)").on_hover_text(crate::ui::option_tips::DEINTERLACE).changed() {
             *choice = Some(on);
         }
         if let Some((_, line)) = &found {

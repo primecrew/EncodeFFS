@@ -227,6 +227,12 @@ impl Mode for BatchMode {
         let pic_srcs: Vec<crate::ui::picture::PicSource> = self.rows.iter().filter(|r| r.include).filter_map(|r| r.info.as_ref().ok().and_then(|i| crate::ui::picture::PicSource::from_info(&r.path, i))).collect();
         let bs = &mut self.st.bs;
         let any_interlaced = self.rows.iter().any(|r| r.include && r.info.as_ref().ok().and_then(|i| i.video_summary().ok()).map(|v| v.interlaced).unwrap_or(false));
+        if bs.passthrough.encodes_video() {
+            // right under the file list: it is about what those files say, and it is the one thing that can stop Run
+            egui::Grid::new("m7r").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                source_range_ui(ui, "m7", &mut bs.source_range, &range_view);
+            });
+        }
         section(ui, "Shared settings");
         egui::Grid::new("m7s").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             crate::ui::common::row_label_tip(ui, "Container", option_tips::CONTAINER);
@@ -256,7 +262,6 @@ impl Mode for BatchMode {
             section(ui, &crate::ui::codecs_ui::video_heading("Video", &bs.video, &cx.ff_status()));
             egui::Grid::new("m7v").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 crate::ui::codecs_ui::video_codec_ui(ui, "m7", &mut bs.video, None, &cx.ff_status());
-                source_range_ui(ui, "m7", &mut bs.source_range, &range_view);
                 let found = (!self.rows.is_empty()).then(|| {
                     let n = self.rows.iter().filter(|r| r.include && r.info.is_ok()).count();
                     let il = self.rows.iter().filter(|r| r.include).filter_map(|r| r.info.as_ref().ok()).filter(|i| i.video_summary().map(|v| v.interlaced).unwrap_or(false)).count();

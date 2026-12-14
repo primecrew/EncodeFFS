@@ -147,6 +147,12 @@ impl Mode for ReencodeMode {
                 st.regen_name();
             }
 
+            // right under the file: it is about what this file says, and it is the one thing that can stop Run
+            if st.passthrough.encodes_video() {
+                let view = self.probe.info().map(|i| range_view(st.source_range, i.video_range_detected())).unwrap_or_default();
+                source_range_ui(ui, "m1", &mut st.source_range, &view);
+            }
+
             crate::ui::common::row_label_tip(ui, "Duration", "Length used for progress and automatic chapters. Override it only when ffprobe reports a wrong duration. Type seconds, mm:ss or hh:mm:ss.");
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut st.override_duration, "Override ffprobe duration");
@@ -197,8 +203,6 @@ impl Mode for ReencodeMode {
                     }
                 });
                 ui.end_row();
-                let view = self.probe.info().map(|i| range_view(st.source_range, i.video_range_detected())).unwrap_or_default();
-                source_range_ui(ui, "m1", &mut st.source_range, &view);
                 let found = self.probe.info().and_then(|i| i.video_summary().ok()).map(|v| (v.interlaced, interlace_found(v.field_order.as_deref(), v.interlaced_by_scan)));
                 deinterlace_auto_ui(ui, &mut st.deinterlace_choice, found);
                 crate::ui::picture::watermark_row(ui, &mut st.picture.watermark, &mut self.pic);
