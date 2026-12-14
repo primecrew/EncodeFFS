@@ -17,7 +17,7 @@ Every place where a preset takes a file looks and works the same:
 
 The everyday preset: H.264 video and AAC audio by default.
 
-![The Re-encode video form with C:\Videos\Gameplay 2026-03-14.mp4 in the Input video box, with Browse…, Clear and a green line with its length, size and audio. Below are the Trim section, the output boxes, the container and passthrough choices and the video codec settings.](images/main-window.png)
+![The Re-encode video form with C:\Videos\Gameplay 2026-03-14.mp4 in the Input video box, with Browse…, Clear and a green line with its length, size and audio. Below are the Trim section, the output boxes, the container and passthrough choices and the video codec settings, down to the Source range line.](images/main-window.png)
 
 - **Trim**: cut time off the start and end. See [Trim and time formats](trim-and-time.md).
 - **Output folder**: leave it blank to write next to the input file; the empty box says *(same as source folder)*. The **Recent** drop-down offers your Settings default output folder first, then folders you used lately. A preset you save keeps the Output folder you chose, and fills it in again when you open it. See [Output folder and Recent](#output-folder-and-recent) below.
@@ -35,6 +35,20 @@ The everyday preset: H.264 video and AAC audio by default.
 All audio and subtitle tracks are kept where the container allows.
 
 ![The About Preset note open next to the Preset drop-down: a slower preset gives a smaller file at the same quality but takes longer; with CRF it does not change the quality, just the size and the time.](images/preset-tip.png)
+
+### Source range and Deinterlace
+
+These two lines sit near the bottom of the video settings in Re-encode video and Batch re-encode folder. Encode FFS reads each file and reports what it found. It only asks you when it has to.
+
+![The Source range line for a full-range video. A yellow ! icon, the bold line "This video is Full range (0–255)", a Choose… drop-down with a (?) next to it, and the note "Choose what to do with this video's levels before running". Further down, Preview & run… is greyed out, with the reason under it: this video is full range (0–255), choose a Source range option first.](images/source-range-pick.png)
+
+A Limited (TV) range file, or a file with no range label, needs no choice: the drop-down says **Nothing to choose** and the levels are left as they are. The **(?)** next to the drop-down opens a note that explains the choices:
+
+![The About Source range pop-up. It explains TV and full range, says the app only reports what it finds, and describes Convert to TV range, Keep full range and Keep TV range as is, and what a saved preset with a choice does.](images/source-range-help.png)
+
+The Deinterlace box is ticked only when ffprobe, or a short frame scan, finds that the file is interlaced, and the line under it says what was found:
+
+![The Source range and Deinterlace lines for a camcorder clip. Source range says "This video is Limited (TV) range (16–235)" with Nothing to choose. Deinterlace is ticked, and the line under it says "Found: interlaced, bottom field first."](images/source-range-deinterlace-found.png)
 
 ### Output folder and Recent
 
@@ -140,6 +154,8 @@ Joins several audio files into one, top to bottom: WAV, MP3, FLAC, M4A, AAC, Opu
 ## Convert audio
 
 Converts audio files to another format, one file after another: WAV, MP3, FLAC, M4A, AAC, Opus, OGG, MKA, AC3 and WMA go in, and MP3, FLAC, WAV, AAC (M4A), Opus or Ogg Vorbis come out. Use it to shrink a folder of WAV files to MP3, to keep WAV recordings as smaller FLAC files without losing anything, or to make an Opus copy for a phone. Every file becomes its own job, so a failed file never stops the rest.
+
+![The Convert audio form with two files in the list, Evening Tune.flac and Morning Walk.wav, each with its length, codec, sample rate and channels. Output format is MP3 with Constant bitrate (CBR) at 192 kb/s, then Channels, Tags and cover art, Advanced audio, the Output folder and Name suffix boxes, and Preview & run….](images/convert-audio.png)
 
 - Add files by dropping them, **Add files…** or **Add folder…**. Each row shows the file's length, codec, sample rate and channels. Only the first audio track of a file is converted; if a file has more, a note says so.
 - **Output format** has a **(?)** next to it that explains each format in plain words:

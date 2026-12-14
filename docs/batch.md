@@ -21,6 +21,10 @@ Tips:
 - Trim applies to every file. See [Trim and time formats](trim-and-time.md).
 - The **Recent** list starts with your Settings folder, then folders you used lately.
 
+A folder that mixes full-range and Limited files, and one interlaced camcorder clip:
+
+![The Batch re-encode folder form with C:\Videos\Mixed captures scanned: four files, one marked interlaced (bt). The Source range line has a yellow ! icon and reports "4 videos: 2 Full range (0–255), 2 Limited (TV) range (16–235)", with a Choose… drop-down. Deinterlace is ticked with the line "Found: 1 of the 4 videos is interlaced." Preview & run… is greyed out, with the reason under it.](images/batch-mixed-range.png)
+
 Want different steps for each file, like copying the video but encoding the audio? Use [Custom pipeline in folder mode](custom-batch.md).
 
 Next: [Remux](remux.md)
