@@ -94,7 +94,7 @@ The Audio section lists Gain, Compressor, Loudness and Limiter in that order, wi
 
 ## A DVD rip still looks combed (interlaced)
 
-Encode FFS runs a short frame scan when ffprobe does not already report interlaced video. The Source panel says **Scan: interlaced (detected by frame scan)** when that scan finds it. In Re-encode and Batch re-encode the **bwdif double-rate deinterlace** box is ticked only when the file is found to be interlaced, and the line under it says what was found. If the picture is still combed, tick the box yourself; you can also clear it for a file that was found interlaced. A box you set is kept when you save a preset. Do not tick it for progressive video: it doubles the frame rate for no benefit.
+Encode FFS runs a short frame scan when ffprobe does not already report interlaced video. The Source panel says **Scan: interlaced (detected by frame scan)** when that scan finds it. In Re-encode and Batch re-encode the **Deinterlace (smooth motion)** box is ticked only when the file is found to be interlaced, and the line under it says what was found. If the picture is still combed, tick the box yourself; you can also clear it for a file that was found interlaced. A box you set is kept when you save a preset. Do not tick it for progressive video: it doubles the frame rate for no benefit.
 
 ## A resized DVD looks stretched or the wrong shape
 

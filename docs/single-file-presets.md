@@ -17,8 +17,9 @@ Every place where a preset takes a file looks and works the same:
 
 The everyday preset: H.264 video and AAC audio by default.
 
-![The Re-encode video form with C:\Videos\Gameplay 2026-03-14.mp4 in the Input video box, with Browse…, Clear and a green line with its length, size and audio. Below are the Trim section, the output boxes, the container and passthrough choices and the video codec settings, down to the Source range line.](images/main-window.png)
+![The Re-encode video form with C:\Videos\Gameplay 2026-03-14.mp4 in the Input video box, with Browse…, Clear and a green line with its length, size and audio. Below are the Trim section, the output boxes, the container and passthrough choices and the video codec settings, down to the Source range line, which sits right under the Input video box.](images/main-window.png)
 
+- **Source range**: how the black and white levels are handled. Encode FFS only reports what the file says, in a bold line: **This video is Full range (0–255)**, **This video is Limited (TV) range (16–235)** or **Range not tagged – treated as TV range**. A Limited file, like an OBS recording set to Limited, is left as it is, so blacks never turn grey from a second squeeze, and it needs no choice. A file with no range label is treated as TV range and left alone too, unless you pick **Convert to TV range** for it. A full-range file, or RGB video such as a Vegas frameserve, gets a small **!** icon and nothing is pre-selected: **Preview & run…** and **Run selected preset** stay off, with the reason shown, until you pick **Convert to TV range** (squeezes to 16–235 and labels the file TV range, BT.709), **Keep full range** (leaves the levels alone and labels the file full range, BT.709) or **Keep TV range as is** (treats the file as TV; dark scenes may look crushed). Save a preset with a choice already selected and it applies it without asking. The **(?)** next to it explains this in plain words.
 - **Trim**: cut time off the start and end. See [Trim and time formats](trim-and-time.md).
 - **Output folder**: leave it blank to write next to the input file; the empty box says *(same as source folder)*. The **Recent** drop-down offers your Settings default output folder first, then folders you used lately. A preset you save keeps the Output folder you chose, and fills it in again when you open it. See [Output folder and Recent](#output-folder-and-recent) below.
 - **Duration**: tick **Override ffprobe duration** if the reported length is wrong.
@@ -27,8 +28,7 @@ The everyday preset: H.264 video and AAC audio by default.
 - **CRF** sets quality: lower is better quality and a bigger file. The **(?)** next to it explains the scale and suggests a range for your video. CRF numbers are not the same across codecs.
 - **Preset** (encoder speed) and **Tune**. The **(?)** next to each opens a short note: a slower Preset gives a smaller file at the same quality but takes longer (with CRF it does not change the quality); Tune adjusts for the kind of content, and **none** is fine for most footage. HEVC and AV1 call the preset **Speed**.
 - **Output frame rate**: leave it empty to keep the source rate, or type one (for example `30`, `29.97` or `30000/1001`). FFmpeg drops or repeats frames, so the length and audio sync stay the same.
-- **Source range**: how the black and white levels are handled. Encode FFS only reports what the file says, in a bold line: **This video is Full range (0–255)**, **This video is Limited (TV) range (16–235)** or **Range not tagged – treated as TV range**. A Limited file, like an OBS recording set to Limited, is left as it is, so blacks never turn grey from a second squeeze, and it needs no choice. A file with no range label is treated as TV range and left alone too, unless you pick **Convert to TV range** for it. A full-range file, or RGB video such as a Vegas frameserve, gets a small **!** icon and nothing is pre-selected: **Preview & run…** and **Run selected preset** stay off, with the reason shown, until you pick **Convert to TV range** (squeezes to 16–235 and labels the file TV range, BT.709), **Keep full range** (leaves the levels alone and labels the file full range, BT.709) or **Keep TV range as is** (treats the file as TV; dark scenes may look crushed). Save a preset with a choice already selected and it applies it without asking. The **(?)** next to it explains this in plain words.
-- **Resize** (keeps the display shape, including anamorphic DVD sources), deinterlacing (a box that is ticked only when ffprobe or a short frame scan finds interlaced video, with a line saying what was found; you can tick or clear it yourself), **Add watermark** and **Crop**. See [Crop and saved crops](#crop-and-saved-crops) below.
+- **Resize** (keeps the display shape, including anamorphic DVD sources), **Deinterlace (smooth motion)** (a box that is ticked only when ffprobe or a short frame scan finds interlaced video, with a line saying what was found; you can tick or clear it yourself), **Add watermark** and **Crop**. See [Crop and saved crops](#crop-and-saved-crops) below.
 - **Audio**: AAC (default), AC3 or keep the original; bitrate, **Channels** (**Convert to mono** mixes every channel down to one; greyed out when the audio is copied unchanged), gain, compressor, optional loudness normalisation (off by default; choose a **Target** from the drop-down, or **Custom…**; see the **?** help), and an optional peak limiter (**Limit peaks**, off by default).
 - **Chapters**: keep the source's, create one every N minutes, or make your own list with the **Chapter creator…**. The **Chapter wizard…** turns a messy list you paste (from a web page or a video description) into chapters. See [Chapter creator and Chapter wizard](#chapter-creator-and-chapter-wizard) below.
 
@@ -38,17 +38,25 @@ All audio and subtitle tracks are kept where the container allows.
 
 ### Source range and Deinterlace
 
-These two lines sit near the bottom of the video settings in Re-encode video and Batch re-encode folder. Encode FFS reads each file and reports what it found. It only asks you when it has to.
+In Re-encode video and Batch re-encode folder, **Source range** sits right under the input file (under the file list in Batch), because it is about what that file says. **Deinterlace (smooth motion)** is in the video settings. Encode FFS reads each file and reports what it found. It only asks you when it has to.
 
-![The Source range line for a full-range video. A yellow ! icon, the bold line "This video is Full range (0–255)", a Choose… drop-down with a (?) next to it, and the note "Choose what to do with this video's levels before running". Further down, Preview & run… is greyed out, with the reason under it: this video is full range (0–255), choose a Source range option first.](images/source-range-pick.png)
+![The top of the Re-encode video form with C:\Videos\OBS capture (full range).mkv in the Input video box. Under it, the Source range line has a yellow ! icon and the bold text "This video is Full range (0–255)", with a Choose… drop-down and a (?) next to it, and the note "Choose what to do with this video's levels before running".](images/source-range-pick.png)
 
-A Limited (TV) range file, or a file with no range label, needs no choice: the drop-down says **Nothing to choose** and the levels are left as they are. The **(?)** next to the drop-down opens a note that explains the choices:
+Until you choose, **Preview & run…** and **Run selected preset** stay off, and the reason is shown under the button:
+
+![The Preview & run… button greyed out, with the reason under it: this video is full range (0–255), choose a Source range option first: Convert to TV range, Keep full range or Keep TV range as is.](images/source-range-run-reason.png)
+
+A Limited (TV) range file, or a file with no range label, needs no choice: the drop-down says **Nothing to choose** and the levels are left as they are.
+
+![The top of the Re-encode video form with C:\Videos\Mixed captures\Camcorder tape.mkv in the Input video box. Under it, the Source range line says "This video is Limited (TV) range (16–235)", the drop-down says Nothing to choose, and a note says "Already TV range, so the levels are left as they are".](images/source-range-limited.png)
+
+The **(?)** next to the drop-down opens a note that explains the choices:
 
 ![The About Source range pop-up. It explains TV and full range, says the app only reports what it finds, and describes Convert to TV range, Keep full range and Keep TV range as is, and what a saved preset with a choice does.](images/source-range-help.png)
 
-The Deinterlace box is ticked only when ffprobe, or a short frame scan, finds that the file is interlaced, and the line under it says what was found:
+The **Deinterlace (smooth motion)** box (it runs FFmpeg's bwdif filter at double the frame rate, which the hover help explains) is ticked only when ffprobe, or a short frame scan, finds that the file is interlaced, and the line under it says what was found:
 
-![The Source range and Deinterlace lines for a camcorder clip. Source range says "This video is Limited (TV) range (16–235)" with Nothing to choose. Deinterlace is ticked, and the line under it says "Found: interlaced, bottom field first."](images/source-range-deinterlace-found.png)
+![The Deinterlace line in the video settings for the same camcorder clip. The box "Deinterlace (smooth motion)" is ticked, and the line under it says "Found: interlaced, bottom field first."](images/deinterlace-found.png)
 
 ### Output folder and Recent
 
@@ -155,7 +163,7 @@ Joins several audio files into one, top to bottom: WAV, MP3, FLAC, M4A, AAC, Opu
 
 Converts audio files to another format, one file after another: WAV, MP3, FLAC, M4A, AAC, Opus, OGG, MKA, AC3 and WMA go in, and MP3, FLAC, WAV, AAC (M4A), Opus or Ogg Vorbis come out. Use it to shrink a folder of WAV files to MP3, to keep WAV recordings as smaller FLAC files without losing anything, or to make an Opus copy for a phone. Every file becomes its own job, so a failed file never stops the rest.
 
-![The Convert audio form with two files in the list, Evening Tune.flac and Morning Walk.wav, each with its length, codec, sample rate and channels. Output format is MP3 with Constant bitrate (CBR) at 192 kb/s, then Channels, Tags and cover art, Advanced audio, the Output folder and Name suffix boxes, and Preview & run….](images/convert-audio.png)
+![The Convert audio form with two files in the list, Evening Tune.flac and Morning Walk.wav, each with its length, codec, sample rate and channels. Output format is MP3 with Constant bitrate (CBR) at 192 kb/s under the heading Convert to, then Channels, Tags and cover art, Advanced audio, the Output folder and Name suffix boxes, and Preview & run….](images/convert-audio.png)
 
 - Add files by dropping them, **Add files…** or **Add folder…**. Each row shows the file's length, codec, sample rate and channels. Only the first audio track of a file is converted; if a file has more, a note says so.
 - **Output format** has a **(?)** next to it that explains each format in plain words:
