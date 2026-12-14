@@ -2898,15 +2898,14 @@ impl eframe::App for App {
                 }
                 ui.add_space(10.0);
                 let blocker = self.pre.editor(idx, &self.settings).mode.run_blocker();
-                ui.horizontal_wrapped(|ui| {
-                    let run = ui.add_enabled(blocker.is_none(), egui::Button::new(RichText::new("Preview & run…").strong()).min_size(egui::vec2(180.0, 32.0)));
-                    if run.clicked() {
-                        self.start_preview(ctx);
-                    }
-                    if let Some(why) = &blocker {
-                        common::warn(ui, why.clone());
-                    }
-                });
+                let run = ui.add_enabled(blocker.is_none(), egui::Button::new(RichText::new("Preview & run…").strong()).min_size(egui::vec2(180.0, 32.0)));
+                if run.clicked() {
+                    self.start_preview(ctx);
+                }
+                if let Some(why) = &blocker {
+                    // on its own line so it wraps inside the form at any text size
+                    common::warn(ui, why.clone());
+                }
                 ui.add_space(10.0);
             });
         });

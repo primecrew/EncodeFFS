@@ -324,7 +324,7 @@ mod source_range_tests {
         let run = |r| plan(&ins, &BatchSettings { source_range: r, ..Default::default() }, Path::new("/out")).unwrap();
         let jobs = run(SourceRange::ConvertTv);
         let v: Vec<String> = jobs.iter().map(vf).collect();
-        assert_eq!(v, [KEEP_TV_FILTER, RANGE_FILTER, RANGE_FILTER, RANGE_FILTER, RANGE_FILTER], "a TV file is never squeezed again");
+        assert_eq!(v, [KEEP_TV_FILTER, RANGE_FILTER, RANGE_FILTER, RANGE_FILTER, RANGE_FILTER], "a file that says TV range is never squeezed again; an untagged one is, because Convert was chosen");
         let jobs = run(SourceRange::KeepFull);
         let v: Vec<String> = jobs.iter().map(vf).collect();
         assert_eq!(v, [KEEP_TV_FILTER, KEEP_FULL_FILTER, KEEP_FULL_FILTER, KEEP_FULL_FILTER, KEEP_TV_FILTER]);

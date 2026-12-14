@@ -635,7 +635,7 @@ impl MediaInfo {
     }
 
     /// What the colour range of the first real video stream looks like (tag + pixel format),
-    /// for Source range = Auto.
+    /// for the Source range row (Re-encode and Batch re-encode).
     pub fn video_range_detected(&self) -> crate::cmd::common::DetectedRange {
         match self.video() {
             Some(v) => crate::cmd::common::detect_range(v.color_range.as_deref().and_then(ColorRange::parse), v.pix_fmt.as_deref()),

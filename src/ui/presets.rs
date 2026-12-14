@@ -1324,6 +1324,35 @@ mod tests {
     }
 
     #[test]
+    fn older_saved_re_encode_presets_open_unmodified_with_the_new_range_and_deinterlace_choices() {
+        let s = Settings::default();
+        let old = |vals: Value| {
+            let mut p = presets::factory("builtin-reencode").unwrap();
+            p.id = "pold".into();
+            p.builtin = None;
+            p.values = vals;
+            p
+        };
+        // 1.5.1 and older: the colour range box ticked, the deinterlace box left at its default
+        let p = old(json!({"range_convert": true, "deinterlace": true, "deinterlace_anyway": false}));
+        let e = make_editor(&p, &s, None).unwrap();
+        assert!(!e.modified(), "opening an older preset is not an edit");
+        let v = canonical_values(&p, &s).unwrap();
+        assert_eq!(v["source_range"], json!("ConvertTv"));
+        assert_eq!(v["deinterlace_choice"], Value::Null, "the old default follows the file");
+        assert!(v.get("range_convert").is_none() && v.get("deinterlace").is_none() && v.get("deinterlace_anyway").is_none());
+        // saved again, it opens the same way
+        let p2 = Preset { values: v.clone(), ..p.clone() };
+        assert_eq!(canonical_values(&p2, &s).unwrap(), v);
+        // a box that was cleared on purpose, and a range choice, are kept
+        let p = old(json!({"deinterlace": false, "source_range": "KeepFull"}));
+        let v = canonical_values(&p, &s).unwrap();
+        assert_eq!((v["deinterlace_choice"].clone(), v["source_range"].clone()), (json!(false), json!("KeepFull")));
+        // 1.5.1 test builds called "no choice" Auto
+        assert_eq!(canonical_values(&old(json!({"source_range": "Auto"})), &s).unwrap()["source_range"], json!("Ask"));
+    }
+
+    #[test]
     fn every_kind_roundtrips_stably() {
         let s = Settings::default();
         for p in presets::factory_all() {

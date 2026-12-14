@@ -91,6 +91,8 @@ impl BatchMode {
         let status = if n == 1 { self.rows.iter().filter(|r| r.include).filter_map(|r| r.info.as_ref().ok()).next().map(|i| i.video_range_detected().status().to_string()).unwrap_or_default() } else { format!("{n} videos: {}", parts.join(", ")) };
         let choice = self.st.bs.source_range;
         let needs_choice = full > 0 && choice == SourceRange::Ask;
+        // Convert to TV range also squeezes a file with no range label (it is treated as TV range otherwise)
+        let untagged_converted = if choice == SourceRange::ConvertTv { untagged } else { 0 };
         let note = if needs_choice {
             Some((format!("{full} of the {n} videos are full range. Choose one thing to do with the full-range ones before running."), true))
         } else if full > 0 && choice != SourceRange::Ask {
@@ -99,8 +101,14 @@ impl BatchMode {
                 SourceRange::KeepFull => "kept as full range and labelled full range",
                 _ => "treated as TV range (dark scenes may look crushed)",
             };
-            let rest = if n > full { " The others are left as they are." } else { "" };
+            let rest = match (n > full, untagged_converted > 0) {
+                (false, _) => String::new(),
+                (true, true) => format!(" The {untagged_converted} video(s) with no range label are converted too, because you chose Convert; Limited ones are left as they are."),
+                (true, false) => " The others are left as they are.".to_string(),
+            };
             Some((format!("The {full} full-range video(s) are {what}.{rest}"), choice == SourceRange::KeepTv))
+        } else if untagged_converted > 0 {
+            Some((format!("The {untagged_converted} video(s) with no range label are converted to TV levels, because you chose Convert. Limited ones are left as they are."), false))
         } else {
             Some(("Nothing to choose: these videos are left as they are.".into(), false))
         };
@@ -416,8 +424,7 @@ mod source_range_tests {
 
     #[test]
     fn full_range_files_block_the_run_until_one_choice_is_made() {
-        let mut m = BatchMode::default();
-        m.rows = vec![row("/in/a.mkv", "tv", "progressive"), row("/in/b.mkv", "pc", "progressive"), row("/in/c.mkv", "pc", "progressive")];
+        let mut m = BatchMode { rows: vec![row("/in/a.mkv", "tv", "progressive"), row("/in/b.mkv", "pc", "progressive"), row("/in/c.mkv", "pc", "progressive")], ..Default::default() };
         let v = m.range_view();
         assert!(v.needs_choice && v.full);
         assert_eq!(v.status.as_deref(), Some("3 videos: 2 Full range (0–255), 1 Limited (TV) range (16–235)"));
@@ -432,7 +439,15 @@ mod source_range_tests {
         m.rows[2].include = false;
         assert!(m.run_blocker().is_none());
         assert!(!m.range_view().needs_choice);
+        // Convert also squeezes a file with no range label, and the row says so
+        m.rows = vec![row("/in/a.mkv", "tv", "progressive"), row("/in/u.mkv", "", "progressive")];
+        m.st.bs.source_range = SourceRange::ConvertTv;
+        let note = m.range_view().note.unwrap().0;
+        assert!(note.contains("no range label") && note.contains("converted"), "{note}");
+        m.st.bs.source_range = SourceRange::Ask;
+        assert!(m.range_view().note.unwrap().0.contains("Nothing to choose"));
         // video copy: nothing to ask
+        m.rows = vec![row("/in/a.mkv", "tv", "progressive"), row("/in/b.mkv", "pc", "progressive"), row("/in/c.mkv", "pc", "progressive")];
         m.rows[1].include = true;
         assert!(m.run_blocker().is_some());
         m.st.bs.passthrough = ffenc::cmd::common::Passthrough::Both;

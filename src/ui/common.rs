@@ -1280,18 +1280,17 @@ pub fn deinterlace_auto_ui(ui: &mut Ui, choice: &mut Option<bool>, found: Option
             hint(ui, line.clone());
         }
         if let Some(c) = *choice {
-            if c != interlaced && found.is_some() {
-                let text = if c { "You ticked this for a file that is not interlaced: its frame rate is doubled." } else { "You cleared this for an interlaced file: it stays interlaced." };
+            // a choice that differs from what the file says gets a line, and a way back to "follow the file"
+            let differs = found.is_some() && c != interlaced;
+            if differs || found.is_none() {
                 ui.horizontal(|ui| {
-                    hint(ui, text);
+                    if differs {
+                        hint(ui, if c { "You ticked this for a file that is not interlaced: its frame rate is doubled." } else { "You cleared this for an interlaced file: it stays interlaced." });
+                    }
                     if ui.small_button("Follow the file").on_hover_text("Tick it only when ffprobe finds interlaced video").clicked() {
                         *choice = None;
                     }
                 });
-            } else if found.is_none() {
-                if ui.small_button("Follow the file").on_hover_text("Tick it only when ffprobe finds interlaced video").clicked() {
-                    *choice = None;
-                }
             }
         }
     });

@@ -35,7 +35,7 @@ pub const SOURCE_RANGE: &str = "What the app found about the file's black and wh
 /// The (?) pop-up next to Source range.
 pub const SOURCE_RANGE_HELP: &str = "Video stores black and white at one of two sets of levels. TV range (also called limited) puts black at 16 and white at 235. Full range (also called PC) uses 0 to 255. TVs, Plex and web players expect TV range.
 
-The app only reports what it finds. The bold line next to the Source range box says what the file's own label says. A file that says it is Limited (TV) range, or has no label, is left exactly as it is, so its picture is never squeezed twice. An OBS recording set to Limited stays as recorded.
+The app only reports what it finds. The bold line next to the Source range box says what the file's own label says. A file that says it is Limited (TV) range is left exactly as it is, so its picture is never squeezed twice. An OBS recording set to Limited stays as recorded. A file with no label is treated as TV range and left alone too.
 
 A file that says it is Full range (or RGB video such as a Vegas frameserve) needs your choice, and the app does not pick for you. Run stays off until you choose:
 
@@ -45,7 +45,7 @@ Keep full range leaves the levels alone and labels the new file full range (0–
 
 Keep TV range as is treats the file as TV range: the levels are left alone and the new file is labelled TV range. Use it only when a file is labelled full range but really is TV range. On a true full-range file, dark scenes look crushed.
 
-If you save a preset with a choice made, it is used without asking, but only for files that are full range. A Limited file is never changed by a saved choice.";
+If you save a preset with a choice made, it is used without asking. It only acts on files that are full range; a Limited file is never changed by it. The one extra: Convert to TV range also converts a file that has no label, for a file you know is really full range.";
 
 pub const FASTSTART: &str = "Moves the MP4 index to the front so playback can start before the whole file loads (web, Plex over network, phones). Adds a short rewrite at the end. MP4/MOV only.";
 

@@ -74,10 +74,6 @@ impl SourceRange {
             SourceRange::KeepTv => "Keep TV range as is",
         }
     }
-    /// A choice has been made (anything but Ask).
-    pub fn chosen(self) -> bool {
-        self != SourceRange::Ask
-    }
 }
 
 /// What ffprobe says about a file's range (first video stream).
@@ -180,6 +176,7 @@ pub fn decide_range(setting: SourceRange, detected: DetectedRange) -> RangeDecis
             SourceRange::KeepFull => d(RangeAction::KeepFull, "Full range kept as it is (your choice). The new file is labelled full range.", false, false),
             SourceRange::KeepTv => d(RangeAction::KeepTv, "This file says it is full range. Treating it as TV range can make dark scenes look crushed.", true, false),
         },
+        // no tag: treated as TV range (most video is), unless the user chose Convert to TV range on purpose
         D::UntaggedYuv => match setting {
             SourceRange::ConvertTv => d(RangeAction::Convert, "No range tag; converted from full range to TV levels as you chose.", false, false),
             _ => d(RangeAction::KeepTv, "No range tag, so it is treated as TV range and the levels are left as they are (most video is).", false, false),
@@ -1123,7 +1120,7 @@ mod source_range_tests {
             let r = decide_range(s, D::Limited);
             assert_eq!((r.action, r.needs_choice, r.warn), (RangeAction::KeepTv, false, false), "{s:?}");
         }
-        // untagged video is treated as TV range; only an explicit Convert squeezes it (old tick box)
+        // untagged video is treated as TV range; only an explicit Convert squeezes it
         assert_eq!(decide_range(SourceRange::ConvertTv, D::UntaggedYuv).action, RangeAction::Convert);
         for s in [SourceRange::Ask, SourceRange::KeepFull, SourceRange::KeepTv] {
             assert_eq!(decide_range(s, D::UntaggedYuv).action, RangeAction::KeepTv, "{s:?}");
