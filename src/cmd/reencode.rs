@@ -120,6 +120,7 @@ pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
         let range = match pr.range {
             RangeAction::Convert => Some(super::codecs::range_filter(&pr.video)),
             RangeAction::KeepTv => Some(super::codecs::keep_tv_filter(&pr.video)),
+            RangeAction::KeepFull => Some(super::codecs::keep_full_filter(&pr.video)),
             RangeAction::None => None,
         };
         let tags = pr.range != RangeAction::None;
@@ -135,6 +136,10 @@ pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
         } else {
             let filter = join_filters(&[crop, deint, resize, range]);
             a.extend(super::codecs::video_args(&pr.video, filter.as_deref(), tags, &pr.output));
+        }
+        if pr.range == RangeAction::KeepFull {
+            // the encoder args carry the TV tags; a kept full-range picture is labelled full range
+            retag_full_range(&mut a);
         }
     } else {
         a.push_all(["-c:v", "copy"]);
@@ -539,6 +544,38 @@ mod source_range_tests {
         let b = build(&pr).unwrap();
         let i = b.args.iter().position(|a| a == "-filter_complex").unwrap();
         assert!(b.args[i + 1].ends_with(&format!("{RANGE_FILTER}[vout]")), "{}", b.args[i + 1]);
+    }
+
+    #[test]
+    fn keep_full_has_no_squeeze_and_is_labelled_full_range() {
+        let mut pr = base();
+        pr.range = RangeAction::KeepFull;
+        let s = j(&pr);
+        assert!(s.contains("-pix_fmt yuv420p -vf scale=in_range=full:out_range=full -color_range pc -colorspace bt709 -color_primaries bt709 -color_trc bt709"), "{s}");
+        assert!(!s.contains("out_range=tv") && !s.contains("-color_range tv"), "{s}");
+    }
+
+    #[test]
+    fn keep_full_for_every_codec_ten_bit_resize_and_watermark() {
+        let mut pr = base();
+        pr.range = RangeAction::KeepFull;
+        pr.resize = Some(ResizeSize { width: 1280, height: 720, anamorphic: false });
+        pr.video.output_fps = "30".into();
+        let s = j(&pr);
+        assert!(s.contains(&format!("-vf scale=1280:720,{KEEP_FULL_FILTER},fps=30 -color_range pc")), "{s}");
+        for codec in [VideoCodec::Hevc, VideoCodec::Av1] {
+            pr.video = VideoEncode { codec, ten_bit: true, crf: 28, ..Default::default() };
+            let s = j(&pr);
+            assert!(s.contains(&format!("{KEEP_FULL_FILTER},format=yuv420p10le -color_range pc")), "{codec:?} {s}");
+            assert!(!s.contains("-color_range tv"), "{s}");
+        }
+        pr.video = VideoEncode::default();
+        pr.picture.overlay = Some(super::super::picture::OverlayPx { image: "/w/logo.png".into(), w: 100, h: None, x: 10, y: 10, opacity: 1.0 });
+        let b = build(&pr).unwrap();
+        let i = b.args.iter().position(|a| a == "-filter_complex").unwrap();
+        assert!(b.args[i + 1].contains(KEEP_FULL_FILTER), "{}", b.args[i + 1]);
+        let s = b.args.join(" ");
+        assert!(s.contains("-color_range pc -colorspace bt709") && !s.contains("-color_range tv"), "{s}");
     }
 
     #[test]

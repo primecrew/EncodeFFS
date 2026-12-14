@@ -1152,6 +1152,14 @@ impl App {
 
     fn start_preview(&mut self, ctx: &egui::Context) {
         let pending = self.pending_run.take();
+        let blocked = {
+            let idx = self.pre.current;
+            self.pre.editor(idx, &self.settings).mode.run_blocker()
+        };
+        if let Some(why) = blocked {
+            self.error = Some(why);
+            return;
+        }
         let Some(ff) = self.ff.clone() else {
             self.error = Some("FFmpeg was not found. Set the folder in File › Settings or use Help › Check for FFmpeg updates to download it.".into());
             return;
@@ -2889,9 +2897,16 @@ impl eframe::App for App {
                     self.save_settings();
                 }
                 ui.add_space(10.0);
-                if ui.add_sized([180.0, 32.0], egui::Button::new(RichText::new("Preview & run…").strong())).clicked() {
-                    self.start_preview(ctx);
-                }
+                let blocker = self.pre.editor(idx, &self.settings).mode.run_blocker();
+                ui.horizontal_wrapped(|ui| {
+                    let run = ui.add_enabled(blocker.is_none(), egui::Button::new(RichText::new("Preview & run…").strong()).min_size(egui::vec2(180.0, 32.0)));
+                    if run.clicked() {
+                        self.start_preview(ctx);
+                    }
+                    if let Some(why) = &blocker {
+                        common::warn(ui, why.clone());
+                    }
+                });
                 ui.add_space(10.0);
             });
         });

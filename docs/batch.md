@@ -17,7 +17,7 @@ Tips:
 
 - **Create chapters for files without any, every N min** adds chapters only to files that have none. Files with chapters keep theirs.
 - Each file gets its own progress line in the queue. If one file fails, the others still run.
-- **Source range** works per file: with **Auto (check each file)**, full-range and RGB files are converted to TV levels and files that are already TV range (or have no range label) are left as is, so a folder of mixed OBS Limited and Full recordings comes out right. The line under the drop-down counts what Auto will do, and **Preview & run…** shows it too. A manual choice applies to every file.
+- **Source range** works per file. Encode FFS checks every file and the row reports what it found, for example "3 videos: 2 Full range (0–255), 1 Limited (TV) range (16–235)". Limited and untagged files are left as they are. If any file is full range (or RGB), nothing is pre-selected and **Preview & run…** stays off, with the reason beside it, until you choose one thing for those files: **Convert to TV range**, **Keep full range** or **Keep TV range as is**. The choice applies to the full-range files only; the others are not touched, so a folder of mixed OBS Limited and Full recordings comes out right. A saved preset with a choice applies it without asking.
 - Trim applies to every file. See [Trim and time formats](trim-and-time.md).
 - The **Recent** list starts with your Settings folder, then folders you used lately.
 

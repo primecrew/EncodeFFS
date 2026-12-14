@@ -391,6 +391,15 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_full_range_label_survives_the_gpu_rewrite() {
+        let args = s(&["-i", "in.mp4", "-c:v", "libx264", "-crf", "22", "-preset", "slow", "-pix_fmt", "yuv420p", "-vf", "scale=in_range=full:out_range=full", "-color_range", "pc", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "out.mp4"]);
+        let nv = det(&[(VideoCodec::H264, HwVendor::Nvidia, true, false)]);
+        let g = rewrite(&args, &nv).unwrap().args.join(" ");
+        assert!(g.contains("h264_nvenc") && g.contains("-vf scale=in_range=full:out_range=full -color_range pc -colorspace bt709"), "{g}");
+        assert!(!g.contains("-color_range tv"), "{g}");
+    }
+
+    #[test]
     fn support_line_wording() {
         use crate::cmd::codecs::Encoders;
         let all = Encoders { libx265: true, libsvtav1: true, ac3: true, ..Default::default()};

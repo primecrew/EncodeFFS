@@ -30,24 +30,28 @@ pub const FILM_GRAIN_DENOISE_OFF: &str = "Turn film grain on first. Denoise only
 pub const COLOUR_RANGE: &str = "Converts full-range (PC) video to TV (limited) range and tags the file that way. Most game captures and camera files are already TV range. Squeezing twice gives grey blacks — check a dark scene, and leave this off unless the source is full range.";
 
 /// Hover on the Source range row (Re-encode and Batch re-encode).
-pub const SOURCE_RANGE: &str = "How the app handles the file's black and white levels. Auto checks each file: full-range files are converted to TV levels, and files already in TV range are left alone so blacks don't turn grey.";
+pub const SOURCE_RANGE: &str = "What the app found about the file's black and white levels, and what to do with them. A full-range file (0–255) needs your choice; a limited (TV) range file is left as it is.";
 
 /// The (?) pop-up next to Source range.
 pub const SOURCE_RANGE_HELP: &str = "Video stores black and white at one of two sets of levels. TV range (also called limited) puts black at 16 and white at 235. Full range (also called PC) uses 0 to 255. TVs, Plex and web players expect TV range.
 
-Auto (check each file) reads each file's own range label. Files that say they are full range, and RGB video such as a Vegas frameserve, are converted to TV levels. Files that are already TV range are left as they are, so the picture is never squeezed twice. An OBS recording set to Limited stays exactly as recorded; one set to Full is converted.
+The app only reports what it finds. The bold line next to the Source range box says what the file's own label says. A file that says it is Limited (TV) range, or has no label, is left exactly as it is, so its picture is never squeezed twice. An OBS recording set to Limited stays as recorded.
 
-A file with no range label is treated as TV range, because nearly all video is. The line under the drop-down says what Auto decided for the current file.
+A file that says it is Full range (or RGB video such as a Vegas frameserve) needs your choice, and the app does not pick for you. Run stays off until you choose:
 
-Pick a manual choice only when a file is labelled wrong. Use “Full range: convert to TV levels” for a file that really is full range but isn't labelled that way (dark scenes look crushed). Use “Already TV (limited): leave as is” for a file labelled full range that really isn't (blacks come out grey).
+Convert to TV range squeezes 0–255 into 16–235 and labels the new file TV range, BT.709. This is the best choice for TVs and Plex.
 
-Either way the new file is labelled TV range, BT.709, so TVs show it correctly.";
+Keep full range leaves the levels alone and labels the new file full range (0–255), BT.709. Players that read the label show it correctly; some TVs and web players ignore it.
+
+Keep TV range as is treats the file as TV range: the levels are left alone and the new file is labelled TV range. Use it only when a file is labelled full range but really is TV range. On a true full-range file, dark scenes look crushed.
+
+If you save a preset with a choice made, it is used without asking, but only for files that are full range. A Limited file is never changed by a saved choice.";
 
 pub const FASTSTART: &str = "Moves the MP4 index to the front so playback can start before the whole file loads (web, Plex over network, phones). Adds a short rewrite at the end. MP4/MOV only.";
 
 pub const CONTAINER: &str = "The kind of output file: MP4 plays in more places; MKV can keep more kinds of audio, subtitles and attachments. Where Auto is offered, MKV inputs stay MKV and everything else becomes MP4.";
 
-pub const DEINTERLACE: &str = "Turns interlaced video (the old “combed” look) into normal progressive frames. It runs when the file is detected as interlaced, including a short frame scan when ffprobe is unsure. Leave it on unless you have a reason not to; if detection misses a file, tick Deinterlace anyway.";
+pub const DEINTERLACE: &str = "Turns interlaced video (the old “combed” look) into normal progressive frames at double the frame rate (bwdif). In Re-encode and Batch the box is ticked only when ffprobe says the file is interlaced, the line under it says what was found, and you can tick or clear it yourself.";
 
 pub const RESIZE: &str = "Changes the height of the picture; the width stays in proportion to the display shape. Anamorphic sources (typical DVD rips) use that display shape, not the stored pixel size, and are tagged square after resizing. Leave this off to keep the original size.";
 

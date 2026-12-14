@@ -1189,41 +1189,113 @@ pub fn range_ui(ui: &mut Ui, v: &mut bool, probed: Option<Option<ffenc::cmd::com
     }
 }
 
-/// Source range row for Re-encode and Batch re-encode: a small drop-down, a (?) pop-up and
-/// one line saying what happens to the current file(s). `note` is (text, is_warning);
-/// `source` is the probed tag, for the "already TV range" conversion warning.
-pub fn source_range_ui(ui: &mut Ui, id: &str, v: &mut ffenc::cmd::common::SourceRange, note: Option<(String, bool)>, source: Option<ffenc::cmd::common::ColorRange>) {
+/// What the Source range row shows about the file(s): ffprobe's finding in plain words.
+#[derive(Default, Clone)]
+pub struct RangeView {
+    /// The bold status line, e.g. "This video is Full range (0–255)". None before a probe.
+    pub status: Option<String>,
+    /// A full-range file is involved (shows the "!" icon).
+    pub full: bool,
+    /// A full-range file is waiting for the user's choice.
+    pub needs_choice: bool,
+    /// One line about what will happen: (text, is_warning).
+    pub note: Option<(String, bool)>,
+}
+
+/// The Source range row's view of one probed file.
+pub fn range_view(setting: ffenc::cmd::common::SourceRange, detected: ffenc::cmd::common::DetectedRange) -> RangeView {
+    let d = ffenc::cmd::common::decide_range(setting, detected);
+    RangeView { status: Some(detected.status().to_string()), full: detected.is_full(), needs_choice: d.needs_choice, note: Some((d.note, d.warn)) }
+}
+
+/// A small 16 x 16 round "!" badge that says "check this". Drawn with the painter so it follows the
+/// theme: amber (warning colour) when a decision is needed, blue (info colour) when it is only informational.
+pub fn attention_icon(ui: &mut Ui, needs_decision: bool, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+    let pal = crate::ui::theme::c();
+    let fill = if needs_decision { pal.warn } else { pal.info };
+    let lum = 0.299 * fill.r() as f32 + 0.587 * fill.g() as f32 + 0.114 * fill.b() as f32;
+    let glyph = if lum > 140.0 { egui::Color32::from_rgb(20, 20, 20) } else { egui::Color32::WHITE };
+    let p = ui.painter();
+    p.circle_filled(rect.center(), 8.0, fill);
+    if pal.high_contrast {
+        p.circle_stroke(rect.center(), 7.5, egui::Stroke::new(1.5_f32, egui::Color32::WHITE));
+    }
+    p.text(rect.center() + egui::vec2(0.0, 0.5), egui::Align2::CENTER_CENTER, "!", egui::FontId::new(12.0, egui::FontFamily::Proportional), glyph);
+    named(resp, egui::WidgetType::Label, tip)
+}
+
+/// Source range row for Re-encode and Batch re-encode: the bold finding (with the "!" badge for a
+/// full-range file), the drop-down with its (?) pop-up, and one line about what happens.
+pub fn source_range_ui(ui: &mut Ui, id: &str, v: &mut ffenc::cmd::common::SourceRange, view: &RangeView) {
     use ffenc::cmd::common::SourceRange;
-    let conflict = ffenc::cmd::conflicts::source_already_limited(*v == SourceRange::ConvertFull, source);
+    let pal = crate::ui::theme::c();
     row_label_tip(ui, "Source range", option_tips::SOURCE_RANGE);
     ui.vertical(|ui| {
+        if let Some(status) = &view.status {
+            ui.horizontal(|ui| {
+                if view.full {
+                    let tip = if view.needs_choice { "Check this: a full-range video needs your choice before it can run." } else { "Check this: this video is full range. Your choice below is applied to it." };
+                    attention_icon(ui, view.needs_choice, tip);
+                }
+                let color = if view.needs_choice { pal.warn } else if view.full { pal.info } else { pal.ok };
+                ui.label(RichText::new(status).strong().color(color));
+            });
+        }
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt(format!("{id}_srcrange")).selected_text(v.label()).show_ui(ui, |ui| {
+            let shown = match (*v, view.needs_choice, view.status.is_some()) {
+                (SourceRange::Ask, true, _) => "Choose…",
+                (SourceRange::Ask, false, true) => "Nothing to choose",
+                _ => v.label(),
+            };
+            egui::ComboBox::from_id_salt(format!("{id}_srcrange")).selected_text(shown).show_ui(ui, |ui| {
                 for r in SourceRange::ALL {
                     ui.selectable_value(v, r, r.label());
                 }
             });
             help_button(ui, &format!("{id}_srcrange_help"), "About Source range", "How the app handles the file's colour range", option_tips::SOURCE_RANGE_HELP, "FFENC_GUIDE_SOURCE_RANGE_HELP");
         });
-        match note {
-            Some((n, true)) if conflict.is_none() => {
-                warn(ui, n);
-                if ui.small_button("Use Auto").on_hover_text("Let the app check each file's range").clicked() {
-                    *v = SourceRange::Auto;
-                }
-            }
-            Some((n, false)) => hint(ui, n),
-            _ => {}
+        match &view.note {
+            Some((n, true)) => warn(ui, n.clone()),
+            Some((n, false)) => hint(ui, n.clone()),
+            None => {}
         }
     });
     ui.end_row();
-    if let Some(c) = conflict {
-        ui.label("");
-        if let ConflictAction::Fix(_) = conflict_warning_ui(ui, &c, false) {
-            *v = SourceRange::Auto;
+}
+
+/// Deinterlace row for Re-encode and Batch re-encode. The box shows what will happen: ticked when
+/// ffprobe found interlaced video (unless the user chose otherwise), clear for progressive video.
+/// 'choice' is None while it follows the file; ticking or clearing sets it (and it is saved with a preset).
+/// 'found' = (interlaced, plain-words line) from the probe, None before one.
+pub fn deinterlace_auto_ui(ui: &mut Ui, choice: &mut Option<bool>, found: Option<(bool, String)>) {
+    row_label_tip(ui, "Deinterlace", crate::ui::option_tips::DEINTERLACE);
+    ui.vertical(|ui| {
+        let interlaced = found.as_ref().map(|f| f.0).unwrap_or(false);
+        let mut on = ffenc::cmd::common::deinterlace_wanted(*choice, interlaced);
+        if ui.checkbox(&mut on, "bwdif double-rate deinterlace").changed() {
+            *choice = Some(on);
         }
-        ui.end_row();
-    }
+        if let Some((_, line)) = &found {
+            hint(ui, line.clone());
+        }
+        if let Some(c) = *choice {
+            if c != interlaced && found.is_some() {
+                let text = if c { "You ticked this for a file that is not interlaced: its frame rate is doubled." } else { "You cleared this for an interlaced file: it stays interlaced." };
+                ui.horizontal(|ui| {
+                    hint(ui, text);
+                    if ui.small_button("Follow the file").on_hover_text("Tick it only when ffprobe finds interlaced video").clicked() {
+                        *choice = None;
+                    }
+                });
+            } else if found.is_none() {
+                if ui.small_button("Follow the file").on_hover_text("Tick it only when ffprobe finds interlaced video").clicked() {
+                    *choice = None;
+                }
+            }
+        }
+    });
+    ui.end_row();
 }
 
 pub fn faststart_ui(ui: &mut Ui, v: &mut bool, enabled: bool) {

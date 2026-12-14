@@ -35,10 +35,15 @@ struct State {
     trim_end: f64,
     resize: bool,
     resize_height: u32,
-    /// Source range (Auto = check each file). Older saves had a range_convert checkbox; see load().
+    /// What to do with a full-range file (Ask = no choice yet). Older saves had a range_convert checkbox; see load().
     source_range: SourceRange,
-    deinterlace: bool,
-    deinterlace_anyway: bool,
+    /// None = tick Deinterlace only when ffprobe finds interlaced video; Some = the user's own choice.
+    deinterlace_choice: Option<bool>,
+    /// Older saves: the box that was on by default, and "Deinterlace anyway" (read once, see load()).
+    #[serde(skip_serializing)]
+    deinterlace: Option<bool>,
+    #[serde(skip_serializing)]
+    deinterlace_anyway: Option<bool>,
     chapter_mode: ChapterMode,
     chapter_interval_min: f64,
     manual: Vec<ManualChapter>,
@@ -83,9 +88,10 @@ impl State {
             trim_end: s.trim_end,
             resize: false,
             resize_height: 720,
-            source_range: SourceRange::Auto,
-            deinterlace: true,
-            deinterlace_anyway: false,
+            source_range: SourceRange::Ask,
+            deinterlace_choice: None,
+            deinterlace: None,
+            deinterlace_anyway: None,
             chapter_mode: ChapterMode::Off,
             chapter_interval_min: s.chapter_interval_min,
             manual: vec![],
@@ -191,13 +197,10 @@ impl Mode for ReencodeMode {
                     }
                 });
                 ui.end_row();
-                let note = self.probe.info().map(|i| {
-                    let d = decide_range(st.source_range, i.video_range_detected());
-                    (d.note, d.warn)
-                });
-                source_range_ui(ui, "m1", &mut st.source_range, note, self.probe.info().and_then(|i| i.video_color_range()));
-                let interlaced = summary.as_ref().map(|s| s.interlaced);
-                deinterlace_ui(ui, &mut st.deinterlace, &mut st.deinterlace_anyway, interlaced);
+                let view = self.probe.info().map(|i| range_view(st.source_range, i.video_range_detected())).unwrap_or_default();
+                source_range_ui(ui, "m1", &mut st.source_range, &view);
+                let found = self.probe.info().and_then(|i| i.video_summary().ok()).map(|v| (v.interlaced, interlace_found(v.field_order.as_deref(), v.interlaced_by_scan)));
+                deinterlace_auto_ui(ui, &mut st.deinterlace_choice, found);
                 crate::ui::picture::watermark_row(ui, &mut st.picture.watermark, &mut self.pic);
                 crate::ui::picture::crop_row(ui, &mut st.picture.crop, &pic_srcs, &mut self.pic);
             });
@@ -270,6 +273,9 @@ impl Mode for ReencodeMode {
         let mut audio = st.audio.clone();
         crate::ui::codecs_ui::apply_source_audio(&mut audio, Some(info));
         let range_decision = decide_range(st.source_range, info.video_range_detected());
+        if st.passthrough.encodes_video() && range_decision.needs_choice {
+            return Err("This video is full range (0–255). Choose a Source range option first: Convert to TV range, Keep full range or Keep TV range as is.".into());
+        }
         let pr = ReencodeParams {
             input: input.clone(),
             output: output.clone(),
@@ -281,7 +287,7 @@ impl Mode for ReencodeMode {
             audio,
             range: if st.passthrough.encodes_video() { range_decision.action } else { RangeAction::None },
             resize,
-            deinterlace: st.deinterlace && (v.interlaced || st.deinterlace_anyway),
+            deinterlace: deinterlace_wanted(st.deinterlace_choice, v.interlaced),
             chapters,
             faststart: st.faststart,
             subtitle_streams: info.subtitle_refs(),
@@ -330,22 +336,29 @@ impl Mode for ReencodeMode {
     fn load(&mut self, v: &serde_json::Value, s: &Settings) {
         self.st = restore(v, State::from_settings(s));
         self.st.source_range = migrate_source_range(v, self.st.source_range);
+        if self.st.deinterlace_choice.is_none() {
+            self.st.deinterlace_choice = legacy_deinterlace_choice(self.st.deinterlace, self.st.deinterlace_anyway);
+        }
+        self.st.deinterlace = None;
+        self.st.deinterlace_anyway = None;
         self.probe = ProbeSlot::default();
         self.pic = Default::default();
     }
 
     fn conflict_warnings(&self) -> Vec<ffenc::cmd::conflicts::Conflict> {
         let out = PathBuf::from(self.st.out_dir.trim()).join(self.st.out_name.trim());
-        ffenc::cmd::conflicts::detect(&super::media_choices(&self.st.video, &self.st.audio, &self.st.container, &self.st.out_name, &self.st.last_auto, out, self.st.source_range == SourceRange::ConvertFull, self.probe.info().and_then(|i| i.video_color_range())))
+        ffenc::cmd::conflicts::detect(&super::media_choices(&self.st.video, &self.st.audio, &self.st.container, &self.st.out_name, &self.st.last_auto, out, false, None))
     }
 
     fn apply_conflict_fix(&mut self, kind: ffenc::cmd::conflicts::ConflictKind) {
         let out = PathBuf::from(self.st.out_dir.trim()).join(self.st.out_name.trim());
-        let mut convert = self.st.source_range == SourceRange::ConvertFull;
-        super::apply_media_fix(kind, &mut self.st.video, &mut self.st.audio, &mut self.st.container, &mut self.st.out_name, &mut self.st.last_auto, out, Some(&mut convert));
-        if self.st.source_range == SourceRange::ConvertFull && !convert {
-            self.st.source_range = SourceRange::Auto;
-        }
+        super::apply_media_fix(kind, &mut self.st.video, &mut self.st.audio, &mut self.st.container, &mut self.st.out_name, &mut self.st.last_auto, out, None);
+    }
+
+    fn run_blocker(&self) -> Option<String> {
+        let det = self.probe.info()?.video_range_detected();
+        (self.st.passthrough.encodes_video() && decide_range(self.st.source_range, det).needs_choice)
+            .then(|| "This video is full range (0–255). Choose a Source range option first: Convert to TV range, Keep full range or Keep TV range as is.".to_string())
     }
 }
 
@@ -353,27 +366,94 @@ impl Mode for ReencodeMode {
 mod source_range_tests {
     use super::*;
 
-    fn loaded(j: &str) -> SourceRange {
+    fn loaded_mode(j: &str) -> ReencodeMode {
         let mut m = ReencodeMode::default();
         m.load(&serde_json::from_str(j).unwrap(), &Settings::default());
-        m.st.source_range
+        m
+    }
+    fn loaded(j: &str) -> SourceRange {
+        loaded_mode(j).st.source_range
     }
 
     #[test]
     fn old_saves_load_and_new_ones_round_trip() {
-        assert_eq!(State::default().source_range, SourceRange::Auto);
-        assert_eq!(loaded(r#"{"crf_unused": 1}"#), SourceRange::Auto, "no field: Auto");
-        assert_eq!(loaded(r#"{"range_convert": false}"#), SourceRange::Auto, "old unticked box: Auto");
-        assert_eq!(loaded(r#"{"range_convert": true}"#), SourceRange::ConvertFull, "old ticked box keeps converting");
+        assert_eq!(State::default().source_range, SourceRange::Ask);
+        assert_eq!(loaded(r#"{"crf_unused": 1}"#), SourceRange::Ask, "no field: no choice");
+        assert_eq!(loaded(r#"{"range_convert": false}"#), SourceRange::Ask, "old unticked box: no choice");
+        assert_eq!(loaded(r#"{"range_convert": true}"#), SourceRange::ConvertTv, "old ticked box keeps converting");
         assert_eq!(loaded(r#"{"range_convert": true, "source_range": "KeepTv"}"#), SourceRange::KeepTv);
+        // names written by the 1.5.1 test builds
+        assert_eq!(loaded(r#"{"source_range": "Auto"}"#), SourceRange::Ask);
+        assert_eq!(loaded(r#"{"source_range": "ConvertFull"}"#), SourceRange::ConvertTv);
+        for r in [SourceRange::ConvertTv, SourceRange::KeepFull, SourceRange::KeepTv] {
+            let mut m = ReencodeMode::default();
+            m.st.source_range = r;
+            let v = m.save();
+            assert!(v.get("range_convert").is_none());
+            let mut m2 = ReencodeMode::default();
+            m2.load(&v, &Settings::default());
+            assert_eq!(m2.st.source_range, r);
+        }
+    }
+
+    #[test]
+    fn deinterlace_follows_the_file_unless_a_saved_preset_says_otherwise() {
+        // a fresh form and every preset saved before (box on by default, no "anyway") follow ffprobe
+        assert_eq!(State::default().deinterlace_choice, None);
+        assert_eq!(loaded_mode(r#"{"deinterlace": true, "deinterlace_anyway": false}"#).st.deinterlace_choice, None);
+        assert_eq!(loaded_mode("null").st.deinterlace_choice, None);
+        // a box that was cleared on purpose stays cleared; "anyway" stays on
+        assert_eq!(loaded_mode(r#"{"deinterlace": false}"#).st.deinterlace_choice, Some(false));
+        assert_eq!(loaded_mode(r#"{"deinterlace": true, "deinterlace_anyway": true}"#).st.deinterlace_choice, Some(true));
+        // the new field round trips and the old keys are not written again
         let mut m = ReencodeMode::default();
-        m.st.source_range = SourceRange::KeepTv;
+        m.st.deinterlace_choice = Some(true);
         let v = m.save();
-        assert_eq!(v["source_range"], "KeepTv");
-        assert!(v.get("range_convert").is_none());
-        let mut m2 = ReencodeMode::default();
-        m2.load(&v, &Settings::default());
-        assert_eq!(m2.st.source_range, SourceRange::KeepTv);
+        assert_eq!(v["deinterlace_choice"], true);
+        assert!(v.get("deinterlace").is_none() && v.get("deinterlace_anyway").is_none());
+        assert_eq!(loaded_mode(&v.to_string()).st.deinterlace_choice, Some(true));
+        let v = ReencodeMode::default().save();
+        assert!(v["deinterlace_choice"].is_null());
+        assert_eq!(loaded_mode(&v.to_string()).st.deinterlace_choice, None);
+    }
+
+    fn probed(range: &str, pix: &str) -> ffenc::ffmpeg::probe::MediaInfo {
+        let j = format!(r#"{{"streams":[{{"index":0,"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"pix_fmt":"{pix}","color_range":"{range}","avg_frame_rate":"60/1","field_order":"progressive"}}],"format":{{"duration":"10.0"}}}}"#);
+        ffenc::ffmpeg::probe::parse_probe_json(&j).unwrap()
+    }
+
+    #[test]
+    fn a_full_range_file_blocks_running_until_a_choice_is_made() {
+        let mut m = ReencodeMode::default();
+        assert!(m.run_blocker().is_none(), "nothing probed: no range step, nothing to ask");
+        // a limited (TV) OBS file needs no pick
+        m.probe.result = Some(Ok(probed("tv", "yuv420p")));
+        assert!(m.run_blocker().is_none());
+        // a full-range one waits for the user: nothing is pre-selected
+        m.probe.result = Some(Ok(probed("pc", "yuv420p")));
+        assert_eq!(m.st.source_range, SourceRange::Ask);
+        assert!(m.run_blocker().unwrap().contains("full range"));
+        for r in [SourceRange::ConvertTv, SourceRange::KeepFull, SourceRange::KeepTv] {
+            m.st.source_range = r;
+            assert!(m.run_blocker().is_none(), "{r:?}");
+        }
+        // video copy has no range step, so nothing to ask
+        m.st.source_range = SourceRange::Ask;
+        m.st.passthrough = Passthrough::Both;
+        assert!(m.run_blocker().is_none());
+    }
+
+    #[test]
+    fn the_row_reports_what_ffprobe_found() {
+        let view = range_view(SourceRange::Ask, DetectedRange::Full);
+        assert!(view.needs_choice && view.full);
+        assert_eq!(view.status.as_deref(), Some("This video is Full range (0–255)"));
+        let view = range_view(SourceRange::KeepFull, DetectedRange::Full);
+        assert!(!view.needs_choice && view.full);
+        let view = range_view(SourceRange::Ask, DetectedRange::Limited);
+        assert!(!view.needs_choice && !view.full);
+        assert_eq!(view.status.as_deref(), Some("This video is Limited (TV) range (16–235)"));
+        assert_eq!(range_view(SourceRange::Ask, DetectedRange::UntaggedYuv).status.as_deref(), Some("Range not tagged – treated as TV range"));
     }
 }
 

@@ -54,7 +54,7 @@ If a check line at the top of the Frameserver form starts with **Problem:**, Avi
 
 ## Dark scenes look grey or washed out
 
-The levels were probably squeezed from full range to TV range twice. In Re-encode and Batch re-encode, leave **Source range** on **Auto (check each file)**: a file that is already TV range is not squeezed again. If a file has no range label and is really full range (dark scenes look crushed), choose **Full range: convert to TV levels**. In the other presets, leave **Convert full-range to limited-range** off for normal captures (OBS and similar). For frameserving from Vegas, use **PC.709** for 8-bit projects and **Rec709** for 32-bit full-range projects.
+The levels were probably squeezed from full range to TV range twice, or a full-range file was treated as TV range. In Re-encode and Batch re-encode, read the bold line next to **Source range**: a file that says it is Limited (TV) range is never squeezed again. If the video really is full range, pick **Convert to TV range** (best for TVs and Plex) or **Keep full range** (labels the new file full range; some TVs and web players ignore the label). **Keep TV range as is** on a full-range file makes dark scenes look crushed. A file with no range label is treated as TV range; if it is really full range, set **Convert to TV range** in a saved preset. In the other presets, leave **Convert full-range to limited-range** off for normal captures (OBS and similar). For frameserving from Vegas, use **PC.709** for 8-bit projects and **Rec709** for 32-bit full-range projects.
 
 ## Which codec should I use?
 
@@ -94,7 +94,7 @@ The Audio section lists Gain, Compressor, Loudness and Limiter in that order, wi
 
 ## A DVD rip still looks combed (interlaced)
 
-Encode FFS now runs a short frame scan when ffprobe does not already report interlaced video. The Source panel says **Scan: interlaced (detected by frame scan)** when that scan finds it, and **Deinterlace** (on by default) applies. If the picture is still combed, tick **Deinterlace anyway**. The filter is not applied to progressive files unless you tick that box.
+Encode FFS runs a short frame scan when ffprobe does not already report interlaced video. The Source panel says **Scan: interlaced (detected by frame scan)** when that scan finds it. In Re-encode and Batch re-encode the **bwdif double-rate deinterlace** box is ticked only when the file is found to be interlaced, and the line under it says what was found. If the picture is still combed, tick the box yourself; you can also clear it for a file that was found interlaced. A box you set is kept when you save a preset. Do not tick it for progressive video: it doubles the frame rate for no benefit.
 
 ## A resized DVD looks stretched or the wrong shape
 

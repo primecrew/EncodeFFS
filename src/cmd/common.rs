@@ -40,29 +40,43 @@ impl ColorRange {
 }
 
 /// Source range: treat the input as TV (limited) range and keep it there. Used instead of
-/// [`RANGE_FILTER`] when the source is already limited, so its levels are not squeezed again.
+/// RANGE_FILTER when the source is already limited, so its levels are not squeezed again.
 pub const KEEP_TV_FILTER: &str = "scale=in_range=tv:out_range=tv";
+/// Keep a full-range (0-255) source full range: the levels are not touched and the output is
+/// labelled full range (see color_tag_args_full).
+pub const KEEP_FULL_FILTER: &str = "scale=in_range=full:out_range=full";
 
-/// The Source range choice on Re-encode and Batch re-encode (saved with the preset).
+/// What to do with a full-range file (the Source range choice on Re-encode and Batch re-encode,
+/// saved with the preset). Nothing is chosen by default: Ask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum SourceRange {
-    /// Check each file: convert only files that say they are full range (or RGB).
+    /// No choice yet. Files that report limited (TV) range or no range need none; a file that
+    /// reports full range makes the form ask before it can run. (1.5.1 test builds called this "Auto".)
     #[default]
-    Auto,
-    /// Always convert full range to TV levels (the old "Colour range" checkbox).
-    ConvertFull,
-    /// Always treat the file as TV (limited) range and leave its levels alone.
+    #[serde(alias = "Auto")]
+    Ask,
+    /// Squeeze full range to TV levels (0-255 to 16-235) and label the output TV range.
+    #[serde(alias = "ConvertFull")]
+    ConvertTv,
+    /// Keep the levels as they are and label the output full range.
+    KeepFull,
+    /// Treat the file as TV range: levels left as they are, output labelled TV range.
     KeepTv,
 }
 
 impl SourceRange {
-    pub const ALL: [SourceRange; 3] = [SourceRange::Auto, SourceRange::ConvertFull, SourceRange::KeepTv];
+    pub const ALL: [SourceRange; 4] = [SourceRange::Ask, SourceRange::ConvertTv, SourceRange::KeepFull, SourceRange::KeepTv];
     pub fn label(self) -> &'static str {
         match self {
-            SourceRange::Auto => "Auto (check each file)",
-            SourceRange::ConvertFull => "Full range: convert to TV levels",
-            SourceRange::KeepTv => "Already TV (limited): leave as is",
+            SourceRange::Ask => "No choice yet",
+            SourceRange::ConvertTv => "Convert to TV range (16–235)",
+            SourceRange::KeepFull => "Keep full range (0–255)",
+            SourceRange::KeepTv => "Keep TV range as is",
         }
+    }
+    /// A choice has been made (anything but Ask).
+    pub fn chosen(self) -> bool {
+        self != SourceRange::Ask
     }
 }
 
@@ -109,16 +123,35 @@ pub fn detect_range(tag: Option<ColorRange>, pix_fmt: Option<&str>) -> DetectedR
     }
 }
 
+impl DetectedRange {
+    /// True when the file is full range (or RGB, which is always full range): the case that needs a choice.
+    pub fn is_full(self) -> bool {
+        matches!(self, DetectedRange::Full | DetectedRange::FullYuvj | DetectedRange::Rgb)
+    }
+    /// The plain-words status line shown with the Source range row: what ffprobe found.
+    pub fn status(self) -> &'static str {
+        match self {
+            DetectedRange::Full | DetectedRange::FullYuvj => "This video is Full range (0–255)",
+            DetectedRange::Rgb => "This video is RGB, which is Full range (0–255)",
+            DetectedRange::Limited => "This video is Limited (TV) range (16–235)",
+            DetectedRange::UntaggedYuv => "Range not tagged – treated as TV range",
+            DetectedRange::Unknown => "Range not checked yet",
+        }
+    }
+}
+
 /// The range step that goes into the command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RangeAction {
-    /// No range filter and no colour tags (video copy, or the historic unticked checkbox).
+    /// No range filter and no colour tags (video copy, or a file that was not probed).
     #[default]
     None,
-    /// [`RANGE_FILTER`] + BT.709 limited tags: full range is squeezed to TV levels.
+    /// RANGE_FILTER + BT.709 limited tags: full range is squeezed to TV levels.
     Convert,
-    /// [`KEEP_TV_FILTER`] + BT.709 limited tags: already TV range, levels left as they are.
+    /// KEEP_TV_FILTER + BT.709 limited tags: already TV range, levels left as they are.
     KeepTv,
+    /// KEEP_FULL_FILTER + BT.709 full-range tags: full range kept and labelled full range.
+    KeepFull,
 }
 
 /// What the Source range setting does with one file, with a plain sentence for the form.
@@ -126,30 +159,30 @@ pub enum RangeAction {
 pub struct RangeDecision {
     pub action: RangeAction,
     pub note: String,
-    /// True when the note is a gentle warning (manual choice that disagrees with the file).
+    /// True when the note is a gentle warning (a choice that disagrees with the file).
     pub warn: bool,
+    /// The file is full range and no choice was made: the form cannot run until one is picked.
+    pub needs_choice: bool,
 }
 
-/// Decide the range step for one file. Auto never squeezes a file that says it is TV range,
-/// and treats untagged YUV as TV range (most video is); RGB and full-range files are converted.
+/// Decide the range step for one file. The probe only reports what it finds: a file that says it
+/// is TV (limited) range is never squeezed again, and a file with no tag is treated as TV range.
+/// A full-range (or RGB) file waits for the user's choice (Ask = needs_choice).
 pub fn decide_range(setting: SourceRange, detected: DetectedRange) -> RangeDecision {
     use DetectedRange as D;
-    let d = |action, note: &str, warn| RangeDecision { action, note: note.to_string(), warn };
-    match setting {
-        SourceRange::Auto => match detected {
-            D::Full | D::FullYuvj => d(RangeAction::Convert, "Source is full range, so it is converted to TV levels.", false),
-            D::Rgb => d(RangeAction::Convert, "Source is RGB (for example frameserved video), so it is converted to TV levels.", false),
-            D::Limited => d(RangeAction::KeepTv, "Source is already TV range (limited), so it is left as is.", false),
-            D::UntaggedYuv => d(RangeAction::KeepTv, "Source has no range tag, so it is treated as TV range and left as is (most video is). If dark scenes look crushed, pick Full range.", false),
-            D::Unknown => d(RangeAction::None, "Range not checked, so nothing is changed.", false),
+    let d = |action, note: &str, warn, needs_choice| RangeDecision { action, note: note.to_string(), warn, needs_choice };
+    match detected {
+        D::Unknown => d(RangeAction::None, "Range not checked, so nothing is changed.", false, false),
+        D::Limited => d(RangeAction::KeepTv, "Already TV range, so the levels are left as they are.", false, false),
+        D::Full | D::FullYuvj | D::Rgb => match setting {
+            SourceRange::Ask => d(RangeAction::None, "Choose what to do with this video's levels before running.", true, true),
+            SourceRange::ConvertTv => d(RangeAction::Convert, "Converted from full range to TV levels (your choice). The new file is labelled TV range.", false, false),
+            SourceRange::KeepFull => d(RangeAction::KeepFull, "Full range kept as it is (your choice). The new file is labelled full range.", false, false),
+            SourceRange::KeepTv => d(RangeAction::KeepTv, "This file says it is full range. Treating it as TV range can make dark scenes look crushed.", true, false),
         },
-        SourceRange::ConvertFull => match detected {
-            D::Limited => d(RangeAction::Convert, "This file says it is already TV range. Converting it again makes blacks grey.", true),
-            _ => d(RangeAction::Convert, "Converted from full range to TV levels (your choice).", false),
-        },
-        SourceRange::KeepTv => match detected {
-            D::Full | D::FullYuvj | D::Rgb => d(RangeAction::KeepTv, "This file says it is full range. Leaving it as is can make dark scenes look crushed.", true),
-            _ => d(RangeAction::KeepTv, "Left as is (your choice).", false),
+        D::UntaggedYuv => match setting {
+            SourceRange::ConvertTv => d(RangeAction::Convert, "No range tag; converted from full range to TV levels as you chose.", false, false),
+            _ => d(RangeAction::KeepTv, "No range tag, so it is treated as TV range and the levels are left as they are (most video is).", false, false),
         },
     }
 }
@@ -160,6 +193,23 @@ pub fn color_tag_args() -> Vec<String> {
         .iter()
         .map(|s| s.to_string())
         .collect()
+}
+
+/// BT.709 full-range tags, for output that is kept at full range (0-255).
+pub fn color_tag_args_full() -> Vec<String> {
+    ["-color_range", "pc", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Turn the limited-range tags of an encoder argument list into full-range ones.
+pub fn retag_full_range(args: &mut [String]) {
+    for i in 0..args.len().saturating_sub(1) {
+        if args[i] == "-color_range" && args[i + 1] == "tv" {
+            args[i + 1] = "pc".into();
+        }
+    }
 }
 
 /// Which streams are copied instead of re-encoded.
@@ -757,6 +807,37 @@ pub fn resize_dims(width: u32, height: u32, target_height: u32) -> Result<(u32, 
     Ok((w, h))
 }
 
+/// Whether to deinterlace one file. None = follow what ffprobe finds (deinterlace only
+/// interlaced video); Some(b) = the user ticked or unticked the box, which always wins.
+pub fn deinterlace_wanted(choice: Option<bool>, interlaced: bool) -> bool {
+    choice.unwrap_or(interlaced)
+}
+
+/// Old saves had a "deinterlace" box that was on by default and only acted on interlaced files,
+/// plus "Deinterlace anyway". Turn them into the new choice: the untouched default (on, no
+/// "anyway") follows what ffprobe finds; unticked stays off; "anyway" stays on.
+pub fn legacy_deinterlace_choice(deinterlace: Option<bool>, anyway: Option<bool>) -> Option<bool> {
+    match (deinterlace, anyway) {
+        (Some(false), _) => Some(false),
+        (_, Some(true)) => Some(true),
+        _ => None,
+    }
+}
+
+/// What ffprobe says about interlacing, in plain words, for the line under the Deinterlace box.
+pub fn interlace_found(field_order: Option<&str>, by_scan: bool) -> String {
+    if by_scan {
+        return "Found: interlaced (seen when scanning some frames).".into();
+    }
+    match field_order.map(|f| f.trim().to_ascii_lowercase()).as_deref() {
+        Some("progressive") => "Found: progressive (not interlaced).".into(),
+        Some("tt") | Some("tb") => "Found: interlaced, top field first.".into(),
+        Some("bb") | Some("bt") => "Found: interlaced, bottom field first.".into(),
+        Some(o) if !o.is_empty() && o != "unknown" => format!("Found: interlaced ({o})."),
+        _ => "Found: the file does not say whether it is interlaced, so it is treated as progressive.".into(),
+    }
+}
+
 /// ffprobe `field_order` -> interlaced? (script: present and not progressive/unknown)
 pub fn is_interlaced(field_order: Option<&str>) -> bool {
     match field_order {
@@ -1006,43 +1087,117 @@ mod source_range_tests {
     }
 
     #[test]
-    fn auto_converts_only_full_and_rgb() {
+    fn nothing_is_chosen_for_a_full_range_file_until_the_user_picks() {
         use DetectedRange as D;
-        let a = |d| decide_range(SourceRange::Auto, d);
-        assert_eq!(a(D::Full).action, RangeAction::Convert);
-        assert_eq!(a(D::FullYuvj).action, RangeAction::Convert);
-        assert_eq!(a(D::Rgb).action, RangeAction::Convert);
-        assert_eq!(a(D::Limited).action, RangeAction::KeepTv);
-        assert_eq!(a(D::UntaggedYuv).action, RangeAction::KeepTv);
-        assert_eq!(a(D::Unknown).action, RangeAction::None);
-        assert!(a(D::Limited).note.contains("already TV range"));
-        assert!(a(D::Full).note.contains("converted to TV levels"));
-        for d in [D::Full, D::FullYuvj, D::Rgb, D::Limited, D::UntaggedYuv, D::Unknown] {
-            assert!(!a(d).warn, "Auto never warns ({d:?})");
+        for d in [D::Full, D::FullYuvj, D::Rgb] {
+            let r = decide_range(SourceRange::Ask, d);
+            assert!(r.needs_choice && r.warn, "{d:?}");
+            assert_eq!(r.action, RangeAction::None, "no range step until the user picks ({d:?})");
+        }
+        // limited / untagged / not probed need no pick; limited and untagged are left as they are
+        for (d, act) in [(D::Limited, RangeAction::KeepTv), (D::UntaggedYuv, RangeAction::KeepTv), (D::Unknown, RangeAction::None)] {
+            let r = decide_range(SourceRange::Ask, d);
+            assert!(!r.needs_choice && !r.warn, "{d:?}");
+            assert_eq!(r.action, act, "{d:?}");
+        }
+        assert!(decide_range(SourceRange::Ask, D::Limited).note.contains("Already TV range"));
+    }
+
+    #[test]
+    fn a_choice_is_applied_to_full_range_files_without_asking() {
+        use DetectedRange as D;
+        for d in [D::Full, D::FullYuvj, D::Rgb] {
+            let c = decide_range(SourceRange::ConvertTv, d);
+            assert_eq!((c.action, c.needs_choice, c.warn), (RangeAction::Convert, false, false), "{d:?}");
+            let k = decide_range(SourceRange::KeepFull, d);
+            assert_eq!((k.action, k.needs_choice, k.warn), (RangeAction::KeepFull, false, false), "{d:?}");
+            let t = decide_range(SourceRange::KeepTv, d);
+            assert_eq!((t.action, t.needs_choice, t.warn), (RangeAction::KeepTv, false, true), "treating full as TV warns ({d:?})");
         }
     }
 
     #[test]
-    fn manual_overrides_win_and_warn_on_disagreement() {
+    fn a_file_that_says_tv_range_is_never_squeezed_or_relabelled_full() {
         use DetectedRange as D;
-        for d in [D::Full, D::FullYuvj, D::Rgb, D::Limited, D::UntaggedYuv, D::Unknown] {
-            assert_eq!(decide_range(SourceRange::ConvertFull, d).action, RangeAction::Convert);
-            assert_eq!(decide_range(SourceRange::KeepTv, d).action, RangeAction::KeepTv);
+        for s in SourceRange::ALL {
+            let r = decide_range(s, D::Limited);
+            assert_eq!((r.action, r.needs_choice, r.warn), (RangeAction::KeepTv, false, false), "{s:?}");
         }
-        assert!(decide_range(SourceRange::ConvertFull, D::Limited).warn);
-        assert!(!decide_range(SourceRange::ConvertFull, D::UntaggedYuv).warn);
-        assert!(decide_range(SourceRange::KeepTv, D::Full).warn);
-        assert!(decide_range(SourceRange::KeepTv, D::Rgb).warn);
-        assert!(!decide_range(SourceRange::KeepTv, D::Limited).warn);
+        // untagged video is treated as TV range; only an explicit Convert squeezes it (old tick box)
+        assert_eq!(decide_range(SourceRange::ConvertTv, D::UntaggedYuv).action, RangeAction::Convert);
+        for s in [SourceRange::Ask, SourceRange::KeepFull, SourceRange::KeepTv] {
+            assert_eq!(decide_range(s, D::UntaggedYuv).action, RangeAction::KeepTv, "{s:?}");
+        }
+        // not probed: never a range step
+        for s in SourceRange::ALL {
+            assert_eq!(decide_range(s, D::Unknown).action, RangeAction::None, "{s:?}");
+        }
     }
 
     #[test]
-    fn source_range_serde_default_is_auto() {
-        assert_eq!(SourceRange::default(), SourceRange::Auto);
+    fn the_status_line_says_what_was_found() {
+        use DetectedRange as D;
+        assert_eq!(D::Full.status(), "This video is Full range (0–255)");
+        assert_eq!(D::FullYuvj.status(), D::Full.status());
+        assert_eq!(D::Limited.status(), "This video is Limited (TV) range (16–235)");
+        assert_eq!(D::UntaggedYuv.status(), "Range not tagged – treated as TV range");
+        assert!(D::Rgb.status().contains("Full range") && D::Rgb.is_full() && !D::Limited.is_full());
+    }
+
+    #[test]
+    fn source_range_serde_old_names_and_default() {
+        assert_eq!(SourceRange::default(), SourceRange::Ask);
         for r in SourceRange::ALL {
             let j = serde_json::to_string(&r).unwrap();
             assert_eq!(serde_json::from_str::<SourceRange>(&j).unwrap(), r);
         }
+        // names saved by the 1.5.1 test builds
+        assert_eq!(serde_json::from_str::<SourceRange>("\"Auto\"").unwrap(), SourceRange::Ask);
+        assert_eq!(serde_json::from_str::<SourceRange>("\"ConvertFull\"").unwrap(), SourceRange::ConvertTv);
         assert_eq!(KEEP_TV_FILTER, "scale=in_range=tv:out_range=tv");
+        assert_eq!(KEEP_FULL_FILTER, "scale=in_range=full:out_range=full");
+    }
+
+    #[test]
+    fn full_range_tags_replace_only_the_range() {
+        let mut a: Vec<String> = ["-vf", "x"].iter().map(|s| s.to_string()).chain(color_tag_args()).collect();
+        retag_full_range(&mut a);
+        let full = color_tag_args_full();
+        assert_eq!(&a[2..], &full[..]);
+        assert_eq!(full[1], "pc");
+        assert_eq!(&full[2..], &color_tag_args()[2..]);
+    }
+
+    #[test]
+    fn deinterlace_follows_ffprobe_unless_the_user_chose() {
+        assert!(deinterlace_wanted(None, true));
+        assert!(!deinterlace_wanted(None, false), "progressive is never double-rated by default");
+        assert!(!deinterlace_wanted(Some(false), true));
+        assert!(deinterlace_wanted(Some(true), false));
+        for f in ["tt", "bb", "tb", "bt"] {
+            assert!(is_interlaced(Some(f)), "{f}");
+        }
+        for f in [Some("progressive"), Some("unknown"), Some(""), None] {
+            assert!(!is_interlaced(f), "{f:?}");
+        }
+    }
+
+    #[test]
+    fn old_deinterlace_boxes_become_the_new_choice() {
+        assert_eq!(legacy_deinterlace_choice(None, None), None);
+        assert_eq!(legacy_deinterlace_choice(Some(true), Some(false)), None, "the old default follows ffprobe");
+        assert_eq!(legacy_deinterlace_choice(Some(false), Some(false)), Some(false));
+        assert_eq!(legacy_deinterlace_choice(Some(false), Some(true)), Some(false), "off stayed off even with anyway");
+        assert_eq!(legacy_deinterlace_choice(Some(true), Some(true)), Some(true));
+    }
+
+    #[test]
+    fn the_interlace_line_says_what_was_found() {
+        assert!(interlace_found(Some("progressive"), false).contains("progressive"));
+        assert!(interlace_found(Some("tt"), false).contains("top field first"));
+        assert!(interlace_found(Some("bt"), false).contains("bottom field first"));
+        assert!(interlace_found(None, false).contains("does not say"));
+        assert!(interlace_found(Some("unknown"), false).contains("does not say"));
+        assert!(interlace_found(Some("progressive"), true).contains("interlaced"));
     }
 }

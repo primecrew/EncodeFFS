@@ -94,6 +94,10 @@ pub trait Mode {
     }
     /// Apply one one-click fix from a warning. Default: no-op.
     fn apply_conflict_fix(&mut self, _kind: ffenc::cmd::conflicts::ConflictKind) {}
+    /// A reason the preset cannot run yet (shown beside the disabled Run buttons), or None.
+    fn run_blocker(&self) -> Option<String> {
+        None
+    }
     /// Whether drops should keep folders as folders (folder-based presets).
     /// Otherwise the window expands each dropped folder into its files first.
     fn wants_folders(&self) -> bool {
@@ -157,18 +161,19 @@ pub fn apply_media_fix(
     }
 }
 
-/// Source range for a remembered Re-encode / Batch state. Saves from before 1.5.1's Source range
-/// had a "range_convert" checkbox: ticked becomes "Full range: convert" (what that save asked
-/// for); unticked or missing becomes Auto. A save that already has "source_range" keeps it.
+/// Source range for a remembered Re-encode / Batch state. Older saves had a "range_convert"
+/// checkbox: ticked becomes "Convert to TV range" (what that save asked for); unticked or missing
+/// means no choice yet. A save that already has "source_range" keeps it ("Auto" from the 1.5.1
+/// test builds reads as no choice, "ConvertFull" as Convert to TV range).
 pub fn migrate_source_range(v: &serde_json::Value, loaded: ffenc::cmd::common::SourceRange) -> ffenc::cmd::common::SourceRange {
     use ffenc::cmd::common::SourceRange;
     if v.get("source_range").is_some() {
         return loaded;
     }
     if v.get("range_convert").and_then(|b| b.as_bool()) == Some(true) {
-        SourceRange::ConvertFull
+        SourceRange::ConvertTv
     } else {
-        SourceRange::Auto
+        SourceRange::Ask
     }
 }
 

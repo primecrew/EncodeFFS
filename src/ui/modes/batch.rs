@@ -51,61 +51,60 @@ pub fn list_videos(dir: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 impl BatchMode {
-    /// Probe summary for the colour-range row: Limited if any included file is tagged TV
-    /// range, Full if any is tagged full and none are limited, `Some(None)` when videos
-    /// were probed but none are tagged, and `None` when there is nothing to judge yet.
-    fn probed_color_range(&self) -> Option<Option<ffenc::cmd::common::ColorRange>> {
-        use ffenc::cmd::common::ColorRange;
-        let infos: Vec<_> = self.rows.iter().filter(|r| r.include).filter_map(|r| r.info.as_ref().ok()).collect();
-        if infos.is_empty() {
-            return None;
+    /// The included files that were probed, with what ffprobe found about each one's range.
+    fn range_counts(&self) -> (usize, usize, usize, usize) {
+        use ffenc::cmd::common::DetectedRange as D;
+        let (mut full, mut tv, mut untagged, mut unknown) = (0, 0, 0, 0);
+        for i in self.rows.iter().filter(|r| r.include).filter_map(|r| r.info.as_ref().ok()) {
+            match i.video_range_detected() {
+                d if d.is_full() => full += 1,
+                D::Limited => tv += 1,
+                D::UntaggedYuv => untagged += 1,
+                _ => unknown += 1,
+            }
         }
-        if infos.iter().any(|i| i.video_color_range() == Some(ColorRange::Limited)) {
-            return Some(Some(ColorRange::Limited));
-        }
-        if infos.iter().any(|i| i.video_color_range() == Some(ColorRange::Full)) {
-            return Some(Some(ColorRange::Full));
-        }
-        if infos.iter().any(|i| i.video().is_some()) {
-            return Some(None);
-        }
-        None
+        (full, tv, untagged, unknown)
     }
 
-    /// One line for the Source range row (and Preview & run): what the setting does with the
-    /// included files. (text, is_warning); None before a scan.
-    fn range_note(&self) -> Option<(String, bool)> {
-        use ffenc::cmd::common::{decide_range, RangeAction, SourceRange};
-        let ds: Vec<_> = self.rows.iter().filter(|r| r.include).filter_map(|r| r.info.as_ref().ok()).map(|i| decide_range(self.st.bs.source_range, i.video_range_detected())).collect();
-        if ds.is_empty() {
-            return None;
+    /// What the Source range row shows: what ffprobe found in the included files and what the
+    /// choice does with them.
+    fn range_view(&self) -> RangeView {
+        use ffenc::cmd::common::SourceRange;
+        let (full, tv, untagged, unknown) = self.range_counts();
+        let n = full + tv + untagged + unknown;
+        if n == 0 {
+            return RangeView::default();
         }
-        if ds.len() == 1 {
-            return Some((ds[0].note.clone(), ds[0].warn));
+        let mut parts = vec![];
+        if full > 0 {
+            parts.push(format!("{full} Full range (0–255)"));
         }
-        let warned = ds.iter().filter(|d| d.warn).count();
-        let n = ds.len();
-        Some(match self.st.bs.source_range {
-            SourceRange::Auto => {
-                let conv = ds.iter().filter(|d| d.action == RangeAction::Convert).count();
-                let keep = ds.iter().filter(|d| d.action == RangeAction::KeepTv).count();
-                let mut parts = vec![];
-                if conv > 0 {
-                    parts.push(format!("{conv} full range, converted to TV levels"));
-                }
-                if keep > 0 {
-                    parts.push(format!("{keep} already TV range (or untagged), left as is"));
-                }
-                if n - conv - keep > 0 {
-                    parts.push(format!("{} not checked, unchanged", n - conv - keep));
-                }
-                (format!("Checked each file: {}.", parts.join("; ")), false)
-            }
-            SourceRange::ConvertFull if warned > 0 => (format!("Every file is converted to TV levels (your choice). {warned} of them say they are already TV range, so their blacks will turn grey."), true),
-            SourceRange::ConvertFull => ("Every file is converted from full range to TV levels (your choice).".into(), false),
-            SourceRange::KeepTv if warned > 0 => (format!("Every file is left as is (your choice). {warned} of them say they are full range, so dark scenes may look crushed."), true),
-            SourceRange::KeepTv => ("Every file is left as is (your choice).".into(), false),
-        })
+        if tv > 0 {
+            parts.push(format!("{tv} Limited (TV) range (16–235)"));
+        }
+        if untagged > 0 {
+            parts.push(format!("{untagged} not tagged (treated as TV range)"));
+        }
+        if unknown > 0 {
+            parts.push(format!("{unknown} not checked"));
+        }
+        let status = if n == 1 { self.rows.iter().filter(|r| r.include).filter_map(|r| r.info.as_ref().ok()).next().map(|i| i.video_range_detected().status().to_string()).unwrap_or_default() } else { format!("{n} videos: {}", parts.join(", ")) };
+        let choice = self.st.bs.source_range;
+        let needs_choice = full > 0 && choice == SourceRange::Ask;
+        let note = if needs_choice {
+            Some((format!("{full} of the {n} videos are full range. Choose one thing to do with the full-range ones before running."), true))
+        } else if full > 0 && choice != SourceRange::Ask {
+            let what = match choice {
+                SourceRange::ConvertTv => "converted to TV levels",
+                SourceRange::KeepFull => "kept as full range and labelled full range",
+                _ => "treated as TV range (dark scenes may look crushed)",
+            };
+            let rest = if n > full { " The others are left as they are." } else { "" };
+            Some((format!("The {full} full-range video(s) are {what}.{rest}"), choice == SourceRange::KeepTv))
+        } else {
+            Some(("Nothing to choose: these videos are left as they are.".into(), false))
+        };
+        RangeView { status: Some(status), full: full > 0, needs_choice, note }
     }
 
     fn start_scan(&mut self, cx: &Ctx) {
@@ -216,8 +215,7 @@ impl Mode for BatchMode {
         }
 
         let without = self.rows.iter().filter(|r| r.include && r.info.as_ref().map(|i| !i.has_chapters()).unwrap_or(false)).count();
-        let probed_range = self.probed_color_range();
-        let range_note = self.range_note();
+        let range_view = self.range_view();
         let pic_srcs: Vec<crate::ui::picture::PicSource> = self.rows.iter().filter(|r| r.include).filter_map(|r| r.info.as_ref().ok().and_then(|i| crate::ui::picture::PicSource::from_info(&r.path, i))).collect();
         let bs = &mut self.st.bs;
         let any_interlaced = self.rows.iter().any(|r| r.include && r.info.as_ref().ok().and_then(|i| i.video_summary().ok()).map(|v| v.interlaced).unwrap_or(false));
@@ -250,8 +248,14 @@ impl Mode for BatchMode {
             section(ui, &crate::ui::codecs_ui::video_heading("Video", &bs.video, &cx.ff_status()));
             egui::Grid::new("m7v").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 crate::ui::codecs_ui::video_codec_ui(ui, "m7", &mut bs.video, None, &cx.ff_status());
-                source_range_ui(ui, "m7", &mut bs.source_range, range_note, probed_range.flatten());
-                deinterlace_ui(ui, &mut bs.deinterlace, &mut bs.deinterlace_anyway, if self.rows.is_empty() { None } else { Some(any_interlaced) });
+                source_range_ui(ui, "m7", &mut bs.source_range, &range_view);
+                let found = (!self.rows.is_empty()).then(|| {
+                    let n = self.rows.iter().filter(|r| r.include && r.info.is_ok()).count();
+                    let il = self.rows.iter().filter(|r| r.include).filter_map(|r| r.info.as_ref().ok()).filter(|i| i.video_summary().map(|v| v.interlaced).unwrap_or(false)).count();
+                    let line = if il == 0 { format!("Found: none of the {n} videos is interlaced.") } else { format!("Found: {il} of the {n} videos are interlaced; those are deinterlaced.") };
+                    (il > 0, line)
+                });
+                deinterlace_auto_ui(ui, &mut bs.deinterlace_choice, found);
                 crate::ui::picture::watermark_row(ui, &mut bs.picture.watermark, &mut self.pic);
                 crate::ui::picture::crop_row(ui, &mut bs.picture.crop, &pic_srcs, &mut self.pic);
             });
@@ -282,6 +286,9 @@ impl Mode for BatchMode {
         }
         if self.scan.is_some() {
             return Err("Still scanning the folder.".into());
+        }
+        if let Some(why) = self.run_blocker() {
+            return Err(why);
         }
         if self.rows.is_empty() {
             return Err(format!("No supported video files found in: {} (press Scan folder)", self.st.in_dir));
@@ -314,7 +321,7 @@ impl Mode for BatchMode {
         let n = jobs.len();
         let mut notes = vec![format!("Prepared {n} batch encoding job(s).")];
         if bs.passthrough.encodes_video() {
-            if let Some((t, _)) = self.range_note() {
+            if let Some((t, _)) = self.range_view().note {
                 notes.push(format!("Source range: {t}"));
             }
         }
@@ -349,6 +356,7 @@ impl Mode for BatchMode {
         };
         self.st = restore(v, State { bs, ..Default::default() });
         self.st.bs.source_range = migrate_source_range(v.get("bs").unwrap_or(&serde_json::Value::Null), self.st.bs.source_range);
+        self.st.bs.migrate_legacy();
         self.rows.clear();
         self.scanned_dir.clear();
         self.pic = Default::default();
@@ -356,18 +364,20 @@ impl Mode for BatchMode {
 
     fn conflict_warnings(&self) -> Vec<ffenc::cmd::conflicts::Conflict> {
         let dummy = PathBuf::from(format!("out.{}", self.st.bs.container));
-        ffenc::cmd::conflicts::detect(&super::media_choices(&self.st.bs.video, &self.st.bs.audio, &self.st.bs.container, &format!("out.{}", self.st.bs.container), "", dummy, self.st.bs.source_range == ffenc::cmd::common::SourceRange::ConvertFull, self.probed_color_range().flatten()))
+        ffenc::cmd::conflicts::detect(&super::media_choices(&self.st.bs.video, &self.st.bs.audio, &self.st.bs.container, &format!("out.{}", self.st.bs.container), "", dummy, false, None))
     }
 
     fn apply_conflict_fix(&mut self, kind: ffenc::cmd::conflicts::ConflictKind) {
         let dummy = PathBuf::from(format!("out.{}", self.st.bs.container));
         let mut name = format!("out.{}", self.st.bs.container);
         let mut last = String::new();
-        let mut convert = self.st.bs.source_range == ffenc::cmd::common::SourceRange::ConvertFull;
-        super::apply_media_fix(kind, &mut self.st.bs.video, &mut self.st.bs.audio, &mut self.st.bs.container, &mut name, &mut last, dummy, Some(&mut convert));
-        if self.st.bs.source_range == ffenc::cmd::common::SourceRange::ConvertFull && !convert {
-            self.st.bs.source_range = ffenc::cmd::common::SourceRange::Auto;
-        }
+        super::apply_media_fix(kind, &mut self.st.bs.video, &mut self.st.bs.audio, &mut self.st.bs.container, &mut name, &mut last, dummy, None);
+    }
+
+    fn run_blocker(&self) -> Option<String> {
+        let (full, _, _, _) = self.range_counts();
+        (self.st.bs.passthrough.encodes_video() && full > 0 && self.st.bs.source_range == ffenc::cmd::common::SourceRange::Ask)
+            .then(|| format!("{full} of the selected videos are full range (0–255). Choose a Source range option first: Convert to TV range, Keep full range or Keep TV range as is."))
     }
 }
 
@@ -376,23 +386,56 @@ mod source_range_tests {
     use super::*;
     use ffenc::cmd::common::SourceRange;
 
-    fn loaded(j: &str) -> SourceRange {
+    fn loaded(j: &str) -> BatchMode {
         let mut m = BatchMode::default();
         m.load(&serde_json::from_str(j).unwrap(), &Settings::default());
-        m.st.bs.source_range
+        m
+    }
+
+    fn row(name: &str, range: &str, field: &str) -> Row {
+        let j = format!(r#"{{"streams":[{{"index":0,"codec_type":"video","codec_name":"h264","width":1920,"height":1080,"pix_fmt":"yuv420p","color_range":"{range}","avg_frame_rate":"60/1","field_order":"{field}"}}],"format":{{"duration":"10.0"}}}}"#);
+        Row { path: name.into(), info: Ok(probe::parse_probe_json(&j).unwrap()), include: true }
     }
 
     #[test]
     fn old_saves_load_and_new_ones_round_trip() {
-        assert_eq!(loaded("null"), SourceRange::Auto);
-        assert_eq!(loaded(r#"{"in_dir": "x", "bs": {"container": "mkv"}}"#), SourceRange::Auto);
-        assert_eq!(loaded(r#"{"bs": {"range_convert": false}}"#), SourceRange::Auto);
-        assert_eq!(loaded(r#"{"bs": {"range_convert": true}}"#), SourceRange::ConvertFull);
+        assert_eq!(loaded("null").st.bs.source_range, SourceRange::Ask);
+        assert_eq!(loaded(r#"{"in_dir": "x", "bs": {"container": "mkv"}}"#).st.bs.source_range, SourceRange::Ask);
+        assert_eq!(loaded(r#"{"bs": {"range_convert": false}}"#).st.bs.source_range, SourceRange::Ask);
+        assert_eq!(loaded(r#"{"bs": {"range_convert": true}}"#).st.bs.source_range, SourceRange::ConvertTv);
+        assert_eq!(loaded(r#"{"bs": {"source_range": "Auto"}}"#).st.bs.source_range, SourceRange::Ask);
+        assert_eq!(loaded(r#"{"bs": {"source_range": "ConvertFull"}}"#).st.bs.source_range, SourceRange::ConvertTv);
         let mut m = BatchMode::default();
-        m.st.bs.source_range = SourceRange::KeepTv;
-        let v = m.save();
-        let mut m2 = BatchMode::default();
-        m2.load(&v, &Settings::default());
-        assert_eq!(m2.st.bs.source_range, SourceRange::KeepTv);
+        m.st.bs.source_range = SourceRange::KeepFull;
+        assert_eq!(loaded(&m.save().to_string()).st.bs.source_range, SourceRange::KeepFull);
+        // deinterlace: old default follows the files; a box cleared on purpose stays cleared
+        assert_eq!(loaded(r#"{"bs": {"deinterlace": true, "deinterlace_anyway": false}}"#).st.bs.deinterlace_choice, None);
+        assert_eq!(loaded(r#"{"bs": {"deinterlace": false}}"#).st.bs.deinterlace_choice, Some(false));
+        assert_eq!(loaded(r#"{"bs": {"deinterlace_choice": true}}"#).st.bs.deinterlace_choice, Some(true));
+    }
+
+    #[test]
+    fn full_range_files_block_the_run_until_one_choice_is_made() {
+        let mut m = BatchMode::default();
+        m.rows = vec![row("/in/a.mkv", "tv", "progressive"), row("/in/b.mkv", "pc", "progressive"), row("/in/c.mkv", "pc", "progressive")];
+        let v = m.range_view();
+        assert!(v.needs_choice && v.full);
+        assert_eq!(v.status.as_deref(), Some("3 videos: 2 Full range (0–255), 1 Limited (TV) range (16–235)"));
+        assert!(m.run_blocker().unwrap().contains("2 of the selected videos are full range"));
+        m.st.bs.source_range = SourceRange::ConvertTv;
+        assert!(m.run_blocker().is_none());
+        let v = m.range_view();
+        assert!(!v.needs_choice && v.note.unwrap().0.contains("The others are left as they are"));
+        // an unticked full-range file does not count
+        m.st.bs.source_range = SourceRange::Ask;
+        m.rows[1].include = false;
+        m.rows[2].include = false;
+        assert!(m.run_blocker().is_none());
+        assert!(!m.range_view().needs_choice);
+        // video copy: nothing to ask
+        m.rows[1].include = true;
+        assert!(m.run_blocker().is_some());
+        m.st.bs.passthrough = ffenc::cmd::common::Passthrough::Both;
+        assert!(m.run_blocker().is_none());
     }
 }

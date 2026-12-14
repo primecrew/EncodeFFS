@@ -813,8 +813,13 @@ impl PresetUi {
             }
         });
         let w = ui.available_width();
-        if ui.add_sized([w, 28.0], egui::Button::new(RichText::new("▶  Run selected preset").strong())).on_hover_text("Preview the command for the selected preset with the current input, then add it to the queue (F5)").clicked() {
+        let blocker = self.editor(self.current, cx.settings).mode.run_blocker();
+        let run_btn = ui.add_enabled_ui(blocker.is_none(), |ui| ui.add_sized([w, 28.0], egui::Button::new(RichText::new("▶  Run selected preset").strong())).on_hover_text("Preview the command for the selected preset with the current input, then add it to the queue (F5)")).inner;
+        if run_btn.clicked() {
             run = Some(self.current);
+        }
+        if blocker.is_some() {
+            hint(ui, "Can't run yet: see the note on the form.");
         }
         hint(ui, "Double-click a preset to run it with the current file.");
 

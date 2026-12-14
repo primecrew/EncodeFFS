@@ -138,6 +138,16 @@ pub fn keep_tv_filter(v: &VideoEncode) -> String {
     }
 }
 
+/// The "keep full range" filter: KEEP_FULL_FILTER (plus the 10-bit format step for
+/// 10-bit HEVC/AV1, like range_filter). Levels are not changed.
+pub fn keep_full_filter(v: &VideoEncode) -> String {
+    if ten_bit_output(v) {
+        format!("{},format={}", super::common::KEEP_FULL_FILTER, pix_fmt(true))
+    } else {
+        super::common::KEEP_FULL_FILTER.to_string()
+    }
+}
+
 fn mp4_like_ext(ext: &str) -> bool {
     matches!(ext, "mp4" | "m4v" | "mov")
 }

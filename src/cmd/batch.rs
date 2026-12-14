@@ -43,10 +43,15 @@ pub struct BatchSettings {
     pub trim_start: f64,
     pub trim_end: f64,
     pub passthrough: Passthrough,
-    /// Deinterlace files that ffprobe reports as interlaced (default yes, like the script).
-    pub deinterlace: bool,
-    pub deinterlace_anyway: bool,
-    /// Source range: Auto checks each file (default), or a manual override.
+    /// None = deinterlace the files ffprobe reports as interlaced and no others (the default);
+    /// Some(true / false) = the box was ticked / unticked on purpose and applies to every file.
+    pub deinterlace_choice: Option<bool>,
+    /// Older saves: the box that was on by default, and "Deinterlace anyway". Read once, see migrate_legacy.
+    #[serde(skip_serializing)]
+    pub deinterlace: Option<bool>,
+    #[serde(skip_serializing)]
+    pub deinterlace_anyway: Option<bool>,
+    /// What to do with full-range files (no choice until the user picks, or the preset has one).
     pub source_range: SourceRange,
     pub video: VideoEncode,
     pub audio: AudioEncode,
@@ -68,9 +73,10 @@ impl Default for BatchSettings {
             trim_start: 0.0,
             trim_end: 0.0,
             passthrough: Passthrough::None,
-            deinterlace: true,
-            deinterlace_anyway: false,
-            source_range: SourceRange::Auto,
+            deinterlace_choice: None,
+            deinterlace: None,
+            deinterlace_anyway: None,
+            source_range: SourceRange::Ask,
             video: VideoEncode::default(),
             audio: AudioEncode::default(),
             faststart: false,
@@ -79,6 +85,17 @@ impl Default for BatchSettings {
             picture: Default::default(),
             wm_image_size: None,
         }
+    }
+}
+
+impl BatchSettings {
+    /// Fold the old deinterlace boxes of a saved preset into deinterlace_choice (once, after loading).
+    pub fn migrate_legacy(&mut self) {
+        if self.deinterlace_choice.is_none() {
+            self.deinterlace_choice = legacy_deinterlace_choice(self.deinterlace, self.deinterlace_anyway);
+        }
+        self.deinterlace = None;
+        self.deinterlace_anyway = None;
     }
 }
 
@@ -120,6 +137,10 @@ pub fn plan(inputs: &[BatchInput], s: &BatchSettings, out_dir: &Path) -> Result<
         } else {
             Default::default()
         };
+        let decision = decide_range(s.source_range, inp.range);
+        if s.passthrough.encodes_video() && decision.needs_choice {
+            return Err(format!("{}: this video is full range, so choose what to do with its levels (Source range) first.", inp.path.display()));
+        }
         let pr = ReencodeParams {
             input: inp.path.clone(),
             output: output.clone(),
@@ -129,9 +150,9 @@ pub fn plan(inputs: &[BatchInput], s: &BatchSettings, out_dir: &Path) -> Result<
             passthrough: s.passthrough,
             video: s.video.clone(),
             audio: s.audio.clone(),
-            range: if s.passthrough.encodes_video() { decide_range(s.source_range, inp.range).action } else { RangeAction::None },
+            range: if s.passthrough.encodes_video() { decision.action } else { RangeAction::None },
             resize: None,
-            deinterlace: s.deinterlace && (inp.interlaced() || s.deinterlace_anyway),
+            deinterlace: deinterlace_wanted(s.deinterlace_choice, inp.interlaced()),
             chapters,
             faststart: s.faststart,
             subtitle_streams: inp.subtitle_streams.clone(),
@@ -213,9 +234,29 @@ mod tests {
 
     #[test]
     fn no_deinterlace_when_disabled() {
-        let s = BatchSettings { deinterlace: false, ..Default::default() };
+        let s = BatchSettings { deinterlace_choice: Some(false), ..Default::default() };
         let jobs = plan(&inputs(), &s, Path::new("/out")).unwrap();
         assert!(!jobs[1].cmd.args.iter().any(|a| a.contains("bwdif")));
+    }
+
+    #[test]
+    fn ticking_deinterlace_applies_to_every_file_and_old_saves_migrate() {
+        let s = BatchSettings { deinterlace_choice: Some(true), ..Default::default() };
+        let jobs = plan(&inputs(), &s, Path::new("/out")).unwrap();
+        assert!(jobs.iter().all(|j| j.cmd.args.iter().any(|a| a.contains("bwdif"))), "ticked on purpose = every file");
+        let load = |j: &str| {
+            let mut b: BatchSettings = serde_json::from_str(j).unwrap();
+            b.migrate_legacy();
+            b.deinterlace_choice
+        };
+        assert_eq!(load(r#"{"deinterlace": true, "deinterlace_anyway": false}"#), None);
+        assert_eq!(load(r#"{"container": "mp4"}"#), None);
+        assert_eq!(load(r#"{"deinterlace": false}"#), Some(false));
+        assert_eq!(load(r#"{"deinterlace": true, "deinterlace_anyway": true}"#), Some(true));
+        assert_eq!(load(r#"{"deinterlace_choice": true, "deinterlace": true}"#), Some(true));
+        // saved again, the old keys are gone
+        let v = serde_json::to_value(BatchSettings::default()).unwrap();
+        assert!(v.get("deinterlace").is_none() && v.get("deinterlace_anyway").is_none());
     }
 
     #[test]
@@ -250,45 +291,59 @@ mod source_range_tests {
         a.iter().position(|x| x == "-vf").map(|i| a[i + 1].clone()).unwrap_or_default()
     }
 
+    fn mk(name: &str, range: DetectedRange) -> BatchInput {
+        BatchInput { path: format!("/in/{name}.mkv").into(), duration_s: 10.0, field_order: Some("progressive".into()), range, ..Default::default() }
+    }
+
     #[test]
-    fn auto_decides_per_file() {
-        let mk = |name: &str, range| BatchInput { path: format!("/in/{name}.mkv").into(), duration_s: 10.0, field_order: Some("progressive".into()), range, ..Default::default() };
+    fn full_range_files_wait_for_a_choice_and_the_rest_do_not() {
+        let tv = vec![mk("obs limited", DetectedRange::Limited), mk("untagged", DetectedRange::UntaggedYuv), mk("not probed", DetectedRange::Unknown)];
+        let jobs = plan(&tv, &BatchSettings::default(), Path::new("/out")).unwrap();
+        assert_eq!(vf(&jobs[0]), KEEP_TV_FILTER);
+        assert_eq!(vf(&jobs[1]), KEEP_TV_FILTER);
+        assert_eq!(vf(&jobs[2]), "", "a file that was not checked keeps the old command");
+        assert!(!jobs[2].cmd.args.iter().any(|a| a == "-color_range"));
+        for d in [DetectedRange::Full, DetectedRange::FullYuvj, DetectedRange::Rgb] {
+            let e = plan(&[mk("a", DetectedRange::Limited), mk("full", d)], &BatchSettings::default(), Path::new("/out")).unwrap_err();
+            assert!(e.contains("full.mkv") && e.contains("Source range"), "{e}");
+        }
+        // video copy: nothing to ask
+        let s = BatchSettings { passthrough: Passthrough::Both, ..Default::default() };
+        assert!(plan(&[mk("full", DetectedRange::Full)], &s, Path::new("/out")).is_ok());
+    }
+
+    #[test]
+    fn one_choice_covers_every_full_range_file_and_leaves_tv_files_alone() {
         let ins = vec![
             mk("obs limited", DetectedRange::Limited),
             mk("obs full", DetectedRange::Full),
             mk("jpeg range", DetectedRange::FullYuvj),
             mk("vegas rgb", DetectedRange::Rgb),
             mk("untagged", DetectedRange::UntaggedYuv),
-            mk("not probed", DetectedRange::Unknown),
         ];
-        let jobs = plan(&ins, &BatchSettings::default(), Path::new("/out")).unwrap();
-        assert_eq!(vf(&jobs[0]), KEEP_TV_FILTER);
-        assert_eq!(vf(&jobs[1]), RANGE_FILTER);
-        assert_eq!(vf(&jobs[2]), RANGE_FILTER);
-        assert_eq!(vf(&jobs[3]), RANGE_FILTER);
-        assert_eq!(vf(&jobs[4]), KEEP_TV_FILTER);
-        assert_eq!(vf(&jobs[5]), "", "a file that was not checked keeps the old command");
-        assert!(!jobs[5].cmd.args.iter().any(|a| a == "-color_range"));
-
-        let s = BatchSettings { source_range: SourceRange::ConvertFull, ..Default::default() };
-        let jobs = plan(&ins, &s, Path::new("/out")).unwrap();
-        assert!(jobs.iter().all(|j| vf(j) == RANGE_FILTER));
-        let s = BatchSettings { source_range: SourceRange::KeepTv, ..Default::default() };
-        let jobs = plan(&ins, &s, Path::new("/out")).unwrap();
+        let run = |r| plan(&ins, &BatchSettings { source_range: r, ..Default::default() }, Path::new("/out")).unwrap();
+        let jobs = run(SourceRange::ConvertTv);
+        let v: Vec<String> = jobs.iter().map(vf).collect();
+        assert_eq!(v, [KEEP_TV_FILTER, RANGE_FILTER, RANGE_FILTER, RANGE_FILTER, RANGE_FILTER], "a TV file is never squeezed again");
+        let jobs = run(SourceRange::KeepFull);
+        let v: Vec<String> = jobs.iter().map(vf).collect();
+        assert_eq!(v, [KEEP_TV_FILTER, KEEP_FULL_FILTER, KEEP_FULL_FILTER, KEEP_FULL_FILTER, KEEP_TV_FILTER]);
+        let tags = |j: &BatchJob| j.cmd.args.windows(2).find(|w| w[0] == "-color_range").map(|w| w[1].clone());
+        assert_eq!(tags(&jobs[0]).as_deref(), Some("tv"));
+        assert_eq!(tags(&jobs[1]).as_deref(), Some("pc"));
+        let jobs = run(SourceRange::KeepTv);
         assert!(jobs.iter().all(|j| vf(j) == KEEP_TV_FILTER));
-        // video copy: no range step and no warning about it
-        let s = BatchSettings { passthrough: Passthrough::Both, ..Default::default() };
-        let jobs = plan(&ins, &s, Path::new("/out")).unwrap();
-        assert!(jobs.iter().all(|j| vf(j).is_empty() && j.cmd.warnings.is_empty()));
     }
 
     #[test]
-    fn old_batch_settings_load_as_auto() {
+    fn old_batch_settings_load_with_no_choice_unless_the_box_was_ticked() {
         let old: BatchSettings = serde_json::from_str(r#"{"container":"mkv","range_convert":true}"#).unwrap();
-        assert_eq!(old.source_range, SourceRange::Auto, "the struct alone defaults; the form migrates a ticked box");
+        assert_eq!(old.source_range, SourceRange::Ask, "the struct alone has no choice; the form migrates a ticked box");
         assert_eq!(old.container, "mkv");
-        let s = BatchSettings { source_range: SourceRange::KeepTv, ..Default::default() };
+        let auto: BatchSettings = serde_json::from_str(r#"{"source_range":"Auto"}"#).unwrap();
+        assert_eq!(auto.source_range, SourceRange::Ask);
+        let s = BatchSettings { source_range: SourceRange::KeepFull, ..Default::default() };
         let back: BatchSettings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
-        assert_eq!(back.source_range, SourceRange::KeepTv);
+        assert_eq!(back.source_range, SourceRange::KeepFull);
     }
 }
