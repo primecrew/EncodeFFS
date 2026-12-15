@@ -37,13 +37,13 @@ pub const SOURCE_RANGE_HELP: &str = "Video stores black and white at one of two 
 
 The app only reports what it finds. The bold line next to the Source range box says what the file's own label says. A file that says it is Limited (TV) range is left exactly as it is, so its picture is never squeezed twice. An OBS recording set to Limited stays as recorded. A file with no label is treated as TV range and left alone too.
 
-A file that says it is Full range (or RGB video such as a Vegas frameserve) needs your choice, and the app does not pick for you. Run stays off until you choose:
+A file that says it is Full range, or an RGB file such as an editor's RGB render, needs your choice, and the app does not pick for you. Run stays off until you choose:
 
 Convert to TV range squeezes 0–255 into 16–235 and labels the new file TV range, BT.709. This is the best choice for TVs and Plex.
 
 Keep full range leaves the levels alone and labels the new file full range (0–255), BT.709. Players that read the label show it correctly; some TVs and web players ignore it.
 
-Keep TV range as is treats the file as TV range: the levels are left alone and the new file is labelled TV range. Use it only when a file is labelled full range but really is TV range. On a true full-range file, dark scenes look crushed.
+Keep TV range as is treats the file as TV range: the levels are left alone and the new file is labelled TV range. Use it when a file is labelled full range but really is TV range, or for an RGB file from an editor set to video levels (16–235), such as a Vegas “video levels” render. On a true full-range file, dark scenes look crushed.
 
 If you save a preset with a choice made, it is used without asking. It only acts on files that are full range; a Limited file is never changed by it. The one extra: Convert to TV range also converts a file that has no label, for a file you know is really full range.";
 
@@ -79,7 +79,10 @@ pub const TRIM_FRAMES: &str = "Encode only part of the timeline, by first and la
 
 pub const COLOUR_FORMAT: &str = "Converts the picture to a colour layout in the AviSynth script. YUV 4:2:0 is the usual choice and plays everywhere. Change this only if a filter needs a different layout.";
 
-pub const COLOUR_MATRIX: &str = "Vegas 8-bit projects keep video levels as-is, so PC.709 avoids a second squeeze. Use Rec709 for 32-bit full-range Vegas projects. Grey blacks usually mean the picture was squeezed twice.";
+pub const COLOUR_MATRIX: &str = "Set for you when you choose Editor levels: PC.709 lets the levels pass through unchanged, and Rec709 squeezes full range to TV range once. Change it only if you need another matrix, such as Rec601 for standard definition; grey blacks usually mean the picture was squeezed twice.";
+
+/// Frameserver: what levels the editor sends (a signpost can't be checked for this).
+pub const EDITOR_LEVELS: &str = "The black and white levels your editor sends through the frameserver. The signpost can't be checked for this, so you choose it, and the app sets the colour matrix and the range label to match.";
 
 pub const SIGNPOST_FORMAT: &str = "The colour layout requested from the frameserver. Leave this on Automatic unless the picture looks skewed or the colours look wrong.";
 
@@ -191,6 +194,7 @@ pub const LISTED_ROWS: &[(&str, &str)] = &[
     ("Ceiling", LIMITER_CEILING),
     ("Trim", TRIM),
     ("Colour format", COLOUR_FORMAT),
+    ("Editor levels", EDITOR_LEVELS),
     ("Colour matrix", COLOUR_MATRIX),
     ("Signpost format", SIGNPOST_FORMAT),
     ("Audio", FRAMESERVE_AUDIO),

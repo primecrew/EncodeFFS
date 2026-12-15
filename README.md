@@ -232,13 +232,16 @@ Re-encode.
   - **Video and audio codecs:** H.264 (libx264) + AAC is the default (same command as before). HEVC, AV1, AC3
     and “keep original audio” are offered with the same pickers as Re-encode. Old saved presets without those
     fields still load as H.264 + AAC.
-  - **Colour matrix:** `matrix="PC.709"` by default, recommended for Vegas 8-bit projects that keep video
-    levels unchanged (Rec709, Rec601, PC.601 and Rec2020 are also offered), plus
-    **Interlaced source** (`interlaced=true`). Rec709 / Rec601 / Rec2020 already convert to TV (limited) range
-    in the script; a second full-to-TV filter is not applied. Use Rec709 for 32-bit full-range Vegas projects.
-    PC.709 / PC.601 keep full range and are tagged as full range, with an optional **Convert full range to TV range**
-    choice. Saved presets keep the matrix they stored; older files that omitted the field still load as Rec709.
-    See **Colour range and Vegas frameserving**.
+  - **Editor levels:** what levels the editor sends, chosen under the signpost (a signpost can't be checked for
+    this, so nothing is pre-selected and Run waits): **Video levels (16–235)** (Vegas 8-bit or 32-bit video levels)
+    or **Full range (0–255)** (Vegas full range, Premiere Pro, DaVinci Resolve and most other editors), and for
+    full range **Convert to TV range** or **Keep full range**. The choice sets the colour matrix and the range label
+    so the picture is squeezed once at most. See **Colour range and frameserving**.
+  - **Colour matrix:** set by Editor levels (PC.709 or Rec709); Rec601, PC.601, Rec2020 and not set are also
+    offered, plus **Interlaced source** (`interlaced=true`). Rec709 / Rec601 / Rec2020 convert to TV (limited)
+    range in the script; PC.709 / PC.601 let the levels pass through. An optional **Convert full range to TV
+    range** box squeezes in FFmpeg instead. A choice that disagrees with Editor levels is warned, not blocked.
+    Saved presets keep the matrix they stored; older files that omitted the field still load as Rec709.
   - **Bit depth:** 8-bit, or 10-bit with `ConvertBits(10)` and a 10-bit encoder format. 10-bit isn't offered with
     YV12 or RGB32.
   - **Signpost format:** AviSource `pixel_type`; leave on Automatic.
@@ -487,14 +490,14 @@ Film grain is mainly for camera footage that already has grain; leave it off for
 
 **Frameserving and audio.** When an editor such as Vegas serves the timeline, the audio arrives as PCM, so there is no compressed-audio passthrough — you get one lossy encode. If the result is quiet, raise levels in the editor, or use this app's pre-gain, then the compressor, then make-up gain.
 
-For colour range and Vegas levels, see **Colour range and Vegas frameserving**.
+For colour range and editor levels, see **Colour range and frameserving**.
 
-## Colour range and Vegas frameserving
+## Colour range and frameserving
 These notes are approximate. The only reliable check is a dark scene on the screen you will actually watch. Grey, milky blacks usually mean the picture was squeezed from full (PC) range to TV (limited) range twice.
 
-**OBS and other captures.** The compatible tagged choice is NV12, Rec.709, Limited (TV) range. In Re-encode video and Batch re-encode folder, the **Source range** row only reports what the file says, in a bold line: "This video is Full range (0–255)", "This video is Limited (TV) range (16–235)" or "Range not tagged – treated as TV range". A Limited file needs no choice and is left as it is, so it is never squeezed twice; an untagged file is treated as TV range and left alone unless you pick Convert to TV range. A full-range file (or RGB video such as a Vegas frameserve) is marked with a small **!** icon and has nothing pre-selected; Preview & run stays off, with the reason beside it, until you pick one of: **Convert to TV range** (scale=in_range=full:out_range=tv, labelled TV range, BT.709), **Keep full range** (no squeeze, labelled full range, BT.709) or **Keep TV range as is** (treats the file as TV; dark scenes may look crushed). A preset saved with a choice applies it without asking. In Batch, the choice applies to the full-range files (Convert to TV range also converts files with no range label, and the row says how many), and the row counts how many files are full and how many are TV range. Presets saved with the old checkbox ticked load as **Convert to TV range**; ones that were on Auto load with no choice. In the other presets, leave **Convert full-range to limited-range** off for normal captures. If the file is already tagged as TV range and that conversion is on, a warning offers a one-click fix that turns the conversion off, or you can run as set.
+**OBS and other captures.** The compatible tagged choice is NV12, Rec.709, Limited (TV) range. In Re-encode video and Batch re-encode folder, the **Source range** row only reports what the file says, in a bold line: "This video is Full range (0–255)", "This video is Limited (TV) range (16–235)" or "Range not tagged – treated as TV range". A Limited file needs no choice and is left as it is, so it is never squeezed twice; an untagged file is treated as TV range and left alone unless you pick Convert to TV range. A full-range file (or an RGB file, usually full range) is marked with a small **!** icon and has nothing pre-selected; Preview & run stays off, with the reason beside it, until you pick one of: **Convert to TV range** (scale=in_range=full:out_range=tv, labelled TV range, BT.709), **Keep full range** (no squeeze, labelled full range, BT.709) or **Keep TV range as is** (treats the file as TV; dark scenes may look crushed; for an RGB file from an editor set to video levels it passes 16–235 through unchanged). RGB files are converted with BT.709 colours (`out_color_matrix=bt709`). A preset saved with a choice applies it without asking. In Batch, the choice applies to the full-range files (Convert to TV range also converts files with no range label, and the row says how many), and the row counts how many files are full and how many are TV range. Presets saved with the old checkbox ticked load as **Convert to TV range**; ones that were on Auto load with no choice. In the other presets, leave **Convert full-range to limited-range** off for normal captures. If the file is already tagged as TV range and that conversion is on, a warning offers a one-click fix that turns the conversion off, or you can run as set.
 
-**Vegas frameserving.** An 8-bit Vegas project usually passes video levels through unchanged, so the script should use **PC.709** (keeps full range). That is now the Frameserver default, and is marked recommended for Vegas 8-bit. A 32-bit full-range Vegas project should use **Rec709**, which squeezes to TV range in the script. Saved presets keep the matrix they stored; older files that omitted the field still load as Rec709. Check a dark scene; grey blacks often mean the levels were squeezed twice. ffprobe shows `color_range`, `color_space`, `color_primaries` and `color_transfer` when the file has them.
+**Frameserving (Vegas, Premiere, Resolve and others).** Choose **Editor levels** under the signpost. Vegas projects set to 8-bit (video levels) or 32-bit floating point (video levels) send RGB at video levels (16–235): the script uses **PC.709**, so the levels pass through unchanged, and the file is labelled TV range. Vegas 32-bit floating point (full range) and most other editors send full range (0–255): **Convert to TV range** uses **Rec709**, which squeezes once in the script, and **Keep full range** uses **PC.709** and labels the file full range. AviSynth+ marks a PC.709 picture as full range, and FFmpeg 7.1 and newer convert a picture to match the output label on their own, so the app first tells FFmpeg what the levels really are (`setparams=range=tv` or `range=pc`) and nothing is squeezed a second time. At 10-bit, video levels use `ConvertBits(10, fulls=false, fulld=false)` so 16–235 becomes 64–940. Saved presets keep the matrix they stored; older files that omitted the field still load as Rec709. Check a dark scene; grey blacks often mean the levels were squeezed twice. ffprobe shows `color_range`, `color_space`, `color_primaries` and `color_transfer` when the file has them.
 
 
 ## Input / output folders

@@ -14,7 +14,7 @@ use crate::ui::common::*;
 use ffenc::cmd::chapters::{self, ChapterMode, ManualChapter};
 use ffenc::cmd::common::*;
 use ffenc::cmd::conflicts::{self, ConflictKind, Choices as ConflictChoices};
-use ffenc::cmd::frameserve::{self as fs, AudioMode, BitDepth, Color, EncodeParams, Matrix, PixelType, ScriptOptions};
+use ffenc::cmd::frameserve::{self as fs, AudioMode, BitDepth, Color, EditorLevels, EncodeParams, Matrix, PixelType, ScriptOptions};
 use ffenc::ffmpeg::avisynth::{self, Level};
 use ffenc::ffmpeg::probe::{self, MediaInfo};
 use ffenc::ffmpeg::runner::JobSpec;
@@ -56,6 +56,9 @@ struct State {
     /// Rec709 / Rec601 / Rec2020 already squeeze in the script; this stays off.
     #[serde(default)]
     range_convert: bool,
+    /// What levels the editor sends (1.5.3). Missing in older presets: see migrate_levels.
+    #[serde(default)]
+    editor_levels: EditorLevels,
     place: Place,
     script_folder: String,
     /// Use `script_text` (typed by the user) instead of the generated script.
@@ -97,6 +100,7 @@ impl State {
             trim_last: 0,
             bits: BitDepth::Eight,
             range_convert: false,
+            editor_levels: EditorLevels::Ask,
             place: Place::Temp,
             script_folder: String::new(),
             edit_script: false,
@@ -131,6 +135,7 @@ impl State {
             interlaced: self.interlaced,
             trim: self.trim.then_some((self.trim_first, self.trim_last)),
             bits: conflicts::script_bit_depth(&self.video),
+            levels: self.editor_levels,
         }
     }
     /// The script that will be used: typed or generated.
@@ -175,6 +180,7 @@ impl State {
             script_text,
             uses_script_matrix: true,
             source_range: None,
+            editor_levels: Some(self.editor_levels).filter(|l| *l != EditorLevels::Ask),
         }
     }
 
@@ -215,6 +221,25 @@ impl State {
         if ffenc::cmd::common::parse_output_fps(&rate).ok().flatten().is_some() {
             self.video.output_fps = rate;
         }
+    }
+
+    /// Presets from before 1.5.3 have no Editor levels. Where the old matrix and range box say clearly
+    /// what the editor sent, the same choice is made (same output); PC.709 / PC.601 alone asks.
+    fn migrate_levels(&mut self, v: &serde_json::Value) {
+        if v.get("editor_levels").is_none() {
+            self.editor_levels = fs::levels_from_old(self.matrix, self.range_convert);
+        }
+    }
+
+    /// True when the script converts to YUV, so the colour matrix and Editor levels are used.
+    fn converts_to_yuv(&self) -> bool {
+        !matches!(self.color, Color::None | Color::Rgb32)
+    }
+
+    /// Editor levels still needs a choice before the preset can run.
+    fn levels_blocker(&self) -> Option<String> {
+        (self.converts_to_yuv() && self.editor_levels == EditorLevels::Ask)
+            .then(|| "Choose what levels your editor sends (Editor levels): Video levels (16–235) or Full range (0–255).".to_string())
     }
 
     fn migrate_bit_depth(&mut self) {
@@ -366,6 +391,60 @@ impl FrameserveMode {
 }
 
 
+const VIDEO_LEVELS_TIP: &str = "Black at 16 and white at 235 in the editor's RGB output. Vegas projects set to 8-bit (video levels) or 32-bit floating point (video levels) send this.";
+const FULL_RANGE_TIP: &str = "Black at 0 and white at 255. Vegas projects set to 32-bit floating point (full range) send this, and so do most other editors, such as Premiere Pro, DaVinci Resolve and After Effects.";
+
+/// Editor levels row: what the editor sends, and for full range what the new file should be.
+/// A signpost can't be checked for its levels, so nothing is chosen for a new form and Run waits
+/// (like Source range for a full-range file). Changing the choice sets the matching colour matrix.
+fn editor_levels_row(ui: &mut egui::Ui, st: &mut State) {
+    let l = crate::ui::common::row_label_tip(ui, "Editor levels", option_tips::EDITOR_LEVELS);
+    let yuv = st.converts_to_yuv();
+    ui.vertical(|ui| {
+        let pal = crate::ui::theme::c();
+        let lv = st.editor_levels;
+        let needs = yuv && lv == EditorLevels::Ask;
+        ui.horizontal(|ui| {
+            if needs {
+                attention_icon(ui, true, "Check this: choose what levels your editor sends before running.");
+            }
+            let color = if needs { pal.warn } else if lv.is_full() { pal.info } else { pal.ok };
+            ui.label(RichText::new(lv.status()).strong().color(color)).labelled_by(l.id);
+        });
+        let before = lv;
+        ui.horizontal_wrapped(|ui| {
+            if ui.radio(lv == EditorLevels::Video, "Video levels (16–235)").on_hover_text(VIDEO_LEVELS_TIP).clicked() {
+                st.editor_levels = EditorLevels::Video;
+            }
+            if ui.radio(lv.is_full(), "Full range (0–255)").on_hover_text(FULL_RANGE_TIP).clicked() && !lv.is_full() {
+                st.editor_levels = EditorLevels::FullToTv;
+            }
+        });
+        if st.editor_levels.is_full() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("New file:");
+                if ui.radio(st.editor_levels == EditorLevels::FullToTv, "Convert to TV range (16–235)").on_hover_text("Squeezes 0–255 into 16–235 once and labels the file TV range. Best for TVs, Plex and web players.").clicked() {
+                    st.editor_levels = EditorLevels::FullToTv;
+                }
+                if ui.radio(st.editor_levels == EditorLevels::FullKeep, "Keep full range (0–255)").on_hover_text("Leaves the levels alone and labels the file full range. Some TVs and web players ignore the label.").clicked() {
+                    st.editor_levels = EditorLevels::FullKeep;
+                }
+            });
+        }
+        if st.editor_levels != before {
+            st.matrix = st.editor_levels.matrix_for(st.matrix);
+            st.range_convert = false;
+        }
+        hint(ui, st.editor_levels.note());
+        if yuv {
+            hint(ui, "Vegas projects set to “video levels” (8-bit or 32-bit) send video levels. Vegas “full range” projects and most other editors, such as Premiere Pro and DaVinci Resolve, send full range.");
+        } else {
+            hint(ui, "The colour format below does no YUV conversion in the script, so this choice is not used.");
+        }
+    });
+    ui.end_row();
+}
+
 /// Draw matching warnings (or all, when `filter` is empty) with Fix / Keep buttons.
 fn show_conflicts(ui: &mut egui::Ui, st: &mut State, filter: &[ConflictKind]) {
     let current = conflicts::detect(&st.conflict_choices());
@@ -393,7 +472,7 @@ If AviSource can't open the signpost, other AviSynth source filters such as Dire
 
 Video and audio codecs: the default is H.264 (libx264) and AAC, the same as before. You can also pick HEVC or AV1, and AC3 or keep the original audio, just like Re-encode. MP4 and MKV both work for these.
 
-Colour range: the default colour matrix is PC.709, which keeps full range (recommended for Vegas 8-bit projects). Rec709, Rec601 and Rec2020 already convert to TV (limited) range in the script; use Rec709 for 32-bit full-range Vegas projects. The default is not to apply a second full-to-TV conversion (that would look washed out). You can still tick “Convert full range to TV range” if you want to; a warning is shown and the encode still runs. PC.709 and PC.601 keep the full range from the editor; the file is tagged as full range, not TV, unless you tick that box.
+Colour levels: editors send black and white at one of two sets of levels, and the signpost can't be checked for which, so choose it under Editor levels. Video levels (16–235) come from Vegas projects set to 8-bit (video levels) or 32-bit floating point (video levels); they are already TV range, so they pass through unchanged (colour matrix PC.709) and the file is labelled TV range. Full range (0–255) comes from Vegas 32-bit floating point (full range) and most other editors, such as Premiere Pro, DaVinci Resolve and After Effects. Convert to TV range squeezes it once (Rec709) and labels the file TV range, the best choice for TVs, Plex and web players. Keep full range leaves the levels alone (PC.709) and labels the file full range. Your choice sets the colour matrix for you; you can still change the matrix or tick “Convert full range to TV range” yourself, and a warning shows if that squeezes the picture twice or not as you chose. The encode still runs.
 
 10-bit: for HEVC and AV1, the 10-bit box in the codec section both writes a 10-bit pixel format and adds ConvertBits(10) at the end of the script (after the colour conversion), so FFmpeg does not convert back to 8-bit. H.264 is always 8-bit. Unusual combinations (for example 10-bit with YV12) show a warning and still run. If you edit the script by hand and its bit depth does not match the encoder, a warning offers a one-click fix.";
 
@@ -489,6 +568,7 @@ impl Mode for FrameserveMode {
                 st.regen_name();
                 self.tested = None;
             }
+            editor_levels_row(ui, st);
         });
 
         section(ui, "AviSynth script");
@@ -531,20 +611,24 @@ impl Mode for FrameserveMode {
                     }).response.labelled_by(l.id);
                     ui.checkbox(&mut st.interlaced, "Interlaced source (interlaced=true)");
                 });
-                hint(ui, "Used when converting between RGB and YUV. PC.709 is the usual choice for Vegas 8-bit projects; Rec709 squeezes to TV range.");
+                hint(ui, "Used when converting between RGB and YUV. Editor levels sets it for you; change it only if you need to.");
                 if matches!(st.color, Color::None | Color::Rgb32) {
                     hint(ui, "No YUV conversion in the script, so the matrix is not applied.");
                 } else {
                     if st.matrix.squeezes_to_tv() || st.matrix == Matrix::Default {
                         hint(ui, "This matrix already converts to TV (limited) range in the script. Leave the box below unticked unless you really want a second conversion.");
                     } else if st.matrix.keeps_full_range() {
-                        hint(ui, "PC.709 / PC.601 keep the full (0–255) range from the editor. The file is tagged as full range, not TV, unless you tick the box below.");
+                        hint(ui, match st.editor_levels {
+                            EditorLevels::Video => "PC.709 / PC.601 pass the editor's video levels through unchanged. The file is labelled TV range.",
+                            EditorLevels::Ask => "PC.709 / PC.601 pass the editor's levels through unchanged. Choose Editor levels so the file is labelled to match.",
+                            _ => "PC.709 / PC.601 keep the editor's full range (0–255). The file is labelled full range, unless you tick the box below.",
+                        });
                     }
                     ui.checkbox(&mut st.range_convert, "Convert full range to TV range");
                     if st.range_convert && !(st.matrix.squeezes_to_tv() || st.matrix == Matrix::Default) {
                         hint(ui, "FFmpeg will squeeze full range to TV (16–235) once, then tag the file as TV range.");
                     }
-                    show_conflicts(ui, st, &[ConflictKind::DoubleRangeSqueeze]);
+                    show_conflicts(ui, st, &[ConflictKind::DoubleRangeSqueeze, ConflictKind::LevelsMismatch]);
                 }
             });
             ui.end_row();
@@ -750,6 +834,9 @@ impl Mode for FrameserveMode {
         )?;
         let st = &self.st;
         let signpost = check_input(&st.signpost, &["avi"], "signpost .avi")?;
+        if let Some(why) = st.levels_blocker() {
+            return Err(why);
+        }
         let text = st.script()?;
         let (script_path, keep) = st.script_path()?;
         let auto = format!("{}{}.{}", stem(&signpost), st.suffix, st.container);
@@ -810,6 +897,7 @@ impl Mode for FrameserveMode {
             bt709_tags,
             matrix,
             range_convert,
+            levels: st.editor_levels,
             chapters,
             faststart: st.faststart,
             picture,
@@ -861,6 +949,7 @@ impl Mode for FrameserveMode {
         self.st = restore(v, State::from_settings(s));
         self.st.migrate_bit_depth();
         self.st.migrate_forced_fps(v);
+        self.st.migrate_levels(v);
         self.probe = ProbeSlot::default();
         self.tested = None;
         self.pic = Default::default();
@@ -872,6 +961,10 @@ impl Mode for FrameserveMode {
 
     fn apply_conflict_fix(&mut self, kind: ConflictKind) {
         self.st.apply_conflict(kind);
+    }
+
+    fn run_blocker(&self) -> Option<String> {
+        self.st.levels_blocker()
     }
 }
 
@@ -963,6 +1056,43 @@ mod tests {
     }
 
     #[test]
+    fn editor_levels_load_and_block_until_chosen() {
+        let load = |v: serde_json::Value| {
+            let mut m = FrameserveMode::default();
+            m.load(&v, &Settings::default());
+            m
+        };
+        // a new form asks, and can't run until a choice is made
+        let m = load(serde_json::Value::Null);
+        assert_eq!(m.st.editor_levels, EditorLevels::Ask);
+        assert_eq!(m.st.matrix, Matrix::Pc709);
+        assert!(m.run_blocker().unwrap().contains("Editor levels"));
+        // old presets: a squeezing matrix (or PC + the convert box) was a full-range editor converted to TV
+        for v in [serde_json::json!({ "color": "Yuv420" }), serde_json::json!({ "matrix": "Rec709" }), serde_json::json!({ "matrix": "Pc709", "range_convert": true })] {
+            let m = load(v.clone());
+            assert_eq!(m.st.editor_levels, EditorLevels::FullToTv, "{v}");
+            assert!(m.run_blocker().is_none(), "{v}");
+        }
+        let m = load(serde_json::json!({ "matrix": "Rec709" }));
+        assert_eq!(m.st.matrix, Matrix::Rec709, "the matrix itself is not changed on load");
+        // old PC.709 alone: asks (it was used both for video levels and for full range kept)
+        let m = load(serde_json::json!({ "matrix": "Pc709" }));
+        assert_eq!((m.st.editor_levels, m.st.matrix, m.st.range_convert), (EditorLevels::Ask, Matrix::Pc709, false));
+        assert!(m.run_blocker().is_some());
+        // no YUV conversion in the script: nothing to choose
+        let m = load(serde_json::json!({ "matrix": "Pc709", "color": "None" }));
+        assert!(m.run_blocker().is_none());
+        // a saved choice is used without asking, and survives save / load
+        let mut m = load(serde_json::json!({ "matrix": "Pc709" }));
+        m.st.editor_levels = EditorLevels::Video;
+        let m2 = load(m.save());
+        assert_eq!(m2.st.editor_levels, EditorLevels::Video);
+        assert!(m2.run_blocker().is_none());
+        let m3 = load(serde_json::json!({ "matrix": "Rec709", "editor_levels": "FullKeep" }));
+        assert_eq!(m3.st.editor_levels, EditorLevels::FullKeep, "a saved choice is not replaced by the old-preset guess");
+    }
+
+    #[test]
     fn old_json_loads_as_h264_aac_and_no_range_convert() {
 
         let v = serde_json::json!({
@@ -1000,6 +1130,7 @@ mod tests {
             bt709_tags: true,
             matrix: m.st.matrix,
             range_convert: m.st.range_convert,
+            levels: m.st.editor_levels,
             chapters: None,
             faststart: m.st.faststart,
             picture: Default::default(),

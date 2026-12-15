@@ -121,7 +121,7 @@ fn limited_is_never_squeezed_again_and_full_follows_the_choice() {
     make(&ffmpeg, &rgb, "", &["-c:v", "utvideo", "-pix_fmt", "gbrp"], None);
     let out = dir.join("rgb_out.mp4");
     let (det, act, _) = encode(&ffmpeg, &ffprobe, &rgb, &out, SourceRange::ConvertTv, fast());
-    assert_eq!((det, act), (DetectedRange::Rgb, RangeAction::Convert));
+    assert_eq!((det, act), (DetectedRange::Rgb, RangeAction::ConvertRgb));
     let (lo, hi) = ymin_ymax(&ffmpeg, &out);
     assert!(near(lo, 16) && near(hi, 235), "RGB source must land on 16/235, got {lo}/{hi}");
 
@@ -158,7 +158,7 @@ fn keep_full_range_keeps_the_levels_and_labels_the_file_full_range() {
             let out = dir.join(format!("keep_{name}_{}.mkv", label.replace(' ', "_")));
             let (det, act, cmd) = encode(&ffmpeg, &ffprobe, src, &out, SourceRange::KeepFull, v.clone());
             assert!(matches!(det, DetectedRange::Full | DetectedRange::FullYuvj | DetectedRange::Rgb), "{det:?}");
-            assert_eq!(act, RangeAction::KeepFull);
+            assert!(act.keeps_full(), "{act:?}");
             assert!(!cmd.contains(RANGE_FILTER), "{cmd}");
             assert!(cmd.contains("-color_range pc"), "{cmd}");
             assert!(!cmd.contains("-color_range tv"), "{cmd}");
@@ -166,6 +166,43 @@ fn keep_full_range_keeps_the_levels_and_labels_the_file_full_range() {
             assert!(lo <= 2 && hi >= 253, "{name} {label}: kept levels must stay 0/255, got {lo}/{hi}");
             assert_eq!(range_tag(&ffprobe, &out), "pc", "{name} {label}");
         }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An RGB file whose editor was set to video levels (black 16, white 235 in RGB, like a Vegas
+/// "video levels" render). FFmpeg ignores in_range for RGB, so the old Keep TV range as is filter
+/// squeezed it a second time (16 became 30). Now Keep TV range as is passes 16 / 235 through and
+/// labels the file TV range, at 8-bit and at 10-bit (64 / 940), while Convert to TV range and Keep
+/// full range on a normal 0-255 RGB file land on 16 / 235 and 0 / 255.
+#[test]
+fn rgb_video_levels_pass_through_with_keep_tv_range() {
+    let (Some(ffmpeg), Some(ffprobe)) = (which("ffmpeg"), which("ffprobe")) else { return };
+    let dir = std::env::temp_dir().join(format!("ffenc_rgblevels_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rgb_video = dir.join("rgb video levels.avi");
+    let g = "color=0x101010:s=160x120:d=1,format=rgb24[a];color=0xEBEBEB:s=160x120:d=1,format=rgb24[b];[a][b]hstack";
+    let st = Command::new(&ffmpeg).args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", g, "-c:v", "utvideo", "-pix_fmt", "gbrp"]).arg(&rgb_video).output().unwrap();
+    assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
+    let enc = |codec, ten_bit, preset: &str| VideoEncode { codec, ten_bit, preset: preset.into(), ..fast() };
+    for (label, v, lo_want, hi_want) in [("h264", fast(), 16, 235), ("hevc 10-bit", enc(VideoCodec::Hevc, true, "ultrafast"), 64, 940)] {
+        let out = dir.join(format!("keeptv_{}.mkv", label.replace(' ', "_")));
+        let (det, act, cmd) = encode(&ffmpeg, &ffprobe, &rgb_video, &out, SourceRange::KeepTv, v);
+        assert_eq!((det, act), (DetectedRange::Rgb, RangeAction::KeepTvRgb));
+        assert!(cmd.contains("out_color_matrix=bt709") && cmd.contains("setparams=range=tv"), "{cmd}");
+        let (lo, hi) = ymin_ymax(&ffmpeg, &out);
+        assert!(lo.abs_diff(lo_want) <= 3 && hi.abs_diff(hi_want) <= 3, "{label}: RGB video levels must pass through as {lo_want}/{hi_want}, got {lo}/{hi}");
+        assert_eq!(range_tag(&ffprobe, &out), "tv", "{label}");
+    }
+    let rgb_full = dir.join("rgb full.avi");
+    make(&ffmpeg, &rgb_full, "", &["-c:v", "utvideo", "-pix_fmt", "gbrp"], None);
+    for (choice, want, tag) in [(SourceRange::ConvertTv, (16, 235), "tv"), (SourceRange::KeepFull, (0, 255), "pc")] {
+        let out = dir.join(format!("rgbfull_{choice:?}.mkv"));
+        let (_, _, cmd) = encode(&ffmpeg, &ffprobe, &rgb_full, &out, choice, fast());
+        assert!(cmd.contains("out_color_matrix=bt709"), "{cmd}");
+        let (lo, hi) = ymin_ymax(&ffmpeg, &out);
+        assert!(near(lo, want.0) && near(hi, want.1), "{choice:?}: got {lo}/{hi}");
+        assert_eq!(range_tag(&ffprobe, &out), tag, "{choice:?}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

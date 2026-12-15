@@ -46,6 +46,23 @@ pub const KEEP_TV_FILTER: &str = "scale=in_range=tv:out_range=tv";
 /// labelled full range (see color_tag_args_full).
 pub const KEEP_FULL_FILTER: &str = "scale=in_range=full:out_range=full";
 
+// RGB sources (a frameserved or rendered RGB AVI). FFmpeg ignores in_range when it converts RGB
+// to YUV (checked with 7.1 and a current build), so the RGB levels are mapped with out_range only:
+// out_range=tv squeezes 0-255 into 16-235, out_range=full copies the values as they are. in_range=full
+// is still written so a later FFmpeg that honours it gives the same result. out_color_matrix=bt709
+// makes the colours match the BT.709 label (FFmpeg uses BT.601 for RGB otherwise).
+/// RGB 0-255 squeezed to TV range, BT.709.
+pub const RGB_TO_TV_FILTER: &str = "scale=in_range=full:out_range=tv:out_color_matrix=bt709";
+/// RGB 0-255 kept full range, BT.709.
+pub const RGB_KEEP_FULL_FILTER: &str = "scale=in_range=full:out_range=full:out_color_matrix=bt709";
+/// RGB that already carries video levels (16-235): values copied as they are, then marked TV range
+/// so FFmpeg does not squeeze them again for the TV label.
+pub const RGB_KEEP_TV_FILTER: &str = "scale=in_range=full:out_range=full:out_color_matrix=bt709,setparams=range=tv";
+/// Mark the picture TV range without changing a value (frameserved video levels).
+pub const RELABEL_TV_FILTER: &str = "setparams=range=tv";
+/// Mark the picture full range without changing a value (frameserved full range).
+pub const RELABEL_FULL_FILTER: &str = "setparams=range=pc";
+
 /// What to do with a full-range file (the Source range choice on Re-encode and Batch re-encode,
 /// saved with the preset). Nothing is chosen by default: Ask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -85,7 +102,8 @@ pub enum DetectedRange {
     FullYuvj,
     /// Tagged TV / limited range (`tv`).
     Limited,
-    /// RGB pixels (e.g. a frameserved Vegas AVI): always full range, needs converting to TV levels.
+    /// RGB pixels (e.g. an RGB AVI rendered or frameserved from an editor). Usually full range
+    /// (0-255); editors set to video levels write 16-235 in RGB, which Keep TV range as is passes through.
     Rgb,
     /// YUV with no range tag.
     UntaggedYuv,
@@ -120,7 +138,7 @@ pub fn detect_range(tag: Option<ColorRange>, pix_fmt: Option<&str>) -> DetectedR
 }
 
 impl DetectedRange {
-    /// True when the file is full range (or RGB, which is always full range): the case that needs a choice.
+    /// True when the file is full range (or RGB, which is usually full range): the case that needs a choice.
     pub fn is_full(self) -> bool {
         matches!(self, DetectedRange::Full | DetectedRange::FullYuvj | DetectedRange::Rgb)
     }
@@ -128,7 +146,7 @@ impl DetectedRange {
     pub fn status(self) -> &'static str {
         match self {
             DetectedRange::Full | DetectedRange::FullYuvj => "This video is Full range (0–255)",
-            DetectedRange::Rgb => "This video is RGB, which is Full range (0–255)",
+            DetectedRange::Rgb => "This video is RGB, which is usually Full range (0–255)",
             DetectedRange::Limited => "This video is Limited (TV) range (16–235)",
             DetectedRange::UntaggedYuv => "Range not tagged – treated as TV range",
             DetectedRange::Unknown => "Range not checked yet",
@@ -148,6 +166,19 @@ pub enum RangeAction {
     KeepTv,
     /// KEEP_FULL_FILTER + BT.709 full-range tags: full range kept and labelled full range.
     KeepFull,
+    /// RGB source: RGB_TO_TV_FILTER + BT.709 limited tags (0-255 squeezed to TV levels).
+    ConvertRgb,
+    /// RGB source carrying video levels: RGB_KEEP_TV_FILTER + BT.709 limited tags (16-235 passed through).
+    KeepTvRgb,
+    /// RGB source: RGB_KEEP_FULL_FILTER + BT.709 full-range tags.
+    KeepFullRgb,
+}
+
+impl RangeAction {
+    /// The output is kept at full range and labelled full range.
+    pub fn keeps_full(self) -> bool {
+        matches!(self, RangeAction::KeepFull | RangeAction::KeepFullRgb)
+    }
 }
 
 /// What the Source range setting does with one file, with a plain sentence for the form.
@@ -170,7 +201,13 @@ pub fn decide_range(setting: SourceRange, detected: DetectedRange) -> RangeDecis
     match detected {
         D::Unknown => d(RangeAction::None, "Range not checked, so nothing is changed.", false, false),
         D::Limited => d(RangeAction::KeepTv, "Already TV range, so the levels are left as they are.", false, false),
-        D::Full | D::FullYuvj | D::Rgb => match setting {
+        D::Rgb => match setting {
+            SourceRange::Ask => d(RangeAction::None, "Choose what to do with this video's levels before running.", true, true),
+            SourceRange::ConvertTv => d(RangeAction::ConvertRgb, "Converted from full range to TV levels (your choice). The new file is labelled TV range.", false, false),
+            SourceRange::KeepFull => d(RangeAction::KeepFullRgb, "Full range kept as it is (your choice). The new file is labelled full range.", false, false),
+            SourceRange::KeepTv => d(RangeAction::KeepTvRgb, "Treated as video levels (16–235), passed through and labelled TV range. Right for an editor set to video levels; on a true full-range file, dark scenes look crushed.", true, false),
+        },
+        D::Full | D::FullYuvj => match setting {
             SourceRange::Ask => d(RangeAction::None, "Choose what to do with this video's levels before running.", true, true),
             SourceRange::ConvertTv => d(RangeAction::Convert, "Converted from full range to TV levels (your choice). The new file is labelled TV range.", false, false),
             SourceRange::KeepFull => d(RangeAction::KeepFull, "Full range kept as it is (your choice). The new file is labelled full range.", false, false),
@@ -1104,13 +1141,20 @@ mod source_range_tests {
     fn a_choice_is_applied_to_full_range_files_without_asking() {
         use DetectedRange as D;
         for d in [D::Full, D::FullYuvj, D::Rgb] {
+            let rgb = d == D::Rgb;
             let c = decide_range(SourceRange::ConvertTv, d);
-            assert_eq!((c.action, c.needs_choice, c.warn), (RangeAction::Convert, false, false), "{d:?}");
+            let want = if rgb { RangeAction::ConvertRgb } else { RangeAction::Convert };
+            assert_eq!((c.action, c.needs_choice, c.warn), (want, false, false), "{d:?}");
             let k = decide_range(SourceRange::KeepFull, d);
-            assert_eq!((k.action, k.needs_choice, k.warn), (RangeAction::KeepFull, false, false), "{d:?}");
+            let want = if rgb { RangeAction::KeepFullRgb } else { RangeAction::KeepFull };
+            assert_eq!((k.action, k.needs_choice, k.warn), (want, false, false), "{d:?}");
+            assert!(k.action.keeps_full());
             let t = decide_range(SourceRange::KeepTv, d);
-            assert_eq!((t.action, t.needs_choice, t.warn), (RangeAction::KeepTv, false, true), "treating full as TV warns ({d:?})");
+            let want = if rgb { RangeAction::KeepTvRgb } else { RangeAction::KeepTv };
+            assert_eq!((t.action, t.needs_choice, t.warn), (want, false, true), "treating full as TV warns ({d:?})");
+            assert!(!t.action.keeps_full());
         }
+        assert!(decide_range(SourceRange::KeepTv, D::Rgb).note.contains("video levels"));
     }
 
     #[test]

@@ -324,15 +324,18 @@ mod source_range_tests {
         let run = |r| plan(&ins, &BatchSettings { source_range: r, ..Default::default() }, Path::new("/out")).unwrap();
         let jobs = run(SourceRange::ConvertTv);
         let v: Vec<String> = jobs.iter().map(vf).collect();
-        assert_eq!(v, [KEEP_TV_FILTER, RANGE_FILTER, RANGE_FILTER, RANGE_FILTER, RANGE_FILTER], "a file that says TV range is never squeezed again; an untagged one is, because Convert was chosen");
+        assert_eq!(v, [KEEP_TV_FILTER, RANGE_FILTER, RANGE_FILTER, RGB_TO_TV_FILTER, RANGE_FILTER], "a file that says TV range is never squeezed again; an untagged one is, because Convert was chosen; RGB is mapped with out_range and BT.709");
         let jobs = run(SourceRange::KeepFull);
         let v: Vec<String> = jobs.iter().map(vf).collect();
-        assert_eq!(v, [KEEP_TV_FILTER, KEEP_FULL_FILTER, KEEP_FULL_FILTER, KEEP_FULL_FILTER, KEEP_TV_FILTER]);
+        assert_eq!(v, [KEEP_TV_FILTER, KEEP_FULL_FILTER, KEEP_FULL_FILTER, RGB_KEEP_FULL_FILTER, KEEP_TV_FILTER]);
         let tags = |j: &BatchJob| j.cmd.args.windows(2).find(|w| w[0] == "-color_range").map(|w| w[1].clone());
         assert_eq!(tags(&jobs[0]).as_deref(), Some("tv"));
         assert_eq!(tags(&jobs[1]).as_deref(), Some("pc"));
+        assert_eq!(tags(&jobs[3]).as_deref(), Some("pc"));
         let jobs = run(SourceRange::KeepTv);
-        assert!(jobs.iter().all(|j| vf(j) == KEEP_TV_FILTER));
+        let v: Vec<String> = jobs.iter().map(vf).collect();
+        assert_eq!(v, [KEEP_TV_FILTER, KEEP_TV_FILTER, KEEP_TV_FILTER, RGB_KEEP_TV_FILTER, KEEP_TV_FILTER], "RGB video levels pass through and are marked TV range");
+        assert_eq!(tags(&jobs[3]).as_deref(), Some("tv"));
     }
 
     #[test]

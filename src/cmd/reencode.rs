@@ -121,6 +121,7 @@ pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
             RangeAction::Convert => Some(super::codecs::range_filter(&pr.video)),
             RangeAction::KeepTv => Some(super::codecs::keep_tv_filter(&pr.video)),
             RangeAction::KeepFull => Some(super::codecs::keep_full_filter(&pr.video)),
+            RangeAction::ConvertRgb | RangeAction::KeepTvRgb | RangeAction::KeepFullRgb => super::codecs::rgb_range_filter(&pr.video, pr.range),
             RangeAction::None => None,
         };
         let tags = pr.range != RangeAction::None;
@@ -137,7 +138,7 @@ pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
             let filter = join_filters(&[crop, deint, resize, range]);
             a.extend(super::codecs::video_args(&pr.video, filter.as_deref(), tags, &pr.output));
         }
-        if pr.range == RangeAction::KeepFull {
+        if pr.range.keeps_full() {
             // the encoder args carry the TV tags; a kept full-range picture is labelled full range
             retag_full_range(&mut a);
         }

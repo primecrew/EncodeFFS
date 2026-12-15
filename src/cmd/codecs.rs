@@ -138,6 +138,23 @@ pub fn keep_tv_filter(v: &VideoEncode) -> String {
     }
 }
 
+/// The range filter for an RGB source (see RGB_TO_TV_FILTER and friends). For 10-bit HEVC/AV1 the
+/// format step comes last. Keep TV range as is goes through 8-bit 4:2:0 first so its 16-235 values
+/// become 64-940 at 10-bit (converting straight to 10-bit would scale them as full range).
+pub fn rgb_range_filter(v: &VideoEncode, action: super::common::RangeAction) -> Option<String> {
+    use super::common::{RangeAction, RGB_KEEP_FULL_FILTER, RGB_KEEP_TV_FILTER, RGB_TO_TV_FILTER};
+    let ten = ten_bit_output(v).then(|| pix_fmt(true));
+    Some(match (action, ten) {
+        (RangeAction::ConvertRgb, None) => RGB_TO_TV_FILTER.to_string(),
+        (RangeAction::ConvertRgb, Some(p)) => format!("{RGB_TO_TV_FILTER},format={p}"),
+        (RangeAction::KeepFullRgb, None) => RGB_KEEP_FULL_FILTER.to_string(),
+        (RangeAction::KeepFullRgb, Some(p)) => format!("{RGB_KEEP_FULL_FILTER},format={p}"),
+        (RangeAction::KeepTvRgb, None) => RGB_KEEP_TV_FILTER.to_string(),
+        (RangeAction::KeepTvRgb, Some(p)) => format!("{RGB_KEEP_FULL_FILTER},format=yuv420p,setparams=range=tv,format={p}"),
+        _ => return None,
+    })
+}
+
 /// The "keep full range" filter: KEEP_FULL_FILTER (plus the 10-bit format step for
 /// 10-bit HEVC/AV1, like range_filter). Levels are not changed.
 pub fn keep_full_filter(v: &VideoEncode) -> String {

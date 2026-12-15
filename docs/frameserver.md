@@ -80,14 +80,27 @@ Then pick the signpost and press **Test the script**. It reports the size, frame
 
 1. In the editor, start DebugMode FrameServer and save the signpost `.avi`.
 2. In Encode FFS, select **Frameserver (AviSynth script)** (in the **Video** folder) and pick the signpost: drop it on the **Signpost .avi** box or use **Browse…** in it. The line under it shows what the editor is serving: size, frame rate, number of frames, length and audio.
-3. Check the script options. The defaults suit most HD projects.
+3. Under the signpost, choose **Editor levels**: what black and white levels your editor sends (see [Editor levels](#editor-levels)). Then check the script options; the defaults suit most HD projects.
 4. Optional: **Test the script** opens it with ffprobe and reports size, frame rate, length and audio. If it fails, it tells you why (the editor isn't serving, AviSynth+ is missing, the wrong bitness, and so on).
 5. Choose the video and audio codecs and the output, then **Preview & run…** and **Run**.
+
+## Editor levels
+
+Editors send black and white at one of two sets of levels, and the signpost can't be checked for which, so the **Editor levels** row right under the signpost asks you. Until you choose, a small **!** icon and the bold line "Choose what levels your editor sends" are shown, and **Preview & run…** stays off with the reason beside it.
+
+- **Video levels (16–235)**: black at 16 and white at 235. Vegas projects set to **8-bit (video levels)** or **32-bit floating point (video levels)** send this. The levels are already TV range, so they pass through unchanged and the new file is labelled TV range.
+- **Full range (0–255)**: black at 0 and white at 255. Vegas projects set to **32-bit floating point (full range)** send this, and so do most other editors, such as Premiere Pro, DaVinci Resolve and After Effects. Then choose what the new file should be:
+  - **Convert to TV range (16–235)**: squeezes the levels once and labels the file TV range. Best for TVs, Plex and web players.
+  - **Keep full range (0–255)**: leaves the levels alone and labels the file full range. Players that read the label show it correctly; some TVs and web players ignore it.
+
+Your choice sets the **Colour matrix** for you (PC.709 lets the levels pass through, Rec709 squeezes full range once), so the picture is never squeezed twice. A preset saved with a choice uses it without asking. If you're not sure what your editor sends, encode a few seconds with each choice and compare a dark scene on the screen you watch on.
+
+Presets saved before 1.5.3 load like this: one that used Rec709 (or Rec601, Rec2020, or no matrix), or PC.709 with **Convert full range to TV range** ticked, loads as **Full range** with **Convert to TV range**, and makes the same file as before. One that used PC.709 on its own was used both for Vegas video levels and for full range kept as full range, so it asks once. After you choose, the picture is the same as before, and with **Video levels** the file is now labelled TV range (before, it was wrongly labelled full range).
 
 ## Script options
 
 - **Colour format**: YUV 4:2:0 (`ConvertToYUV420()`) is the normal choice and plays everywhere. **Which one? (help)** explains the others.
-- **Colour matrix**: **PC.709** by default, which keeps full range and is recommended for Vegas 8-bit projects. Use **Rec709** for 32-bit full-range Vegas projects. If dark scenes look grey and milky, the levels were probably squeezed twice.
+- **Colour matrix**: set for you by **Editor levels**: **PC.709** for video levels or for full range kept, **Rec709** for full range converted to TV range. You can still change it, for example to **Rec601** for a standard-definition project. If the matrix and **Editor levels** don't agree (the picture would be squeezed twice, or not as you chose), a warning says so and **Use the colour matrix that matches** puts it right; the encode still runs if you keep your setting.
 - **Signpost format**: leave it on **Automatic** unless the picture looks skewed or the colours are odd.
 - **Trim**: **Only part of the timeline** takes a first and last frame (0 = to the end). This trim is in frames, not seconds.
 - **Keep the .avs file**: by default the script is a temporary file that is deleted after the job. You can keep it next to the signpost or in a folder you choose, or save it without encoding.

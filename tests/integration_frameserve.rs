@@ -45,6 +45,7 @@ fn enc(script_path: PathBuf, text: String, output: PathBuf) -> EncodeParams {
         bt709_tags: true,
         matrix: Matrix::Rec709,
         range_convert: false,
+        levels: EditorLevels::Ask,
         chapters: None,
         faststart: true,
         picture: Default::default(),
@@ -216,6 +217,59 @@ fn frameserve_commands_with_real_ffmpeg() {
         assert!(o.status.success() && out.is_file(), "{label}: wine ffmpeg {}\n{}", b.args.join(" "), String::from_utf8_lossy(&o.stderr));
         let (v, a) = assert_in_sync(label, &ffprobe, &out);
         eprintln!("AviSynth+ under Wine sync OK: {label}: video {v:.3} s, audio {a:.3} s");
+    }
+    // Editor levels with a real AviSynth+ script: AviSynth+ marks a PC.709 picture full range, so the
+    // levels must reach the file squeezed exactly once (or not at all) and labelled to match.
+    let mk_rgb = |name: &str, black: &str, white: &str| {
+        let f = dir.join(name);
+        let g = format!("color={black}:s=160x120:d=1:r=25,format=rgb24[a];color={white}:s=160x120:d=1:r=25,format=rgb24[b];[a][b]hstack");
+        let o = Command::new(&ffmpeg).args(["-v", "error", "-y", "-f", "lavfi", "-i", &g, "-c:v", "rawvideo", "-pix_fmt", "bgr24"]).arg(&f).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        f
+    };
+    let video_avi = mk_rgb("video levels.avi", "0x101010", "0xEBEBEB");
+    let full_avi = mk_rgb("full range.avi", "0x000000", "0xFFFFFF");
+    let hevc10 = VideoEncode { codec: ffenc::cmd::codecs::VideoCodec::Hevc, ten_bit: true, crf: 0, preset: "ultrafast".into(), ..Default::default() };
+    let h264 = VideoEncode { crf: 0, preset: "ultrafast".into(), ..Default::default() };
+    let cases = [
+        ("video levels", &video_avi, Matrix::Pc709, EditorLevels::Video, &h264, (16, 235), "tv"),
+        ("video levels 10-bit", &video_avi, Matrix::Pc709, EditorLevels::Video, &hevc10, (64, 940), "tv"),
+        ("full kept", &full_avi, Matrix::Pc709, EditorLevels::FullKeep, &h264, (0, 255), "pc"),
+        ("full to tv", &full_avi, Matrix::Rec709, EditorLevels::FullToTv, &h264, (16, 235), "tv"),
+    ];
+    for (label, avi, matrix, levels, video, (lo_want, hi_want), tag) in cases {
+        let mut so = ScriptOptions::new(z(avi));
+        so.audio = AudioMode::None;
+        so.matrix = matrix;
+        so.levels = levels;
+        so.bits = ffenc::cmd::conflicts::script_bit_depth(video);
+        let sp = dir.join(format!("{TEMP_PREFIX}levels_{}.avs", label.replace(' ', "_")));
+        let out = dir.join(format!("levels {label}.mkv"));
+        let mut pr = enc(PathBuf::from(z(&sp)), script(&so).unwrap(), PathBuf::from(z(&out)));
+        pr.video = video.clone();
+        pr.pix_fmt = so.color.pix_fmt(so.bits);
+        pr.has_audio = false;
+        pr.chapters = None;
+        pr.faststart = false;
+        pr.matrix = matrix;
+        pr.levels = levels;
+        pr.bt709_tags = matrix == Matrix::Rec709;
+        let b = build(&pr).unwrap();
+        std::fs::write(&sp, &b.side_files[0].1).unwrap();
+        let o = Command::new(&wine).arg(&win_ffmpeg).args(["-hide_banner", "-loglevel", "error"]).args(&b.args).env("WINEDEBUG", "-all").output().unwrap();
+        assert!(o.status.success() && out.is_file(), "{label}: wine ffmpeg {}\n{}", b.args.join(" "), String::from_utf8_lossy(&o.stderr));
+        // average luma inside each half (away from the edge, where lossy encoders ring)
+        let avg = |x: u32| -> u32 {
+            let vf = format!("crop=100:80:{x}:20,signalstats,metadata=print:file=-");
+            let o = Command::new(&ffmpeg).args(["-v", "error", "-i"]).arg(&out).args(["-frames:v", "1", "-vf", &vf, "-f", "null", "-"]).output().unwrap();
+            let text = String::from_utf8_lossy(&o.stdout);
+            text.lines().find_map(|l| l.strip_prefix("lavfi.signalstats.YAVG=")).map(|v| v.trim().parse::<f64>().unwrap().round() as u32).unwrap()
+        };
+        let (lo, hi) = (avg(30), avg(190));
+        assert!(lo.abs_diff(lo_want) <= 1 && hi.abs_diff(hi_want) <= 1, "{label}: expected {lo_want}/{hi_want}, got {lo}/{hi}\n{}", b.args.join(" "));
+        let v = probe(&ffprobe, &out);
+        assert_eq!(of_type(&v, "video")[0]["color_range"], tag, "{label}");
+        eprintln!("AviSynth+ under Wine levels OK: {label}: {lo}/{hi}, labelled {tag}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

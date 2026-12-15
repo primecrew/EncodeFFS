@@ -112,10 +112,10 @@ impl Matrix {
     pub fn label(self) -> &'static str {
         match self {
             Matrix::Default => "Not set (AviSynth default, Rec601)",
-            Matrix::Rec709 => "Rec709 – HD, squeeze to TV range (Vegas 32-bit full-range)",
+            Matrix::Rec709 => "Rec709 – HD, squeezes full range to TV range",
             Matrix::Rec601 => "Rec601 – standard definition (DVD, 480/576 lines)",
-            Matrix::Pc709 => "PC.709 – HD, keep full range (recommended for Vegas 8-bit)",
-            Matrix::Pc601 => "PC.601 – SD, keep full range",
+            Matrix::Pc709 => "PC.709 – HD, levels pass through unchanged",
+            Matrix::Pc601 => "PC.601 – SD, levels pass through unchanged",
             Matrix::Rec2020 => "Rec2020 – UHD / HDR projects",
         }
     }
@@ -123,7 +123,8 @@ impl Matrix {
     pub fn squeezes_to_tv(self) -> bool {
         matches!(self, Matrix::Rec709 | Matrix::Rec601 | Matrix::Rec2020)
     }
-    /// PC.709 / PC.601 keep the editor's full range.
+    /// PC.709 / PC.601 pass the editor's levels through unchanged (full range stays full range,
+    /// video levels stay video levels).
     pub fn keeps_full_range(self) -> bool {
         matches!(self, Matrix::Pc709 | Matrix::Pc601)
     }
@@ -150,6 +151,90 @@ impl Matrix {
 /// When a saved preset omitted `matrix`, the effective value used to be Rec709.
 pub fn missing_matrix() -> Matrix {
     Matrix::Rec709
+}
+
+/// What levels the editor sends through the frameserver. A signpost can't be checked for this,
+/// so the user says it (or a saved preset does). The app then picks the colour matrix and the
+/// range label so the picture is squeezed once at most and labelled to match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum EditorLevels {
+    /// No choice yet: the form asks before it can run (when the script converts to YUV).
+    #[default]
+    Ask,
+    /// RGB carrying video levels (16–235), e.g. Vegas "8-bit (video levels)" and
+    /// "32-bit floating point (video levels)". Passed through and labelled TV range.
+    Video,
+    /// Full range (0–255), squeezed once to TV range (16–235) and labelled TV range.
+    FullToTv,
+    /// Full range (0–255), kept and labelled full range.
+    FullKeep,
+}
+
+impl EditorLevels {
+    pub fn is_full(self) -> bool {
+        matches!(self, EditorLevels::FullToTv | EditorLevels::FullKeep)
+    }
+    /// The bold status line next to the Editor levels row.
+    pub fn status(self) -> &'static str {
+        match self {
+            EditorLevels::Ask => "Choose what levels your editor sends",
+            EditorLevels::Video => "Your editor sends video levels (16–235)",
+            EditorLevels::FullToTv => "Your editor sends full range (0–255), converted to TV range",
+            EditorLevels::FullKeep => "Your editor sends full range (0–255), kept as full range",
+        }
+    }
+    /// One line about what happens to the picture.
+    pub fn note(self) -> &'static str {
+        match self {
+            EditorLevels::Ask => "A signpost can't be checked for this, so the app asks. Your choice sets the colour matrix and the range label for you.",
+            EditorLevels::Video => "The levels are already TV range, so they pass through unchanged and the new file is labelled TV range.",
+            EditorLevels::FullToTv => "Squeezed once from 0–255 to 16–235, and the new file is labelled TV range. Best for TVs, Plex and web players.",
+            EditorLevels::FullKeep => "The levels are left alone and the new file is labelled full range. Players that read the label show it correctly; some TVs and web players ignore it.",
+        }
+    }
+    /// The colour matrix that gives this result, in the same family as `current` (HD, SD or UHD).
+    /// Ask keeps `current`.
+    pub fn matrix_for(self, current: Matrix) -> Matrix {
+        let sd = matches!(current, Matrix::Rec601 | Matrix::Pc601);
+        match self {
+            EditorLevels::Ask => current,
+            EditorLevels::Video | EditorLevels::FullKeep => if sd { Matrix::Pc601 } else { Matrix::Pc709 },
+            EditorLevels::FullToTv => {
+                if sd {
+                    Matrix::Rec601
+                } else if current == Matrix::Rec2020 {
+                    Matrix::Rec2020
+                } else {
+                    Matrix::Rec709
+                }
+            }
+        }
+    }
+    /// True when this matrix + "Convert full range to TV range" box give the result this choice
+    /// asks for (one squeeze for full range to TV, none otherwise). Ask always matches.
+    pub fn matches(self, matrix: Matrix, range_convert: bool) -> bool {
+        let script_squeezes = matrix.squeezes_to_tv() || matrix == Matrix::Default;
+        let squeezes = script_squeezes as u8 + range_convert as u8;
+        match self {
+            EditorLevels::Ask => true,
+            EditorLevels::Video | EditorLevels::FullKeep => squeezes == 0,
+            EditorLevels::FullToTv => squeezes == 1,
+        }
+    }
+}
+
+/// Editor levels for a saved preset from before 1.5.3 (no `editor_levels` key). Where the old
+/// settings say clearly what the editor sent, the same choice is made so the output is unchanged:
+/// a matrix that squeezes in the script (Rec709, Rec601, Rec2020, not set), or PC.709 / PC.601 with
+/// "Convert full range to TV range" ticked, means a full-range editor converted to TV range.
+/// PC.709 / PC.601 alone was used both for Vegas video levels and for full range kept as full
+/// range, so that one asks (as does a new form).
+pub fn levels_from_old(matrix: Matrix, range_convert: bool) -> EditorLevels {
+    let script_squeezes = matrix.squeezes_to_tv() || matrix == Matrix::Default;
+    match (script_squeezes, range_convert) {
+        (true, false) | (false, true) => EditorLevels::FullToTv,
+        _ => EditorLevels::Ask,
+    }
 }
 
 /// AviSource pixel_type (what the decompressor is asked to deliver).
@@ -227,6 +312,9 @@ pub struct ScriptOptions {
     /// (first frame, last frame; 0 = to the end).
     pub trim: Option<(u64, u64)>,
     pub bits: BitDepth,
+    /// What levels the editor sends. Only changes the script for video levels through a PC matrix at
+    /// 10-bit: ConvertBits then scales 16-235 as TV levels (64-940) instead of as full range.
+    pub levels: EditorLevels,
 }
 
 impl ScriptOptions {
@@ -240,6 +328,7 @@ impl ScriptOptions {
             interlaced: false,
             trim: None,
             bits: BitDepth::Eight,
+            levels: EditorLevels::Ask,
         }
     }
 }
@@ -297,7 +386,10 @@ pub fn script(o: &ScriptOptions) -> Result<String, String> {
         lines.push(format!("{f}({})", ca.join(", ")));
     }
     if o.bits == BitDepth::Ten {
-        lines.push("ConvertBits(10)".into());
+        // AviSynth+ marks a PC.709 picture full range, so ConvertBits would scale video levels as
+        // full range (white 235 -> 943). fulls/fulld=false scale them as TV levels (235 -> 940).
+        let video_levels = o.levels == EditorLevels::Video && o.matrix.keeps_full_range() && matches!(o.color, Color::Yuv420 | Color::Yv12 | Color::Yuv422 | Color::Yuv444);
+        lines.push(if video_levels { "ConvertBits(10, fulls=false, fulld=false)" } else { "ConvertBits(10)" }.into());
     }
     if o.audio == AudioMode::To16bit {
         lines.push("ConvertAudioTo16bit()".into());
@@ -347,6 +439,10 @@ pub struct EncodeParams {
     /// When the script uses PC.709 / PC.601 (full range), optionally squeeze to TV range
     /// in FFmpeg. Ignored for matrices that already squeeze in the script.
     pub range_convert: bool,
+    /// What levels the editor sends. With PC.709 / PC.601 (levels pass through) this decides the
+    /// range label: video levels are labelled TV range, full range is labelled full range. Ask keeps
+    /// the command from before 1.5.3 (PC matrices labelled full range).
+    pub levels: EditorLevels,
     pub chapters: Option<(PathBuf, String)>,
     pub faststart: bool,
     /// Crop / watermark (default = none, the historic command).
@@ -391,6 +487,20 @@ pub fn build(pr: &EncodeParams) -> Result<BuiltCommand, String> {
     let squeezed = pr.range_convert;
     let squeeze = squeezed.then(|| super::codecs::range_filter_pix(&pr.video, &pr.pix_fmt));
     let crop = pr.picture.crop_filter();
+    // PC.709 / PC.601 pass the editor's levels through, and AviSynth+ marks that picture full range.
+    // Tell FFmpeg what the levels really are before anything else, so it never converts them on its
+    // own to match the output label (FFmpeg 7.1 and newer do: a full-range-marked picture written
+    // with a TV label is squeezed again). Crop, resize and a watermark then work at the right levels.
+    let relabel = if pr.matrix.keeps_full_range() && !squeezed {
+        match pr.levels {
+            EditorLevels::Video => Some(RELABEL_TV_FILTER.to_string()),
+            EditorLevels::FullToTv | EditorLevels::FullKeep => Some(RELABEL_FULL_FILTER.to_string()),
+            EditorLevels::Ask => None,
+        }
+    } else {
+        None
+    };
+    let video_levels_tv = pr.matrix.keeps_full_range() && pr.levels == EditorLevels::Video;
     // Historic Rec709 path: bt709_tags + video_args colour tags (tv / bt709), no extra filter.
     // PC matrices get their own tags (pc, or tv after a squeeze). Rec601 / Rec2020 are tagged
     // to match the script; they never take the historic bt709_tags shortcut.
@@ -401,7 +511,7 @@ pub fn build(pr: &EncodeParams) -> Result<BuiltCommand, String> {
     let extra_tags = if classic_bt709 {
         vec![]
     } else if pr.matrix.keeps_full_range() || pr.matrix == Matrix::Rec601 || pr.matrix == Matrix::Rec2020 {
-        pr.matrix.color_tag_args(squeezed)
+        pr.matrix.color_tag_args(squeezed || video_levels_tv)
     } else {
         vec![]
     };
@@ -412,10 +522,11 @@ pub fn build(pr: &EncodeParams) -> Result<BuiltCommand, String> {
     let mut x = if let Some(ov) = overlay {
         let post = with_output_fps(join_filters(&[resize, squeeze]).as_deref(), &pr.video);
         a.push("-filter_complex".into());
-        a.push(super::picture::overlay_graph("0:v:0", crop.as_deref(), ov, wm_input, post.as_deref(), "vout"));
+        let pre = join_filters(&[relabel, crop]);
+        a.push(super::picture::overlay_graph("0:v:0", pre.as_deref(), ov, wm_input, post.as_deref(), "vout"));
         super::codecs::video_args(&VideoEncode { output_fps: String::new(), ..pr.video.clone() }, None, classic_bt709, &pr.output)
     } else {
-        let filter = join_filters(&[crop, resize, squeeze]);
+        let filter = join_filters(&[relabel, crop, resize, squeeze]);
         super::codecs::video_args(&pr.video, filter.as_deref(), classic_bt709, &pr.output)
     };
     if !extra_tags.is_empty() {
@@ -601,6 +712,7 @@ mod tests {
             bt709_tags: false,
             matrix: Matrix::Rec709,
             range_convert: false,
+            levels: EditorLevels::Ask,
             chapters: None,
             faststart: true,
             picture: Default::default(),
@@ -825,5 +937,111 @@ mod tests {
         assert!(!j.contains("-vf"), "{j}");
         pr.picture = Default::default();
         assert_eq!(build(&pr).unwrap(), off);
+    }
+    #[test]
+    fn editor_levels_pick_the_matrix_and_the_label() {
+        use EditorLevels as L;
+        // matrix for each choice, keeping the HD / SD / UHD family
+        assert_eq!(L::Video.matrix_for(Matrix::Rec709), Matrix::Pc709);
+        assert_eq!(L::FullKeep.matrix_for(Matrix::Rec709), Matrix::Pc709);
+        assert_eq!(L::FullToTv.matrix_for(Matrix::Pc709), Matrix::Rec709);
+        assert_eq!(L::Video.matrix_for(Matrix::Rec601), Matrix::Pc601);
+        assert_eq!(L::FullToTv.matrix_for(Matrix::Pc601), Matrix::Rec601);
+        assert_eq!(L::FullToTv.matrix_for(Matrix::Rec2020), Matrix::Rec2020);
+        assert_eq!(L::FullToTv.matrix_for(Matrix::Default), Matrix::Rec709);
+        assert_eq!(L::Ask.matrix_for(Matrix::Rec601), Matrix::Rec601);
+        // every non-Ask choice matches the matrix it picks, with the box off
+        for l in [L::Video, L::FullToTv, L::FullKeep] {
+            for m in Matrix::ALL {
+                assert!(l.matches(l.matrix_for(m), false), "{l:?} {m:?}");
+            }
+        }
+        assert!(!L::Video.matches(Matrix::Rec709, false), "video levels squeezed again");
+        assert!(!L::Video.matches(Matrix::Pc709, true), "video levels squeezed again by the box");
+        assert!(L::FullToTv.matches(Matrix::Pc709, true), "PC + convert box is one squeeze");
+        assert!(!L::FullToTv.matches(Matrix::Pc709, false));
+        assert!(!L::FullToTv.matches(Matrix::Rec709, true), "two squeezes");
+        assert!(!L::FullKeep.matches(Matrix::Rec709, false));
+        // presets from before 1.5.3
+        assert_eq!(levels_from_old(Matrix::Rec709, false), L::FullToTv);
+        assert_eq!(levels_from_old(Matrix::Rec601, false), L::FullToTv);
+        assert_eq!(levels_from_old(Matrix::Default, false), L::FullToTv);
+        assert_eq!(levels_from_old(Matrix::Pc709, true), L::FullToTv);
+        assert_eq!(levels_from_old(Matrix::Pc709, false), L::Ask, "PC.709 alone was used for both, so it asks");
+        assert_eq!(levels_from_old(Matrix::Rec709, true), L::Ask);
+    }
+
+    #[test]
+    fn editor_levels_commands() {
+        let tags = |s: &str| s.split("-color_range ").nth(1).map(|t| t.split(' ').next().unwrap().to_string());
+        let mut pr = enc();
+        pr.matrix = Matrix::Pc709;
+        // Ask = the command from before 1.5.3: no relabel, labelled full range
+        let ask = build(&pr).unwrap().args.join(" ");
+        assert!(!ask.contains("setparams"), "{ask}");
+        assert_eq!(tags(&ask).as_deref(), Some("pc"));
+        // video levels: marked TV range first (FFmpeg must not squeeze again), labelled TV range BT.709
+        pr.levels = EditorLevels::Video;
+        let b = build(&pr).unwrap();
+        let s = b.args.join(" ");
+        assert!(s.contains(&format!("-vf {RELABEL_TV_FILTER} ")), "{s}");
+        assert!(s.contains("-color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709"), "{s}");
+        assert!(!s.contains("-color_range pc") && !s.contains("in_range"), "{s}");
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+        // with crop and resize: the relabel comes first
+        pr.picture.crop = Some(crate::cmd::picture::CropPx { w: 1280, h: 536, x: 0, y: 92 });
+        pr.resize = Some(ResizeSize { width: 1280, height: 720, anamorphic: false });
+        let s = build(&pr).unwrap().args.join(" ");
+        assert!(s.contains("-vf setparams=range=tv,crop=1280:536:0:92,scale=1280:720 "), "{s}");
+        // with a watermark: relabelled before the overlay
+        pr.resize = None;
+        pr.picture.overlay = Some(crate::cmd::picture::OverlayPx { image: "/w.png".into(), w: 100, h: None, x: 5, y: 6, opacity: 0.25 });
+        let s = build(&pr).unwrap().args.join(" ");
+        assert!(s.contains("[0:v:0]setparams=range=tv,crop=1280:536:0:92[base]"), "{s}");
+        pr.picture = Default::default();
+        // full range kept: marked and labelled full range
+        pr.levels = EditorLevels::FullKeep;
+        let s = build(&pr).unwrap().args.join(" ");
+        assert!(s.contains(&format!("-vf {RELABEL_FULL_FILTER} ")), "{s}");
+        assert_eq!(tags(&s).as_deref(), Some("pc"));
+        // full range to TV with Rec709: the historic Rec709 command, byte for byte
+        let mut rec = enc();
+        let historic = build(&rec).unwrap();
+        rec.levels = EditorLevels::FullToTv;
+        assert_eq!(build(&rec).unwrap(), historic);
+        // full range to TV with PC.709 + the convert box: one squeeze in FFmpeg, no relabel
+        pr.levels = EditorLevels::FullToTv;
+        pr.range_convert = true;
+        let b = build(&pr).unwrap();
+        let s = b.args.join(" ");
+        assert!(s.contains("-vf scale=in_range=full:out_range=tv ") && !s.contains("setparams"), "{s}");
+        assert_eq!(tags(&s).as_deref(), Some("tv"));
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+        // a choice the matrix doesn't give is warned, still built
+        pr.range_convert = false;
+        let b = build(&pr).unwrap();
+        assert!(b.warnings.iter().any(|w| w.contains("stays full range")), "{:?}", b.warnings);
+        pr.levels = EditorLevels::Video;
+        pr.matrix = Matrix::Rec709;
+        let b = build(&pr).unwrap();
+        assert!(b.warnings.iter().any(|w| w.contains("video levels") && w.contains("squeezes them again")), "{:?}", b.warnings);
+    }
+
+    #[test]
+    fn video_levels_ten_bit_script_scales_as_tv_levels() {
+        let mut o = ScriptOptions::new(r"C:\a.avi");
+        o.bits = BitDepth::Ten;
+        assert!(script(&o).unwrap().contains("ConvertBits(10)\r\n"));
+        o.levels = EditorLevels::Video;
+        assert!(script(&o).unwrap().contains("ConvertBits(10, fulls=false, fulld=false)\r\n"));
+        o.levels = EditorLevels::FullKeep;
+        assert!(script(&o).unwrap().contains("ConvertBits(10)\r\n"));
+        o.levels = EditorLevels::Video;
+        o.matrix = Matrix::Rec709;
+        assert!(script(&o).unwrap().contains("ConvertBits(10)\r\n"), "a squeezing matrix already gives TV levels");
+        o.matrix = Matrix::Pc709;
+        o.bits = BitDepth::Eight;
+        assert!(!script(&o).unwrap().contains("ConvertBits"));
+        assert!(crate::cmd::conflicts::script_is_10bit("ConvertBits(10, fulls=false, fulld=false)"));
     }
 }

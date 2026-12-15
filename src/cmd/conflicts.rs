@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::codecs::{self, AudioCodec, VideoCodec};
 use super::common::{AudioEncode, ColorRange, CompressorPreset, VideoEncode};
-use super::frameserve::{self, BitDepth, Color, Matrix, ScriptOptions};
+use super::frameserve::{self, BitDepth, Color, EditorLevels, Matrix, ScriptOptions};
 
 /// One unusual combination the user can keep or (when a fix exists) correct.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +20,9 @@ pub enum ConflictKind {
     SourceAlreadyLimited,
     /// Full-range (PC) script tagged as TV range, with no squeeze.
     PcTaggedAsTv,
+    /// Frameserver: the colour matrix / range box don't give what Editor levels asks for
+    /// (squeezed twice, or not squeezed / squeezed when it shouldn't be).
+    LevelsMismatch,
     /// HEVC/AV1 10-bit is on, but the script is 8-bit.
     EncoderTenBitScriptEight,
     /// The script is 10-bit, but HEVC/AV1 10-bit is off.
@@ -80,6 +83,8 @@ pub struct Choices {
     pub uses_script_matrix: bool,
     /// Tagged colour range of the source video, when ffprobe reported a known value.
     pub source_range: Option<ColorRange>,
+    /// Frameserver: what levels the editor sends (None elsewhere, or no choice yet).
+    pub editor_levels: Option<EditorLevels>,
 }
 
 impl Default for Choices {
@@ -100,6 +105,7 @@ impl Default for Choices {
             script_text: String::new(),
             uses_script_matrix: false,
             source_range: None,
+            editor_levels: None,
         }
     }
 }
@@ -232,7 +238,31 @@ pub fn detect(c: &Choices) -> Vec<Conflict> {
         });
     }
 
-    if c.matrix.keeps_full_range() && !c.range_convert && c.bt709_tags {
+    if let Some(levels) = c.editor_levels.filter(|l| *l != EditorLevels::Ask) {
+        if c.uses_script_matrix && yuv_conversion(c.color) && !levels.matches(c.matrix, c.range_convert) {
+            let by = if c.matrix.squeezes_to_tv() || c.matrix == Matrix::Default {
+                if c.range_convert { "both the colour matrix and “Convert full range to TV range”" } else { "the colour matrix" }
+            } else {
+                "“Convert full range to TV range”"
+            };
+            let message = match levels {
+                EditorLevels::Video => format!("Your editor sends video levels (16–235), but {by} squeezes them again, so blacks look grey and whites look dull. The encode will still run as you set it."),
+                EditorLevels::FullToTv if c.matrix.squeezes_to_tv() || c.matrix == Matrix::Default => "You chose to convert full range to TV range, but the picture is squeezed twice (by the colour matrix and by “Convert full range to TV range”), so blacks look grey. The encode will still run as you set it.".to_string(),
+                EditorLevels::FullToTv => "You chose to convert full range to TV range, but the PC colour matrix lets the levels pass through and nothing squeezes them, so the new file stays full range (labelled full range). The encode will still run as you set it.".to_string(),
+                _ => format!("You chose to keep full range, but {by} squeezes the picture to TV range, so the new file is TV range. The encode will still run as you set it."),
+            };
+            out.push(Conflict {
+                kind: ConflictKind::LevelsMismatch,
+                message,
+                fix: Some(Fix {
+                    button: "Use the colour matrix that matches",
+                    hint: "Sets Colour matrix to the one that matches Editor levels (PC.709 lets the levels pass through, Rec709 squeezes full range once) and turns off “Convert full range to TV range”.",
+                }),
+            });
+        }
+    }
+
+    if c.matrix.keeps_full_range() && !c.range_convert && c.bt709_tags && c.editor_levels != Some(EditorLevels::Video) {
         out.push(Conflict {
             kind: ConflictKind::PcTaggedAsTv,
             message: "The script keeps full (PC) range, but TV-range (limited) tags were also requested. Players may treat the full-range picture as TV range and crush the blacks. The encode will still run as you set it.".into(),
@@ -343,6 +373,13 @@ pub fn apply(c: &mut Choices, kind: ConflictKind) {
         ConflictKind::PcTaggedAsTv => {
             c.bt709_tags = false;
         }
+        ConflictKind::LevelsMismatch => {
+            if let Some(l) = c.editor_levels {
+                c.matrix = l.matrix_for(c.matrix);
+                c.bt709_tags = c.bt709_tags && c.matrix == Matrix::Rec709;
+            }
+            c.range_convert = false;
+        }
         ConflictKind::EncoderTenBitScriptEight => {
             if c.edit_script {
                 append_convert_bits_10(&mut c.script_text);
@@ -420,11 +457,13 @@ pub fn encode_conflicts(pr: &frameserve::EncodeParams) -> Vec<Conflict> {
         script_text: pr.script_text.clone(),
         uses_script_matrix: true,
         source_range: None,
+        editor_levels: Some(pr.levels).filter(|l| *l != EditorLevels::Ask),
     };
     detect(&c).into_iter().filter(|w| {
         matches!(
             w.kind,
             ConflictKind::DoubleRangeSqueeze
+                | ConflictKind::LevelsMismatch
                 | ConflictKind::PcTaggedAsTv
                 | ConflictKind::EncoderTenBitScriptEight
                 | ConflictKind::ScriptTenBitEncoderEight
@@ -686,5 +725,40 @@ mod tests {
         assert!(!kinds(&detect(&c)).contains(&ConflictKind::DoubleRangeSqueeze));
         let c = Choices { range_convert: true, matrix: Matrix::Rec709, uses_script_matrix: true, ..Choices::default() };
         assert!(kinds(&detect(&c)).contains(&ConflictKind::DoubleRangeSqueeze));
+    }
+    #[test]
+    fn levels_mismatch_fix_picks_the_matching_matrix() {
+        // video levels through Rec709: squeezed again
+        let mut c = Choices { editor_levels: Some(EditorLevels::Video), matrix: Matrix::Rec709, uses_script_matrix: true, ..Choices::default() };
+        assert_eq!(kinds(&detect(&c)), vec![ConflictKind::LevelsMismatch]);
+        let before = c.clone();
+        apply(&mut c, ConflictKind::LevelsMismatch);
+        only_changed(&before, &c, |x| {
+            x.matrix = Matrix::Pc709;
+            x.bt709_tags = false;
+        });
+        assert!(detect(&c).is_empty(), "{:?}", detect(&c));
+        // video levels through PC.709 + the convert box
+        let mut c = Choices { editor_levels: Some(EditorLevels::Video), matrix: Matrix::Pc709, range_convert: true, bt709_tags: false, uses_script_matrix: true, ..Choices::default() };
+        assert!(detect(&c).iter().any(|w| w.kind == ConflictKind::LevelsMismatch && w.message.contains("Convert full range to TV range")));
+        apply(&mut c, ConflictKind::LevelsMismatch);
+        assert!(!c.range_convert && c.matrix == Matrix::Pc709);
+        assert!(detect(&c).is_empty());
+        // full range to TV through PC.709 with nothing squeezing
+        let mut c = Choices { editor_levels: Some(EditorLevels::FullToTv), matrix: Matrix::Pc709, bt709_tags: false, uses_script_matrix: true, ..Choices::default() };
+        assert!(detect(&c).iter().any(|w| w.kind == ConflictKind::LevelsMismatch && w.message.contains("stays full range")));
+        apply(&mut c, ConflictKind::LevelsMismatch);
+        assert_eq!(c.matrix, Matrix::Rec709);
+        // keep full through Rec601: squeezed; the SD family is kept
+        let mut c = Choices { editor_levels: Some(EditorLevels::FullKeep), matrix: Matrix::Rec601, bt709_tags: false, uses_script_matrix: true, ..Choices::default() };
+        assert!(detect(&c).iter().any(|w| w.kind == ConflictKind::LevelsMismatch && w.message.contains("keep full range")));
+        apply(&mut c, ConflictKind::LevelsMismatch);
+        assert_eq!(c.matrix, Matrix::Pc601);
+        // video levels through PC.709 asking for TV tags is right, not a PC-tagged-as-TV warning
+        let c = Choices { editor_levels: Some(EditorLevels::Video), matrix: Matrix::Pc709, bt709_tags: true, uses_script_matrix: true, ..Choices::default() };
+        assert!(detect(&c).is_empty(), "{:?}", detect(&c));
+        // no YUV conversion in the script, or not the Frameserver: nothing to say
+        let c = Choices { editor_levels: Some(EditorLevels::Video), matrix: Matrix::Rec709, color: Color::Rgb32, uses_script_matrix: true, ..Choices::default() };
+        assert!(detect(&c).is_empty());
     }
 }
