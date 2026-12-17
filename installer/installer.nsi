@@ -102,8 +102,9 @@ Var FinishMsg
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_WELCOMEPAGE_TEXT "This installs ${APP_NAME} ${APP_VERSION}.$\r$\n$\r$\nIt keeps its own settings and presets and does not change any other edition of the app.$\r$\n$\r$\n${APP_NAME} can use your existing FFmpeg install, or download a copy for you (Help › Check for FFmpeg updates…)."
-!define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
+!define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Start ${APP_NAME} now"
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchAppAsUser
 
 !define MUI_WELCOMEPAGE_TITLE "New installation"
 !define MUI_WELCOMEPAGE_TITLE_3LINES
@@ -348,6 +349,15 @@ Function ReadyPage
     SendMessage $1 ${WM_SETFONT} $R1 1
   ${EndIf}
   nsDialogs::Show
+FunctionEnd
+
+Function LaunchAppAsUser
+  ; If the installer is elevated (for an All-Users install into Program Files,
+  ; or if the user ran setup as Administrator), launching the exe directly would
+  ; start Encode FFS elevated and Windows (UIPI) would block drag-and-drop from
+  ; File Explorer. Running via explorer.exe hands the launch to the user's normal
+  ; desktop shell so Encode FFS starts as a standard user.
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APP_EXE}"'
 FunctionEnd
 
 Function FinishShow
