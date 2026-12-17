@@ -100,7 +100,7 @@ pub const BUILTINS: &[(&str, &str, &str, &str)] = &[
     ("builtin-still", "still", "MP4 from still image", "One image + one audio file -> MP4 video."),
     ("builtin-slideshow", "slideshow", "Create Slideshow", "Images → MP4 slideshow with optional audio and crossfades (fade, wipe, slide). CRF 18, medium, 30 fps, 1920×1080 by default."),
     ("builtin-audio-track", "audio_track", "Add or Replace Audio Track", "Copy the video and add an audio file as a new AAC track after the original audio, or replace the original audio with it."),
-    ("builtin-extract", "extract", "Extract audio to WAV", "One audio track, or each track, -> 16-bit PCM WAV."),
+    ("builtin-extract", "extract", "Extract audio to WAV", "One or more videos -> 16-bit PCM WAV, one audio track or each track."),
     ("builtin-mix", "mix", "Mix audio tracks to one (MKV)", "Mix every audio track into one AAC track; video copied."),
     ("builtin-batch", "batch", "Batch re-encode folder", "Re-encode every video in a folder with shared settings."),
     ("builtin-subs", "subs", "Copy subtitle tracks", "Copy subtitle tracks from one file into another."),

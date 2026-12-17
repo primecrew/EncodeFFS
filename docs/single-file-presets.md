@@ -203,7 +203,7 @@ This one preset replaces **Add Additional Audio Track** and **Replace primary au
 |--------|--------------|
 | MP4 from still image | One image plus an audio file becomes a video. Length follows the audio or a fixed time. |
 | Add or Replace Audio Track | Adds an audio file as a new track, or replaces the original audio with it. See [above](#add-or-replace-audio-track). |
-| Extract audio to WAV | Saves an audio track as WAV. With several tracks you choose one, or each to its own file. |
+| Extract audio to WAV | Saves an audio track as WAV, from one video or from several at once (drop any mix of videos or a folder; each gets its own WAV). With several tracks you choose one, or each to its own file. |
 | Mix audio tracks to one (MKV) | Mixes two or more audio tracks into one. The video is copied. |
 | Copy subtitle tracks | Adds chosen subtitle tracks from a second file. Drop each file on its own box (**Destination video** or **Subtitle source**). |
 | Add Watermark | Places an image on the video. Drag it into place, resize it and set the opacity. Works on files, a folder or dropped files. |
