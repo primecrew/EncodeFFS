@@ -4,6 +4,10 @@ User-facing history for **Encode FFS** (stable edition, `master`, `Encode FFS.ex
 
 Create Slideshow is part of this stable build (the old **Slideshow** branch is archived as `archive/slideshow`). The **Codecs** edition (optional HEVC / AV1 video and AC3 audio, H.264 + AAC remaining the default) is now also merged into this stable app. The `codecs` branch is kept for history and is tagged `archive/codecs`. The retired **Experimental UI** branch (`ui-experimental`) remains separate.
 
+## 1.5.5 (unreleased, test build)
+
+- **Installer: "Start Encode FFS now" starts the app as a normal user.** At the end of the Windows installer, ticking **Start Encode FFS now** used to start Encode FFS with the installer's Administrator rights when it was installed or updated for all users. Windows then blocked dragging files from File Explorer into the app (the "no" symbol). It now launches Encode FFS through Windows Explorer, so the app always starts as a normal user and drag-and-drop works right away.
+
 ## 1.5.4 (unreleased, test build)
 
 - **Extract audio to WAV takes several videos at once.** Drop or add any mix of MP4, MKV, MOV and other videos, or a folder, and they are listed with **Add files…**, **Add folder…**, **Clear** and a remove button for each file. Each video's audio is saved as its own 16-bit WAV, next to the video or in the output folder you choose, with the name suffix (for example `clip_audio.wav`). Two videos that would get the same WAV name (same name in different folders, saved to one folder) are saved as `clip_audio.wav` and `clip_audio_2.wav`, with a note. A video without audio is skipped with a note; the others still run. **Default track** and **Each track to its own WAV** work for every video. **A specific track** takes the same track number from every video; a video that has no such track gives its default track instead, with a warning. With one video everything works and looks as before, including the **Output file name** box, and the FFmpeg command is unchanged. Drafts and presets saved before 1.5.4 still load.
