@@ -99,7 +99,7 @@ pub trait Mode {
     fn run_blocker(&self) -> Option<String> {
         None
     }
-    /// False for a preset that only shows information (Video report): no "Preview & run…" button.
+    /// False for a preset that only shows information (Analyze Video): no "Preview & run…" button.
     fn runs_jobs(&self) -> bool {
         true
     }

@@ -82,7 +82,7 @@ frame, a banner names the preset, and every field that accepts a drop (input fil
 highlighted. Empty input fields read "Drop a file here, or Browse…"; Browse… always works too. After the drop a short
 note says "Added to …" or that nothing in the drop fits that preset.
 - **One drop box everywhere:** the single-video presets (Re-encode video and the Archive presets, Mix audio tracks,
-  Audio & subtitles, Video report, Frameserver) show a heading, **Choose file…** and **Clear** above the same bordered drop box
+  Audio & subtitles, Analyze Video, Frameserver) show a heading, **Choose file…** and **Clear** above the same bordered drop box
   as the file lists, with the file and its green details inside it. **Type a path…** shows a path box for typing or pasting a path.
   The two-file presets (Add or Replace Audio Track, Copy subtitle tracks, MP4 from still image) and the other single-file
   inputs (new audio, subtitle source, still image, watermark image, …) keep the bordered box with the path, **Browse…** and **Clear**.
@@ -297,7 +297,7 @@ Everything in the preset panel is a **preset**: a named, saved set of options fo
 - Ships with 22 **built-in** presets: Re-encode video, MP4 from still image, **Add or Replace Audio Track**, Extract audio
   to WAV, Mix audio tracks to one (MKV), Batch re-encode folder, Copy subtitle tracks, Remux, Add Watermark,
   **Create Slideshow**, **Audio & subtitles**, **Join / stitch files**, **Join audio files**, **Convert audio**, **Frameserver (AviSynth script)**,
-  **Custom pipeline**, **Add chapters (no re-encode)**, **Video report**, and four **Archive** HEVC/AV1 presets. They start in the folders
+  **Custom pipeline**, **Add chapters (no re-encode)**, **Analyze Video**, and four **Archive** HEVC/AV1 presets. They start in the folders
   Video, Archive codecs, Audio, Create and Utility.
 - **Built-in presets are read-only.** They show a padlock and “Built-in, read-only” (screen readers hear
   “built-in, read-only” in the preset list), and they always have the values that ship with the app, so an update
@@ -346,7 +346,7 @@ Everything in the preset panel is a **preset**: a named, saved set of options fo
 | **Frameserver (AviSynth script)** | DebugMode FrameServer signpost .avi → generated AviSynth script → H.264/AAC (default) or HEVC / AV1, MP4/MKV (see above). |
 | **Custom pipeline** | Build your own from independent choices (below). |
 | **Add chapters (no re-encode)** | Custom pipeline preset: copies every stream, adds chapters every 5 min (or your list), same container as the input, suffix `_chapters`. Works on one file or several at once. |
-| **Video report** | Shows a detailed, easy-to-read report on one video: container, duration, size, codecs, tracks, colour range, interlacing and field order (file metadata and a frame scan), subtitles and chapters. Copy or save the report as text. Nothing is changed. |
+| **Analyze Video** | Shows a detailed, easy-to-read report on one video: container, duration, size, codecs, tracks, colour range, interlacing and field order (file metadata and a frame scan), subtitles and chapters. Copy or save the report as text. Nothing is changed. |
 
 ## Chapters & the chapter creator
 Re-encode, Custom pipeline (one file or several) and Batch re-encode can write chapters.

@@ -1,4 +1,4 @@
-//! "Video report" preset: a detailed, easy-to-read report on one video, from ffprobe plus a
+//! "Analyze Video" preset: a detailed, easy-to-read report on one video, from ffprobe plus a
 //! short idet frame scan (nothing is written unless the user saves the report). Read-only.
 
 use std::path::Path;
@@ -416,7 +416,7 @@ impl VideoReport {
 
     /// The report as clean plain text (Copy report / Save report…).
     pub fn text(&self) -> String {
-        let mut o = format!("Video report: {}\n", self.file_name);
+        let mut o = format!("Analyze Video: {}\n", self.file_name);
         let block = |o: &mut String, title: &str, rows: &[(String, String)]| {
             o.push('\n');
             o.push_str(title);
@@ -517,7 +517,7 @@ mod tests {
         assert_eq!(r.chapters.len(), 2);
         assert!(r.chapters[0].ends_with("Intro"));
         let t = r.text();
-        assert!(t.starts_with("Video report: tape.mkv"));
+        assert!(t.starts_with("Analyze Video: tape.mkv"));
         assert!(t.contains("Audio tracks (2)") && t.contains("Subtitle tracks (1)") && t.contains("Chapters (2)"));
     }
 
@@ -568,6 +568,6 @@ mod tests {
     #[test]
     fn preset_is_registered_under_utility() {
         let p = crate::presets::factory("builtin-video-report").unwrap();
-        assert_eq!((p.kind.as_str(), p.name.as_str(), p.category.as_str()), ("video_report", "Video report", "Utility"));
+        assert_eq!((p.kind.as_str(), p.name.as_str(), p.category.as_str()), ("video_report", "Analyze Video", "Utility"));
     }
 }

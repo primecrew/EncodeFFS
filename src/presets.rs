@@ -112,7 +112,7 @@ pub const BUILTINS: &[(&str, &str, &str, &str)] = &[
     ("builtin-frameserve", "frameserve", "Frameserver (AviSynth script)", "Encode straight from your editor through DebugMode FrameServer: pick the signpost .avi, the app writes the AviSynth script (ConvertToYUV420 by default) and encodes it with H.264 + AAC by default (or HEVC / AV1 and AC3 / copy)."),
     ("builtin-custom", "custom", "Custom pipeline", "Build your own: video / audio / subtitle actions, trim, chapters, container, extra ffmpeg args."),
     ("builtin-addchapters", "custom", "Add chapters (no re-encode)", "Copy every stream and add chapters (every 5 min, your own list, or imported) – no quality loss."),
-    ("builtin-video-report", "video_report", "Video report", "Detailed, easy-to-read report on a video: codecs, tracks, colour range, interlacing and field order."),
+    ("builtin-video-report", "video_report", "Analyze Video", "Detailed, easy-to-read report on a video: codecs, tracks, colour range, interlacing and field order."),
     ("builtin-hevc-game", "reencode", "Archive – HEVC 10-bit (game footage)", "libx265 CRF 20, preset slow, 10-bit, AAC. Smaller files than H.264; not every device/browser plays HEVC."),
     ("builtin-hevc-camera", "reencode", "Archive – HEVC 10-bit (camera footage)", "libx265 CRF 18, preset slow, 10-bit, AAC. Smaller files than H.264; not every device/browser plays HEVC."),
     ("builtin-av1-game", "reencode", "Archive – AV1 10-bit (game footage)", "SVT-AV1 CRF 28, preset 5, 10-bit, AAC. Very small files; needs a recent player/GPU to decode."),
@@ -946,7 +946,7 @@ mod tests {
         assert_eq!(folder(EXPERIMENTAL_GROUP).len(), 4);
         assert_eq!(folder("Audio"), ["Add or Replace Audio Track", "Convert audio", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)"]);
         assert_eq!(folder("Create"), ["Add Watermark", "Create Slideshow", "MP4 from still image"]);
-        assert_eq!(folder("Utility"), ["Add chapters (no re-encode)", "Audio & subtitles", "Copy subtitle tracks", "Custom pipeline", "Join / stitch files", "Remux", "Video report"]);
+        assert_eq!(folder("Utility"), ["Add chapters (no re-encode)", "Analyze Video", "Audio & subtitles", "Copy subtitle tracks", "Custom pipeline", "Join / stitch files", "Remux"]);
         assert!(factory_all().iter().all(|p| !p.category.is_empty()), "every built-in starts in a folder");
         assert_eq!(DEFAULT_FOLDER_ORDER, ["Video", "Archive codecs", "Audio", "Create", "Utility"]);
         assert!(folder_rank("video") < folder_rank("Archive codecs") && folder_rank("Create") < folder_rank("Utility") && folder_rank("Utility") < folder_rank("Mine"));

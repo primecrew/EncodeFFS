@@ -1,4 +1,4 @@
-//! "Video report" preset: shows a detailed, easy-to-read report on one video. Read-only: no jobs.
+//! "Analyze Video" preset: shows a detailed, easy-to-read report on one video. Read-only: no jobs.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -102,7 +102,7 @@ impl Mode for ReportMode {
         "video_report"
     }
     fn title(&self) -> &'static str {
-        "Video report"
+        "Analyze Video"
     }
     fn description(&self) -> &'static str {
         "Detailed, easy-to-read report on a video: codecs, tracks, colour range, interlacing and field order."
@@ -286,7 +286,7 @@ impl Mode for ReportMode {
     }
 
     fn build(&mut self, _cx: &Ctx) -> Result<Plan, String> {
-        Err("Video report only shows information about a video; there is nothing to run.".into())
+        Err("Analyze Video only shows information about a video; there is nothing to run.".into())
     }
 
     fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {

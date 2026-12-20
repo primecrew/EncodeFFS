@@ -34,15 +34,15 @@ When you replace audio, add an audio track or import subtitles for several files
 - Save a pipeline you use often as your own preset (**Save as new preset…**). See [Presets](presets.md).
 - **Add chapters (no re-encode)** in the Default Presets is a ready-made Custom pipeline.
 
-## Video report
+## Analyze Video
 
-**Video report** (in the Utility folder) shows what is inside one video without changing it. Drop a video on the **Video** box or use **Choose file…** above it. The report shows:
+**Analyze Video** (in the Utility folder) shows what is inside one video without changing it. Drop a video on the **Video** box or use **Choose file…** above it. The report shows:
 
 - **Overview**: file name, container, duration, file size, overall bitrate and a summary of the streams (for example `1 video · 2 audio · 1 subtitle · 2 chapters`).
 - **State & notes**: plain-English notes, such as interlaced (top or bottom field first) or progressive, full range, TV range or untagged colour, HDR, variable frame rate, and how many audio tracks, subtitle tracks and chapters there are.
 - **Video**: codec with profile and level, resolution, aspect ratio, frame rate, bitrate, pixel format and bit depth, colour range, primaries, transfer and matrix, and **Interlacing**: what the file's own metadata says, and the result of a frame scan (which starts by itself) with its counts. **Re-scan frames** runs the scan again.
 - **Audio tracks**, **Subtitle tracks** and **Chapters**: each track numbered, with codec, channels, sample rate, bitrate, language, title and default / forced flags.
 
-**Copy report** copies the report as plain text; **Save report…** saves it as a text file. Video report does not create files otherwise, so it has no **Preview & run…** button.
+**Copy report** copies the report as plain text; **Save report…** saves it as a text file. Analyze Video does not create files otherwise, so it has no **Preview & run…** button.
 
 Next: [Trim and time formats](trim-and-time.md)

@@ -8,7 +8,7 @@ These presets work on one input at a time (Join takes a list). Pick the preset, 
 
 Every place where a preset takes a file looks and works the same:
 
-- **One video** (Re-encode video and the Archive presets, Mix audio tracks, Audio & subtitles, Video report, and the Frameserver signpost): the same bordered drop box as the file lists. Above it are **Choose file…** and **Clear**. When it is empty, the box says **Drop a video here, or use Choose file…**. With a file, it shows one row with **✖**, the file name (hover it for the full path), its folder and the green line with its length, size and tracks (or a red line if it can't be read). A new file you drop or pick replaces the old one. **Type a path…** shows a path box if you prefer to type or paste a path.
+- **One video** (Re-encode video and the Archive presets, Mix audio tracks, Audio & subtitles, Analyze Video, and the Frameserver signpost): the same bordered drop box as the file lists. Above it are **Choose file…** and **Clear**. When it is empty, the box says **Drop a video here, or use Choose file…**. With a file, it shows one row with **✖**, the file name (hover it for the full path), its folder and the green line with its length, size and tracks (or a red line if it can't be read). A new file you drop or pick replaces the old one. **Type a path…** shows a path box if you prefer to type or paste a path.
 - **One file in the two-file presets** (New audio, Subtitle source, Destination video, the still image, the watermark image and so on): a box with the file's path, **Browse…** and **Clear**. You can type or paste a path too. After the file is read, a green line under the path shows its details. A new file you drop or pick replaces the old one.
 - **When a preset has two or more file boxes**, drop a file on the box you want and it goes there. For example, in **Copy subtitle tracks** a video dropped on **Destination video** goes to Destination video. Drop anywhere else on the window and the file goes where its type fits.
 - **Several files** (Join / stitch files, Join audio files, Convert audio, Add Watermark, Extract audio to WAV, Custom pipeline, Batch re-encode folder, Remux, Create Slideshow): one list with **Add files…**, **Add folder…** and **Clear** above the bordered drop box. Batch re-encode folder and Remux also have a tick box for each video, so you can leave one out without removing it.
@@ -208,6 +208,6 @@ This one preset replaces **Add Additional Audio Track** and **Replace primary au
 | Copy subtitle tracks | Adds chosen subtitle tracks from a second file. Drop each file on its own box (**Destination video** or **Subtitle source**). |
 | Add Watermark | Places an image on the video. Drag it into place, resize it and set the opacity. Works on files, a folder or dropped files. |
 | Add chapters (no re-encode) | Copies everything and adds chapters every 5 minutes (or your own list). Works on one file or several at once. |
-| Video report | Shows a detailed report on a video: codecs, tracks, colour range, interlacing and field order, subtitles and chapters. Nothing is changed. |
+| Analyze Video | Shows a detailed report on a video: codecs, tracks, colour range, interlacing and field order, subtitles and chapters. Nothing is changed. |
 
 Next: [Batch re-encode](batch.md)
