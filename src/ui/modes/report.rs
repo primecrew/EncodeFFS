@@ -135,7 +135,6 @@ impl Mode for ReportMode {
 
         let input = self.st.input.trim().to_string();
         if input.is_empty() {
-            hint(ui, "Drop a video here or use Choose file…. The report appears as soon as the file is read. Nothing is changed or written.");
             if cx.ffprobe.is_none() {
                 warn(ui, "FFprobe not found – set the FFmpeg folder first.");
             }
