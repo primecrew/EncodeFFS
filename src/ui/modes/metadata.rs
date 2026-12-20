@@ -103,6 +103,11 @@ fn is_video(p: &Path) -> bool {
     is_video_accept(p)
 }
 
+/// A grey note that wraps onto more lines when needed (plain `hint` inside a wrapping row stays on one line).
+fn note(ui: &mut egui::Ui, text: impl Into<String>) {
+    ui.add(egui::Label::new(RichText::new(text.into()).small().weak()).wrap());
+}
+
 fn file_label(f: &str) -> String {
     Path::new(f).file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
@@ -375,7 +380,7 @@ impl Mode for MetadataModeUi {
                 batch_suffix_row(ui, &mut st.suffix, Some("Added to each file's name, for example _meta."), Some("added to each file's name"));
             }
         });
-        hint(ui, "The new file keeps the same file type as the original. The original is never changed.");
+        note(ui, "The new file keeps the same file type as the original. The original is never changed.");
 
         section(ui, "Metadata");
         ui.horizontal_wrapped(|ui| {
@@ -386,10 +391,8 @@ impl Mode for MetadataModeUi {
         });
         match st.mode {
             MetadataModeSer::Strip => {
-                hint(
-                    ui,
-                    "Removes the file's Title, Description, Comment, Year and any other file tags. The picture, sound, subtitles, track languages and chapters are kept, and nothing is re-encoded.",
-                );
+                note(ui, "Removes the file's Title, Description, Comment, Year and any other file tags.");
+                note(ui, "The picture, sound, subtitles, track languages and chapters are kept, and nothing is re-encoded.");
                 ui.checkbox(&mut st.clear_track_titles, "Also clear track titles")
                     .on_hover_text("Also removes the names of the video, audio and subtitle tracks. Their languages are kept.");
                 ui.checkbox(&mut st.remove_chapters, "Also remove chapters");
@@ -412,10 +415,10 @@ impl Mode for MetadataModeUi {
                     }
                 });
                 if many {
-                    hint(ui, "These tag values are written to every file in the list.");
+                    note(ui, "These tag values are written to every file in the list.");
                 }
                 if !loaded.is_empty() && self.st.files.iter().any(|f| *f == loaded) {
-                    hint(ui, format!("Showing the tags of {}.", file_label(&loaded)));
+                    note(ui, format!("Showing the tags of {}.", file_label(&loaded)));
                 }
                 let st = &mut self.st;
                 egui::Grid::new("md_fields").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
@@ -449,23 +452,23 @@ impl Mode for MetadataModeUi {
                     }
                 }
                 if st.extra.is_empty() {
-                    hint(ui, "No other tags.");
+                    note(ui, "No other tags.");
                 }
                 if ui.button("+ Add tag").clicked() {
                     st.extra.push(TagRow::default());
                 }
                 if !st.removed_extra.is_empty() {
-                    hint(ui, format!("Removed: {}", st.removed_extra.join(", ")));
+                    note(ui, format!("Removed: {}", st.removed_extra.join(", ")));
                 }
                 ui.add_space(4.0);
                 ui.checkbox(&mut st.clear_others, "Clear all other existing tags first")
                     .on_hover_text("Start with no file tags, then write only the fields filled in above. Track languages and titles are kept.");
                 ui.checkbox(&mut st.remove_chapters, "Also remove chapters");
-                hint(ui, "Leave a field empty to remove that tag (when it was read from the file). Empty fields that were never in the file change nothing.");
+                note(ui, "Leave a field empty to remove that tag (when it was read from the file). Empty fields that were never in the file change nothing.");
                 let mp4_custom = st.extra.iter().any(|r| !r.key.trim().is_empty() && !r.value.trim().is_empty())
                     && self.st.files.iter().any(|f| metadata::is_mp4_family(&ext_lower(Path::new(f))));
                 if mp4_custom {
-                    hint(ui, "MP4 and MOV files store custom tags in their own way; some players and media libraries only show the standard tags.");
+                    note(ui, "MP4 and MOV files store custom tags in their own way; some players and media libraries only show the standard tags.");
                 }
             }
         }
