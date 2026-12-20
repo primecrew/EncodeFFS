@@ -2,7 +2,6 @@
 //! audio choices (audio is copied as-is by default). Each file is built with `reencode::build`,
 //! the crop / watermark resolved against that file's own size.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
@@ -70,52 +69,19 @@ impl Default for State {
     }
 }
 
-enum Probe {
-    Busy(Bg<Result<MediaInfo, String>>),
-    Done(Result<MediaInfo, String>),
-}
-
-/// The finished probe of `f`, if there is one yet.
-fn probed<'a>(probes: &'a HashMap<PathBuf, Probe>, f: &str) -> Option<&'a Result<MediaInfo, String>> {
-    match probes.get(Path::new(f)) {
-        Some(Probe::Done(r)) => Some(r),
-        _ => None,
-    }
-}
-
 #[derive(Default)]
 pub struct WatermarkMode {
     st: State,
-    probes: HashMap<PathBuf, Probe>,
+    probes: crate::ui::common::ProbeMap<MediaInfo>,
     pic: PictureRt,
 }
 
 impl WatermarkMode {
         fn poll(&mut self, cx: &Ctx) {
-        for f in &self.st.files {
-            let p = PathBuf::from(f);
-            match self.probes.get(&p) {
-                None => {
-                    let pr = match cx.ffprobe {
-                        Some(fp) => {
-                            let (fp, q) = (fp.to_path_buf(), p.clone());
-                            Probe::Busy(Bg::spawn(cx.egui, move || probe::probe(&fp, &q)))
-                        }
-                        None => Probe::Done(Err("FFprobe not found – set the FFmpeg folder in Settings.".into())),
-                    };
-                    self.probes.insert(p, pr);
-                }
-                Some(Probe::Busy(b)) => {
-                    if let Some(r) = b.poll() {
-                        self.probes.insert(p, Probe::Done(r));
-                    }
-                }
-                Some(Probe::Done(_)) => {}
-            }
-        }
+        self.probes.poll(cx, &self.st.files, probe::probe);
     }
     fn sources(&self) -> Vec<PicSource> {
-        self.st.files.iter().filter_map(|f| probed(&self.probes, f).and_then(|r| r.as_ref().ok()).and_then(|i| PicSource::from_info(Path::new(f), i))).collect()
+        self.st.files.iter().filter_map(|f| self.probes.done(f).and_then(|r| r.as_ref().ok()).and_then(|i| PicSource::from_info(Path::new(f), i))).collect()
     }
     fn output_for(&self, input: &Path) -> Result<PathBuf, String> {
         let ext = if self.st.container == "auto" { reencode::default_output_ext(input).to_string() } else { self.st.container.clone() };
@@ -149,7 +115,7 @@ impl Mode for WatermarkMode {
             .compact()
             .show(ui, &mut self.st.files, |ui, f| {
                 intake::file_name(ui, f);
-                match probed(&self.probes, f) {
+                match self.probes.done(f) {
                     Some(Ok(info)) => hint(ui, describe_video(info)),
                     Some(Err(e)) => {
                         ui.colored_label(crate::ui::theme::c().err, e);
@@ -171,10 +137,7 @@ impl Mode for WatermarkMode {
 
         // ---- 4. encode
         let st = &mut self.st;
-        let first = st.files.first().and_then(|f| self.probes.get(Path::new(f))).and_then(|p| match p {
-            Probe::Done(Ok(i)) => Some(i),
-            _ => None,
-        });
+        let first = st.files.first().and_then(|f| self.probes.done(f)).and_then(|r| r.as_ref().ok());
         section(ui, &crate::ui::codecs_ui::video_heading("3. Video", &st.video, &cx.ff_status()));
         let pix = crate::ui::codecs_ui::source_pix_fmt(first);
         egui::Grid::new("wm_v").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
@@ -204,10 +167,8 @@ impl Mode for WatermarkMode {
         });
         section(ui, "5. Output");
         egui::Grid::new("wm_o").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            folder_row(ui, "wm_out", "Output folder", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, "(same as source folder)");
-            crate::ui::common::row_label(ui, "Name suffix");
-            ui.text_edit_singleline(&mut st.suffix);
-            ui.end_row();
+            crate::ui::common::batch_output_folder_row(ui, "wm_out", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders);
+            crate::ui::common::batch_suffix_row(ui, &mut st.suffix, None, None);
             crate::ui::common::row_label_tip(ui, "Container", option_tips::CONTAINER);
             egui::ComboBox::from_id_salt("wm_cont").selected_text(st.container.clone()).show_ui(ui, |ui| {
                 for c in ["auto", "mp4", "mkv", "mov"] {
@@ -238,7 +199,7 @@ impl Mode for WatermarkMode {
         for f in &st.files {
             let input = PathBuf::from(f);
             let name = input.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let info = match probed(&self.probes, f) {
+            let info = match self.probes.done(f) {
                 Some(Ok(i)) => i,
                 Some(Err(e)) => return Err(format!("{name}: {e}")),
                 None => return Err(format!("{name}: still probing, try again in a moment")),

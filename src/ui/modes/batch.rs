@@ -301,7 +301,7 @@ impl Mode for BatchMode {
             warn(ui, n.clone());
         }
         egui::Grid::new("m7").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            folder_row(ui, "batch_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
+            crate::ui::common::batch_output_folder_row(ui, "batch_out", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders);
         });
         if cx.ffprobe.is_none() {
             warn(ui, "FFprobe not found – set the FFmpeg folder in Settings.");
@@ -326,9 +326,7 @@ impl Mode for BatchMode {
                 ui.radio_value(&mut bs.container, "mkv".to_string(), "MKV");
             });
             ui.end_row();
-            crate::ui::common::row_label(ui, "Name suffix");
-            ui.text_edit_singleline(&mut bs.suffix);
-            ui.end_row();
+            crate::ui::common::batch_suffix_row(ui, &mut bs.suffix, None, None);
             let _ = crate::ui::common::trim_rows(ui, ("m7_ts", "m7_te"), &mut bs.trim_start, &mut bs.trim_end, None);
             passthrough_ui(ui, "m7_pt", &mut bs.passthrough);
             crate::ui::common::row_label_tip(ui, "Chapters", option_tips::CHAPTERS_BATCH);

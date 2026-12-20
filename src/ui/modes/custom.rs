@@ -1,6 +1,5 @@
 //! "Custom" preset type: compose a pipeline from video / audio / subtitle actions.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, RichText};
@@ -41,15 +40,10 @@ struct State {
 
 pub const RUN_FIELDS: &[&str] = &["files", "input", "out_name", "last_auto", "audio_file", "sub_file"];
 
-enum Probe {
-    Busy(Bg<Result<MediaInfo, String>>),
-    Done(Result<MediaInfo, String>),
-}
-
 #[derive(Default)]
 pub struct CustomMode {
     st: State,
-    probes: HashMap<PathBuf, Probe>,
+    probes: crate::ui::common::ProbeMap<MediaInfo>,
     creator: ChapterCreator,
     pic: crate::ui::picture::PictureRt,
     /// A folder from an old "Every video in a folder" save that could not be read when it was loaded.
@@ -145,34 +139,11 @@ impl State {
 
 impl CustomMode {
     fn poll(&mut self, cx: &Ctx) {
-        for f in &self.st.files {
-            let p = PathBuf::from(f);
-            match self.probes.get(&p) {
-                None => {
-                    let pr = match cx.ffprobe {
-                        Some(fp) => {
-                            let (fp, q) = (fp.to_path_buf(), p.clone());
-                            Probe::Busy(Bg::spawn(cx.egui, move || probe::probe(&fp, &q)))
-                        }
-                        None => Probe::Done(Err("FFprobe not found – set the FFmpeg folder in Settings.".into())),
-                    };
-                    self.probes.insert(p, pr);
-                }
-                Some(Probe::Busy(b)) => {
-                    if let Some(r) = b.poll() {
-                        self.probes.insert(p, Probe::Done(r));
-                    }
-                }
-                Some(Probe::Done(_)) => {}
-            }
-        }
+        self.probes.poll(cx, &self.st.files, probe::probe);
     }
 
     fn probed(&self, f: &str) -> Option<&Result<MediaInfo, String>> {
-        match self.probes.get(Path::new(f)) {
-            Some(Probe::Done(r)) => Some(r),
-            _ => None,
-        }
+        self.probes.done(f)
     }
 
     /// The single file's probe result (None when there is not exactly one file, or it is not probed yet).
@@ -184,7 +155,7 @@ impl CustomMode {
     }
 
     fn single_busy(&self) -> bool {
-        self.st.files.len() == 1 && matches!(self.probes.get(Path::new(&self.st.files[0])), Some(Probe::Busy(_)))
+        self.st.files.len() == 1 && self.probes.is_busy(&self.st.files[0])
     }
 
     /// Probe results of every file in the list that was probed successfully.
@@ -233,11 +204,11 @@ impl Mode for CustomMode {
             .compact();
         let probes = &self.probes;
         let changed = list.show(ui, &mut self.st.files, |ui, f| {
-            match probes.get(Path::new(f)) {
-                Some(Probe::Done(Ok(i))) => {
+            match probes.done(f) {
+                Some(Ok(i)) => {
                     ui.label(RichText::new(i.any_duration().map(ffenc::util::fmt_hms).unwrap_or_else(|| "?:??".into())).monospace().color(crate::ui::theme::c().ok));
                 }
-                Some(Probe::Done(Err(e))) => {
+                Some(Err(e)) => {
                     ui.label(RichText::new("error").color(crate::ui::theme::c().err)).on_hover_text(e);
                 }
                 _ => {
@@ -245,9 +216,9 @@ impl Mode for CustomMode {
                 }
             }
             intake::file_name(ui, f);
-            match probes.get(Path::new(f)) {
-                Some(Probe::Done(Ok(i))) => hint(ui, if i.video().is_some() { describe_video(i) } else { describe_audio(i) }),
-                Some(Probe::Done(Err(e))) => hint(ui, e.clone()),
+            match probes.done(f) {
+                Some(Ok(i)) => hint(ui, if i.video().is_some() { describe_video(i) } else { describe_audio(i) }),
+                Some(Err(e)) => hint(ui, e.clone()),
                 _ => {}
             }
         });
@@ -270,10 +241,8 @@ impl Mode for CustomMode {
                     st.regen_name();
                 }
             } else {
-                folder_row(ui, "cu_out", "Output folder", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
-                crate::ui::common::row_label(ui, "Name suffix");
-                ui.text_edit_singleline(&mut st.o.suffix);
-                ui.end_row();
+                crate::ui::common::batch_output_folder_row(ui, "cu_out", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders);
+                crate::ui::common::batch_suffix_row(ui, &mut st.o.suffix, None, None);
             }
             crate::ui::common::row_label_tip(ui, "Container", option_tips::CONTAINER);
             let before = st.o.container.clone();
@@ -462,7 +431,7 @@ impl Mode for CustomMode {
             let info = match self.probed(f) {
                 Some(Ok(i)) => i,
                 Some(Err(e)) => return Err(format!("Input file: {e}")),
-                None if self.probes.contains_key(Path::new(f)) => return Err("Input file: still probing, try again in a moment".into()),
+                None if self.probes.contains(f) => return Err("Input file: still probing, try again in a moment".into()),
                 None => return Err("Input file: choose an existing file".into()),
             };
             let out_dir = output_dir_or_source(&st.out_dir, f);
@@ -709,7 +678,7 @@ mod tests {
     fn load_probes(m: &mut CustomMode) {
         for f in m.st.files.clone() {
             let r = probe::probe(Path::new("ffprobe"), Path::new(&f));
-            m.probes.insert(PathBuf::from(&f), Probe::Done(r));
+            m.probes.insert_done(PathBuf::from(&f), r);
         }
     }
 

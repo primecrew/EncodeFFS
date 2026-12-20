@@ -1,6 +1,5 @@
 //! Join / stitch several files into one (concat demuxer or concat filter).
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, RichText};
@@ -57,23 +56,10 @@ impl Default for State {
     }
 }
 
-enum Probe {
-    Busy(Bg<Result<JoinInput, String>>),
-    Done(Result<JoinInput, String>),
-}
-
-/// The finished probe of `f`, if there is one yet.
-fn probed<'a>(probes: &'a HashMap<PathBuf, Probe>, f: &str) -> Option<&'a Result<JoinInput, String>> {
-    match probes.get(Path::new(f)) {
-        Some(Probe::Done(r)) => Some(r),
-        _ => None,
-    }
-}
-
 #[derive(Default)]
 pub struct JoinMode {
     st: State,
-    probes: HashMap<PathBuf, Probe>,
+    probes: crate::ui::common::ProbeMap<JoinInput>,
     pic: crate::ui::picture::PictureRt,
 }
 
@@ -85,33 +71,13 @@ impl JoinMode {
         }
     }
     fn poll(&mut self, cx: &Ctx) {
-        for f in &self.st.files {
-            let p = PathBuf::from(f);
-            match self.probes.get(&p) {
-                None => {
-                    let pr = match cx.ffprobe {
-                        Some(fp) => {
-                            let (fp, q) = (fp.to_path_buf(), p.clone());
-                            Probe::Busy(Bg::spawn(cx.egui, move || probe::probe(&fp, &q).and_then(|i| JoinInput::from_info(&q, &i))))
-                        }
-                        None => Probe::Done(Err("FFprobe not found – set the FFmpeg folder in Settings.".into())),
-                    };
-                    self.probes.insert(p, pr);
-                }
-                Some(Probe::Busy(b)) => {
-                    if let Some(r) = b.poll() {
-                        self.probes.insert(p, Probe::Done(r));
-                    }
-                }
-                Some(Probe::Done(_)) => {}
-            }
-        }
+        self.probes.poll(cx, &self.st.files, |fp, q| probe::probe(fp, q).and_then(|i| JoinInput::from_info(&q, &i)));
     }
     fn inputs(&self) -> Result<Vec<JoinInput>, String> {
         self.st
             .files
             .iter()
-            .map(|f| match probed(&self.probes, f) {
+            .map(|f| match self.probes.done(f) {
                 Some(Ok(i)) => Ok(i.clone()),
                 Some(Err(e)) => Err(format!("{f}: {e}")),
                 None => Err(format!("{}: still probing, try again in a moment", Path::new(f).file_name().unwrap_or_default().to_string_lossy())),
@@ -146,7 +112,7 @@ impl Mode for JoinMode {
             .start_dir(&cx.settings.input_folder)
             .reorderable("Oldest first");
         if list.show(ui, &mut self.st.files, |ui, f| {
-            let input = probed(&self.probes, f);
+            let input = self.probes.done(f);
             match input {
                 Some(Ok(j)) => {
                     ui.label(RichText::new(fmt_hms(j.duration_s)).monospace().color(crate::ui::theme::c().ok));
@@ -176,7 +142,7 @@ impl Mode for JoinMode {
         }
 
         // totals + compatibility
-        let ready: Vec<JoinInput> = self.st.files.iter().filter_map(|f| probed(&self.probes, f).and_then(|r| r.as_ref().ok()).cloned()).collect();
+        let ready: Vec<JoinInput> = self.st.files.iter().filter_map(|f| self.probes.done(f).and_then(|r| r.as_ref().ok()).cloned()).collect();
         if !self.st.files.is_empty() {
             let pending = self.st.files.len() - ready.len();
             ui.label(format!(

@@ -3,7 +3,6 @@
 //! never overwrites its own source. The shared Advanced audio section (gain, compressor, loudness,
 //! limiter) and Convert to mono behave as everywhere else.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, RichText};
@@ -41,18 +40,6 @@ impl Default for State {
     }
 }
 
-enum Probe {
-    Busy(Bg<Result<ConvertInput, String>>),
-    Done(Result<ConvertInput, String>),
-}
-
-fn probed<'a>(probes: &'a HashMap<PathBuf, Probe>, f: &str) -> Option<&'a Result<ConvertInput, String>> {
-    match probes.get(Path::new(f)) {
-        Some(Probe::Done(r)) => Some(r),
-        _ => None,
-    }
-}
-
 fn is_audio(p: &Path) -> bool {
     has_ext(p, ANY_AUDIO_EXTS)
 }
@@ -63,39 +50,19 @@ const BAD_NAME_CHARS: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|']
 #[derive(Default)]
 pub struct AudioConvertMode {
     st: State,
-    probes: HashMap<PathBuf, Probe>,
+    probes: crate::ui::common::ProbeMap<ConvertInput>,
 }
 
 impl AudioConvertMode {
     fn poll(&mut self, cx: &Ctx) {
-        for f in &self.st.files {
-            let p = PathBuf::from(f);
-            match self.probes.get(&p) {
-                None => {
-                    let pr = match cx.ffprobe {
-                        Some(fp) => {
-                            let (fp, q) = (fp.to_path_buf(), p.clone());
-                            Probe::Busy(Bg::spawn(cx.egui, move || probe::probe_basic(&fp, &q).and_then(|i| ConvertInput::from_info(&q, &i))))
-                        }
-                        None => Probe::Done(Err("FFprobe not found – set the FFmpeg folder in Settings.".into())),
-                    };
-                    self.probes.insert(p, pr);
-                }
-                Some(Probe::Busy(b)) => {
-                    if let Some(r) = b.poll() {
-                        self.probes.insert(p, Probe::Done(r));
-                    }
-                }
-                Some(Probe::Done(_)) => {}
-            }
-        }
+        self.probes.poll(cx, &self.st.files, |fp, q| probe::probe_basic(fp, q).and_then(|i| ConvertInput::from_info(&q, &i)));
     }
 
     fn inputs(&self) -> Result<Vec<ConvertInput>, String> {
         self.st
             .files
             .iter()
-            .map(|f| match probed(&self.probes, f) {
+            .map(|f| match self.probes.done(f) {
                 Some(Ok(i)) => Ok(i.clone()),
                 Some(Err(e)) => Err(format!("{f}: {e}")),
                 None => Err(format!("{}: still probing, try again in a moment", Path::new(f).file_name().unwrap_or_default().to_string_lossy())),
@@ -143,7 +110,7 @@ impl Mode for AudioConvertMode {
             .start_dir(&cx.settings.input_folder)
             .compact();
         list.show(ui, &mut self.st.files, |ui, f| {
-            let input = probed(&self.probes, f);
+            let input = self.probes.done(f);
             match input {
                 Some(Ok(j)) => {
                     let d = j.duration_s.map(fmt_hms).unwrap_or_else(|| "?:??".into());
@@ -164,7 +131,7 @@ impl Mode for AudioConvertMode {
             }
         });
 
-        let ready: Vec<ConvertInput> = self.st.files.iter().filter_map(|f| probed(&self.probes, f).and_then(|r| r.as_ref().ok()).cloned()).collect();
+        let ready: Vec<ConvertInput> = self.st.files.iter().filter_map(|f| self.probes.done(f).and_then(|r| r.as_ref().ok()).cloned()).collect();
         if !self.st.files.is_empty() {
             let pending = self.st.files.len() - ready.len();
             let total: f64 = ready.iter().filter_map(|i| i.duration_s).sum();
@@ -265,13 +232,8 @@ impl Mode for AudioConvertMode {
 
         section(ui, "Output");
         egui::Grid::new("convaudio_o").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            folder_row(ui, "ca_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
-            row_label_tip(ui, "Name suffix", "Added to each file name before the extension, for example _mp3. Leave it blank to keep the name; if that would write over the original, _converted is added.");
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.st.suffix).desired_width(160.0));
-                hint(ui, "blank = same name, new extension");
-            });
-            ui.end_row();
+            crate::ui::common::batch_output_folder_row(ui, "ca_out", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders);
+            crate::ui::common::batch_suffix_row(ui, &mut self.st.suffix, Some("Added to each file name before the extension, for example _mp3. Leave it blank to keep the name; if that would write over the original, _converted is added."), Some("blank = same name, new extension"));
         });
     }
 

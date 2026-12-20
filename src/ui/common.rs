@@ -1,6 +1,7 @@
 //! Shared UI helpers: background tasks, ffprobe slots, path pickers and the
 //! reusable video/audio/compressor editors.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 
@@ -266,6 +267,80 @@ pub fn folder_path_row(ui: &mut Ui, label: &str, value: &mut String, fallback_di
     changed
 }
 
+/// Per-file background probes for a list of files (the multi-file presets). Each file is
+/// probed once, on its own background thread, and the result is kept until `ProbeMap::clear`.
+/// `T` is what the preset keeps from the probe (the `MediaInfo`, or its own summary of it).
+pub struct ProbeMap<T> {
+    map: HashMap<PathBuf, ProbeEntry<T>>,
+}
+
+enum ProbeEntry<T> {
+    Busy(Bg<Result<T, String>>),
+    Done(Result<T, String>),
+}
+
+impl<T> Default for ProbeMap<T> {
+    fn default() -> Self {
+        ProbeMap { map: HashMap::new() }
+    }
+}
+
+impl<T: Send + 'static> ProbeMap<T> {
+    /// Call every frame: start a probe for every listed file that has none yet, and collect
+    /// the finished ones. `run` gets (ffprobe, file).
+    pub fn poll(&mut self, cx: &super::modes::Ctx, files: &[String], run: fn(&Path, &Path) -> Result<T, String>) {
+        for f in files {
+            let p = PathBuf::from(f);
+            match self.map.get(&p) {
+                None => {
+                    let pr = match cx.ffprobe {
+                        Some(fp) => {
+                            let (fp, q) = (fp.to_path_buf(), p.clone());
+                            ProbeEntry::Busy(Bg::spawn(cx.egui, move || run(&fp, &q)))
+                        }
+                        None => ProbeEntry::Done(Err("FFprobe not found – set the FFmpeg folder in Settings.".into())),
+                    };
+                    self.map.insert(p, pr);
+                }
+                Some(ProbeEntry::Busy(b)) => {
+                    if let Some(r) = b.poll() {
+                        self.map.insert(p, ProbeEntry::Done(r));
+                    }
+                }
+                Some(ProbeEntry::Done(_)) => {}
+            }
+        }
+    }
+
+    /// The finished probe of `f`, if there is one yet (None while it is still being read).
+    pub fn done(&self, f: &str) -> Option<&Result<T, String>> {
+        match self.map.get(Path::new(f)) {
+            Some(ProbeEntry::Done(r)) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// True when `f` has a probe, still running or finished.
+    pub fn contains(&self, f: &str) -> bool {
+        self.map.contains_key(Path::new(f))
+    }
+
+    /// True while the probe of `f` is still running.
+    pub fn is_busy(&self, f: &str) -> bool {
+        matches!(self.map.get(Path::new(f)), Some(ProbeEntry::Busy(_)))
+    }
+
+    pub fn clear(&mut self) {
+        self.map.clear();
+    }
+
+    /// Store a finished probe (tests fill the map without ffprobe).
+    #[cfg(test)]
+    pub fn insert_done(&mut self, p: PathBuf, r: Result<T, String>) {
+        self.map.insert(p, ProbeEntry::Done(r));
+    }
+}
+
 pub const FOLDER_RECENT_HELP: &str = "The Settings default folder is first, then folders you used recently, newest first. Pick one, or Browse. Missing recent folders are left out of the list.";
 pub const FOLDER_OUTPUT_BLANK_HELP: &str = "Leave this blank to write into the same folder as the source.";
 
@@ -375,6 +450,36 @@ pub fn output_rows_sfx(ui: &mut Ui, id: &str, dir: &mut String, name: &mut Strin
     });
     ui.end_row();
     r.inner
+}
+
+/// Output folder row of a batch preset: blank means the same folder as the source files.
+pub fn batch_output_folder_row(ui: &mut Ui, id: &str, dir: &mut String, default_folder: &str, recents: &[String]) -> bool {
+    folder_row(ui, id, "Output folder", dir, default_folder, recents, OUTPUT_BLANK_HINT)
+}
+
+/// "Name suffix" row of a batch preset. `tip` goes on the label (none = plain label);
+/// `side_hint` is the grey text after a 160-wide box (none = a plain full-width box).
+pub fn batch_suffix_row(ui: &mut Ui, suffix: &mut String, tip: Option<&str>, side_hint: Option<&str>) {
+    match tip {
+        Some(t) => {
+            row_label_tip(ui, "Name suffix", t);
+        }
+        None => {
+            row_label(ui, "Name suffix");
+        }
+    }
+    match side_hint {
+        Some(h) => {
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(suffix).desired_width(160.0));
+                hint(ui, h);
+            });
+        }
+        None => {
+            ui.text_edit_singleline(suffix);
+        }
+    }
+    ui.end_row();
 }
 
 /// The folder an output goes to: the Output folder box if filled, otherwise the folder

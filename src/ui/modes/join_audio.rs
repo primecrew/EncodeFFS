@@ -2,7 +2,6 @@
 //! .amr / .3ga / .opus) into one audio file. Lossless when the files allow it, otherwise a
 //! re-encode; gain, loudness and the limiter (the shared Advanced audio section) force a re-encode.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, RichText};
@@ -54,29 +53,16 @@ impl Default for State {
     }
 }
 
-enum Probe {
-    Busy(Bg<Result<AudioJoinInput, String>>),
-    Done(Result<AudioJoinInput, String>),
-}
-
-/// The finished probe of `f`, if there is one yet.
-fn probed<'a>(probes: &'a HashMap<PathBuf, Probe>, f: &str) -> Option<&'a Result<AudioJoinInput, String>> {
-    match probes.get(Path::new(f)) {
-        Some(Probe::Done(r)) => Some(r),
-        _ => None,
-    }
-}
-
 #[derive(Default)]
 pub struct JoinAudioMode {
     st: State,
-    probes: HashMap<PathBuf, Probe>,
+    probes: crate::ui::common::ProbeMap<AudioJoinInput>,
 }
 
 impl JoinAudioMode {
         /// The format the output will have, once the first file is known.
     fn resolved_format(&self) -> AudioFormat {
-        let first: Vec<AudioJoinInput> = self.st.files.first().and_then(|f| probed(&self.probes, f)).and_then(|r| r.as_ref().ok()).cloned().into_iter().collect();
+        let first: Vec<AudioJoinInput> = self.st.files.first().and_then(|f| self.probes.done(f)).and_then(|r| r.as_ref().ok()).cloned().into_iter().collect();
         audio_join::resolve_format(self.st.format, &first)
     }
     fn update_name(&mut self) {
@@ -86,33 +72,13 @@ impl JoinAudioMode {
         }
     }
     fn poll(&mut self, cx: &Ctx) {
-        for f in &self.st.files {
-            let p = PathBuf::from(f);
-            match self.probes.get(&p) {
-                None => {
-                    let pr = match cx.ffprobe {
-                        Some(fp) => {
-                            let (fp, q) = (fp.to_path_buf(), p.clone());
-                            Probe::Busy(Bg::spawn(cx.egui, move || probe::probe_basic(&fp, &q).and_then(|i| AudioJoinInput::from_info(&q, &i))))
-                        }
-                        None => Probe::Done(Err("FFprobe not found – set the FFmpeg folder in Settings.".into())),
-                    };
-                    self.probes.insert(p, pr);
-                }
-                Some(Probe::Busy(b)) => {
-                    if let Some(r) = b.poll() {
-                        self.probes.insert(p, Probe::Done(r));
-                    }
-                }
-                Some(Probe::Done(_)) => {}
-            }
-        }
+        self.probes.poll(cx, &self.st.files, |fp, q| probe::probe_basic(fp, q).and_then(|i| AudioJoinInput::from_info(&q, &i)));
     }
     fn inputs(&self) -> Result<Vec<AudioJoinInput>, String> {
         self.st
             .files
             .iter()
-            .map(|f| match probed(&self.probes, f) {
+            .map(|f| match self.probes.done(f) {
                 Some(Ok(i)) => Ok(i.clone()),
                 Some(Err(e)) => Err(format!("{f}: {e}")),
                 None => Err(format!("{}: still probing, try again in a moment", Path::new(f).file_name().unwrap_or_default().to_string_lossy())),
@@ -151,7 +117,7 @@ impl Mode for JoinAudioMode {
             .start_dir(&cx.settings.input_folder)
             .reorderable("Oldest first – handy for voice notes in the order you recorded them");
         if list.show(ui, &mut self.st.files, |ui, f| {
-            let input = probed(&self.probes, f);
+            let input = self.probes.done(f);
             match input {
                 Some(Ok(j)) => {
                     ui.label(RichText::new(fmt_hms(j.duration_s)).monospace().color(crate::ui::theme::c().ok));
@@ -174,7 +140,7 @@ impl Mode for JoinAudioMode {
         }
 
         // totals + which way it will be joined
-        let ready: Vec<AudioJoinInput> = self.st.files.iter().filter_map(|f| probed(&self.probes, f).and_then(|r| r.as_ref().ok()).cloned()).collect();
+        let ready: Vec<AudioJoinInput> = self.st.files.iter().filter_map(|f| self.probes.done(f).and_then(|r| r.as_ref().ok()).cloned()).collect();
         let all_ready = !self.st.files.is_empty() && ready.len() == self.st.files.len();
         if !self.st.files.is_empty() {
             let pending = self.st.files.len() - ready.len();

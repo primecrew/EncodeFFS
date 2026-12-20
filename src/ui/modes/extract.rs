@@ -1,6 +1,5 @@
 //! Mode 4 – extract audio to PCM WAV. One or more videos; one job per file (more for "each track").
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, RichText};
@@ -43,15 +42,10 @@ struct State {
     track: usize,
 }
 
-enum Probe {
-    Busy(Bg<Result<MediaInfo, String>>),
-    Done(Result<MediaInfo, String>),
-}
-
 #[derive(Default)]
 pub struct ExtractMode {
     st: State,
-    probes: HashMap<PathBuf, Probe>,
+    probes: crate::ui::common::ProbeMap<MediaInfo>,
 }
 
 fn sfx() -> String {
@@ -79,34 +73,11 @@ impl ExtractMode {
     }
 
     fn poll(&mut self, cx: &Ctx) {
-        for f in &self.st.files {
-            let p = PathBuf::from(f);
-            match self.probes.get(&p) {
-                None => {
-                    let pr = match cx.ffprobe {
-                        Some(fp) => {
-                            let (fp, q) = (fp.to_path_buf(), p.clone());
-                            Probe::Busy(Bg::spawn(cx.egui, move || probe::probe(&fp, &q)))
-                        }
-                        None => Probe::Done(Err("FFprobe not found – set the FFmpeg folder in Settings.".into())),
-                    };
-                    self.probes.insert(p, pr);
-                }
-                Some(Probe::Busy(b)) => {
-                    if let Some(r) = b.poll() {
-                        self.probes.insert(p, Probe::Done(r));
-                    }
-                }
-                Some(Probe::Done(_)) => {}
-            }
-        }
+        self.probes.poll(cx, &self.st.files, probe::probe);
     }
 
     fn probed(&self, f: &str) -> Option<&Result<MediaInfo, String>> {
-        match self.probes.get(Path::new(f)) {
-            Some(Probe::Done(r)) => Some(r),
-            _ => None,
-        }
+        self.probes.done(f)
     }
 }
 
@@ -240,11 +211,11 @@ impl Mode for ExtractMode {
             .compact();
         let probes = &self.probes;
         let changed = list.show(ui, &mut self.st.files, |ui, f| {
-            match probes.get(Path::new(f)) {
-                Some(Probe::Done(Ok(i))) => {
+            match probes.done(f) {
+                Some(Ok(i)) => {
                     ui.label(RichText::new(i.any_duration().map(fmt_hms).unwrap_or_else(|| "?:??".into())).monospace().color(crate::ui::theme::c().ok));
                 }
-                Some(Probe::Done(Err(e))) => {
+                Some(Err(e)) => {
                     ui.label(RichText::new("error").color(crate::ui::theme::c().err)).on_hover_text(e);
                 }
                 _ => {
@@ -252,9 +223,9 @@ impl Mode for ExtractMode {
                 }
             }
             intake::file_name(ui, f);
-            match probes.get(Path::new(f)) {
-                Some(Probe::Done(Ok(i))) => hint(ui, describe_extract(i, choice, track, many)),
-                Some(Probe::Done(Err(e))) => hint(ui, e.clone()),
+            match probes.done(f) {
+                Some(Ok(i)) => hint(ui, describe_extract(i, choice, track, many)),
+                Some(Err(e)) => hint(ui, e.clone()),
                 _ => {}
             }
         });
@@ -273,13 +244,8 @@ impl Mode for ExtractMode {
                     auto_name(&mut st.out_name, &mut st.last_auto, format!("{}{}.wav", stem(&p), st.suffix));
                 }
             } else {
-                folder_row(ui, "ex_out", "Output folder", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, OUTPUT_BLANK_HINT);
-                row_label_tip(ui, "Name suffix", "Added to each video's name before .wav, for example _audio.");
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut st.suffix).desired_width(160.0));
-                    hint(ui, "added to each video's name");
-                });
-                ui.end_row();
+                crate::ui::common::batch_output_folder_row(ui, "ex_out", &mut st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders);
+                crate::ui::common::batch_suffix_row(ui, &mut st.suffix, Some("Added to each video's name before .wav, for example _audio."), Some("added to each video's name"));
             }
         });
 
@@ -379,7 +345,7 @@ impl Mode for ExtractMode {
             let info = match self.probed(&st.files[0]) {
                 Some(Ok(i)) => i.clone(),
                 Some(Err(e)) => return Err(format!("Input video: {e}")),
-                None if self.probes.contains_key(Path::new(&st.files[0])) => return Err("Input video: still probing, try again in a moment".into()),
+                None if self.probes.contains(&st.files[0]) => return Err("Input video: still probing, try again in a moment".into()),
                 None => return Err("Input video: choose an existing file".into()),
             };
             if info.audio_count() == 0 {
@@ -570,7 +536,7 @@ mod tests {
     fn load_probes(m: &mut ExtractMode) {
         for f in m.st.files.clone() {
             let r = probe::probe(Path::new("ffprobe"), Path::new(&f));
-            m.probes.insert(PathBuf::from(&f), Probe::Done(r));
+            m.probes.insert_done(PathBuf::from(&f), r);
         }
     }
 

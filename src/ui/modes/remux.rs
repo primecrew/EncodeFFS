@@ -237,7 +237,7 @@ impl Mode for RemuxMode {
             warn(ui, n.clone());
         }
         egui::Grid::new("m9").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            folder_row(ui, "remux_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, "(same as source folder)");
+            crate::ui::common::batch_output_folder_row(ui, "remux_out", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders);
             crate::ui::common::row_label(ui, "Output container");
             ui.horizontal(|ui| {
                 for c in Container::ALL {
