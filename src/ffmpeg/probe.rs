@@ -1,6 +1,6 @@
 //! ffprobe JSON parsing (pure) and invocation.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use serde::Deserialize;
@@ -117,6 +117,9 @@ pub struct MediaInfo {
     pub compatible_brands: Vec<String>,
     /// Programs (MPEG-TS and similar). Empty for MP4 and Matroska.
     pub programs: Vec<ProbeProgram>,
+    /// Every container-level tag (format.tags), keys as ffprobe reports them, sorted by key.
+    /// Matroska reports them in capitals (TITLE, DESCRIPTION …); MP4 in lower case.
+    pub format_tags: BTreeMap<String, String>,
 }
 
 /// The facts the re-encode modes need (script: Get-VideoInfo).
@@ -327,6 +330,7 @@ pub fn parse_probe_json(json: &str) -> Result<MediaInfo, String> {
         brand: f.as_ref().and_then(|f| tag(&f.tags, "major_brand")),
         compatible_brands: f.as_ref().and_then(|f| tag(&f.tags, "compatible_brands")).map(|t| parse_compatible_brands(&t)).unwrap_or_default(),
         programs,
+        format_tags: f.as_ref().map(|f| f.tags.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default(),
     })
 }
 
@@ -577,6 +581,11 @@ fn round2(v: f64) -> f64 {
 }
 
 impl MediaInfo {
+    /// A container tag by name, ignoring case (so "title" finds Matroska's TITLE). None when missing or empty.
+    pub fn format_tag(&self, key: &str) -> Option<&str> {
+        self.format_tags.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
+    }
+
     pub fn of_type<'a>(&'a self, t: &'a str) -> impl Iterator<Item = &'a StreamInfo> + 'a {
         self.streams.iter().filter(move |s| s.codec_type == t)
     }

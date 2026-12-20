@@ -87,7 +87,7 @@ note says "Added to …" or that nothing in the drop fits that preset.
   The two-file presets (Add or Replace Audio Track, Copy subtitle tracks, MP4 from still image) and the other single-file
   inputs (new audio, subtitle source, still image, watermark image, …) keep the bordered box with the path, **Browse…** and **Clear**.
   Lists of files (Join, Join audio files, Add Watermark, Extract audio to WAV, Custom pipeline, Batch re-encode folder, Remux,
-  Create Slideshow) share one list with **Add files…**, **Add folder…** and **Clear**.
+  Create Slideshow, Edit metadata (no re-encode)) share one list with **Add files…**, **Add folder…** and **Clear**.
 - **Drop on the box you mean:** when a preset has several file boxes, a file dropped on a box goes to that box (for
   example **Destination video** in Copy subtitle tracks). A drop anywhere else is sorted by file type.
 - **Single-file presets** take the first matching file: a dropped folder is expanded to the files inside it (natural
@@ -294,10 +294,10 @@ Re-encode.
 ## Presets
 Everything in the preset panel is a **preset**: a named, saved set of options for an operation **type**.
 
-- Ships with 22 **built-in** presets: Re-encode video, MP4 from still image, **Add or Replace Audio Track**, Extract audio
+- Ships with 23 **built-in** presets: Re-encode video, MP4 from still image, **Add or Replace Audio Track**, Extract audio
   to WAV, Mix audio tracks to one (MKV), Batch re-encode folder, Copy subtitle tracks, Remux, Add Watermark,
   **Create Slideshow**, **Audio & subtitles**, **Join / stitch files**, **Join audio files**, **Convert audio**, **Frameserver (AviSynth script)**,
-  **Custom pipeline**, **Add chapters (no re-encode)**, **Analyze Video**, and four **Archive** HEVC/AV1 presets. They start in the folders
+  **Custom pipeline**, **Add chapters (no re-encode)**, **Analyze Video**, **Edit metadata (no re-encode)**, and four **Archive** HEVC/AV1 presets. They start in the folders
   Video, Archive codecs, Audio, Create and Utility.
 - **Built-in presets are read-only.** They show a padlock and “Built-in, read-only” (screen readers hear
   “built-in, read-only” in the preset list), and they always have the values that ship with the app, so an update
@@ -347,6 +347,7 @@ Everything in the preset panel is a **preset**: a named, saved set of options fo
 | **Custom pipeline** | Build your own from independent choices (below). |
 | **Add chapters (no re-encode)** | Custom pipeline preset: copies every stream, adds chapters every 5 min (or your list), same container as the input, suffix `_chapters`. Works on one file or several at once. |
 | **Analyze Video** | Shows a detailed, easy-to-read report on one video: container, duration, size, codecs, tracks, colour range, interlacing and field order (file metadata and a frame scan), subtitles and chapters. Copy or save the report as text. Nothing is changed. |
+| **Edit metadata (no re-encode)** | Strip, edit or add the file metadata (Title, Description, Comment, Year, custom tags) of one or more videos without re-encoding. Track languages and chapters are kept unless you choose to remove chapters. |
 
 ## Chapters & the chapter creator
 Re-encode, Custom pipeline (one file or several) and Batch re-encode can write chapters.

@@ -16,6 +16,7 @@ pub mod still;      // mode 2
 pub mod audio_track; // add or replace an audio track
 pub mod extract;    // mode 4
 pub mod mix;        // mode 6
+pub mod metadata;   // edit metadata (no re-encode), stream copy
 pub mod batch;      // mode 7 planning
 pub mod subs;       // mode 8
 pub mod remux;      // mode 9

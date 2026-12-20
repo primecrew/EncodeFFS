@@ -45,4 +45,17 @@ When you replace audio, add an audio track or import subtitles for several files
 
 **Copy report** copies the report as plain text; **Save report…** saves it as a text file. Analyze Video does not create files otherwise, so it has no **Preview & run…** button.
 
+## Edit metadata (no re-encode)
+
+**Edit metadata (no re-encode)** (in the Utility folder) strips, edits or adds the metadata stored in the file itself, such as a Title or Description you don't want. Every stream is copied, so there is no quality loss, and the original file is never changed.
+
+1. Drop one or more videos or a folder on the **Files to edit** list (or anywhere on the window), or use **Add files…** and **Add folder…**. Each row shows the length and how many metadata tags the file has.
+2. With one file, the new file is named with the **Name suffix** (default `_meta`), for example `holiday_meta.mkv`, and you can change the **Output file name**. With several files, each one is saved as its own new file with the suffix, in the **Output folder** or next to the file. Two files that would get the same name are saved as `clip_meta.mkv` and `clip_meta_2.mkv`. The new file always has the same file type as the original.
+3. Choose what to do:
+   - **Strip all metadata** (the default) removes the file's Title, Description, Comment, Year, Artist, Genre and any other file tags. The languages of the audio and subtitle tracks, the track titles and the chapters are kept. **Also clear track titles** also removes the names of the tracks (their languages stay). **Also remove chapters** leaves the chapters out.
+   - **Edit / add metadata** shows **Title**, **Description**, **Comment**, **Year / Date**, **Artist / Author** and **Genre**, plus **Other / custom tags** with a **✖** to remove a tag and **+ Add tag** for your own tag. With one file, the fields are filled in from that file. With several files, use **Load tags from first file** to fill them in; the values are written to every file in the list. Tags you don't touch stay as they are in each file. A tag that was read from the file and then emptied or removed with **✖** is removed from the new file. **Clear all other existing tags first** starts with no file tags and writes only the fields you filled in. **Clear all fields** empties the form.
+4. Click **Preview & run…** to see the commands, then run.
+
+MP4 and MOV files can only store their standard tags (such as Title, Artist, Date, Comment, Genre and Description) in the usual way. Custom tags are written in MP4's own format for extra tags; some players and media libraries only show the standard tags.
+
 Next: [Trim and time formats](trim-and-time.md)

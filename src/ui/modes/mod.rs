@@ -18,6 +18,7 @@ pub mod frameserve;
 pub mod join;
 pub mod join_audio;
 pub mod mix;
+pub mod metadata;
 pub mod reencode;
 pub mod report;
 pub mod remux;
@@ -210,6 +211,7 @@ pub fn all_modes() -> Vec<Box<dyn Mode>> {
         Box::new(frameserve::FrameserveMode::default()),
         Box::new(custom::CustomMode::default()),
         Box::new(report::ReportMode::default()),
+        Box::new(metadata::MetadataModeUi::default()),
     ]
 }
 

@@ -18,7 +18,7 @@ Everything in the list on the left is a **preset**: a named set of options for o
 | Archive codecs | Archive – AV1 10-bit (camera / game footage), Archive – HEVC 10-bit (camera / game footage) |
 | Audio | Add or Replace Audio Track, Convert audio, Extract audio to WAV, Join audio files, Mix audio tracks to one (MKV) |
 | Create | Add Watermark, Create Slideshow, MP4 from still image |
-| Utility | Add chapters (no re-encode), Analyze Video, Audio & subtitles, Copy subtitle tracks, Custom pipeline, Join / stitch files, Remux |
+| Utility | Add chapters (no re-encode), Analyze Video, Audio & subtitles, Copy subtitle tracks, Custom pipeline, Edit metadata (no re-encode), Join / stitch files, Remux |
 
 Click a folder name to open or close it; the app remembers which folders are open. Right-click a folder name and choose **Rename folder…** to rename it. If you give it the name of a folder that already exists, the two folders become one.
 
