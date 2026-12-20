@@ -83,15 +83,16 @@ highlighted. Empty input fields read "Drop a file here, or Browse…"; Browse…
 note says "Added to …" or that nothing in the drop fits that preset.
 - **One file box everywhere:** every single-file input (input video, new audio, subtitle source, still image, watermark
   image, signpost, …) is the same bordered box with the path, **Browse…**, **Clear** and the green file details under it.
-  Lists of files (Join, Join audio files, Add Watermark) share one list with **Add files…**, **Add folder…** and **Clear**;
-  folder inputs (Batch, Remux, Custom pipeline in folder mode) keep a **Recent** drop-down inside the box.
+  Lists of files (Join, Join audio files, Add Watermark, Extract audio to WAV, Custom pipeline) share one list with **Add files…**, **Add folder…** and **Clear**;
+  folder inputs (Batch re-encode, Remux) keep a **Recent** drop-down inside the box.
 - **Drop on the box you mean:** when a preset has several file boxes, a file dropped on a box goes to that box (for
   example **Destination video** in Copy subtitle tracks). A drop anywhere else is sorted by file type.
 - **Single-file presets** take the first matching file: a dropped folder is expanded to the files inside it (natural
   name order), so dropping a folder on Re-encode picks its first video. Presets with a second input (new audio,
   subtitle file, still image + audio) fill those from the same drop.
-- **Folder presets** (Batch re-encode, Remux, Custom pipeline in batch mode) use the dropped folder (or the folder of a
+- **Folder presets** (Batch re-encode, Remux) use the dropped folder (or the folder of a
   dropped file).
+- **Custom pipeline** (including **Add chapters (no re-encode)**) takes one or more files in a list (drop any mix of files or a folder). With one file you edit the output file name; with several, each file is saved on its own with the name suffix.
 - **Join / stitch files** takes every video in the drop (folders expanded), sorted naturally, duplicates ignored.
 - **Convert audio** takes every audio file in the drop (folders expanded; the usual audio types: WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA), sorted naturally, duplicates ignored.
 - **Join audio files** takes every audio file in the drop (folders expanded; WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA, AIFF and the phone
@@ -290,10 +291,10 @@ Re-encode.
 ## Presets
 Everything in the preset panel is a **preset**: a named, saved set of options for an operation **type**.
 
-- Ships with 21 **built-in** presets: Re-encode video, MP4 from still image, **Add or Replace Audio Track**, Extract audio
+- Ships with 22 **built-in** presets: Re-encode video, MP4 from still image, **Add or Replace Audio Track**, Extract audio
   to WAV, Mix audio tracks to one (MKV), Batch re-encode folder, Copy subtitle tracks, Remux, Add Watermark,
   **Create Slideshow**, **Audio & subtitles**, **Join / stitch files**, **Join audio files**, **Convert audio**, **Frameserver (AviSynth script)**,
-  **Custom pipeline**, **Add chapters (no re-encode)**, and four **Archive** HEVC/AV1 presets. They start in the folders
+  **Custom pipeline**, **Add chapters (no re-encode)**, **Video report**, and four **Archive** HEVC/AV1 presets. They start in the folders
   Video, Archive codecs, Audio, Create and Utility.
 - **Built-in presets are read-only.** They show a padlock and “Built-in, read-only” (screen readers hear
   “built-in, read-only” in the preset list), and they always have the values that ship with the app, so an update
@@ -341,10 +342,11 @@ Everything in the preset panel is a **preset**: a named, saved set of options fo
 | **Create Slideshow** | Still images → H.264/AAC MP4 by default, with optional HEVC / AV1 / AC3, audio and crossfades (see above). |
 | **Frameserver (AviSynth script)** | DebugMode FrameServer signpost .avi → generated AviSynth script → H.264/AAC (default) or HEVC / AV1, MP4/MKV (see above). |
 | **Custom pipeline** | Build your own from independent choices (below). |
-| **Add chapters (no re-encode)** | Custom pipeline preset: copies every stream, adds chapters every 5 min (or your list), same container as the input, suffix `_chapters`. |
+| **Add chapters (no re-encode)** | Custom pipeline preset: copies every stream, adds chapters every 5 min (or your list), same container as the input, suffix `_chapters`. Works on one file or several at once. |
+| **Video report** | Shows a detailed, easy-to-read report on one video: container, duration, size, codecs, tracks, colour range, interlacing and field order (file metadata and a frame scan), subtitles and chapters. Copy or save the report as text. Nothing is changed. |
 
 ## Chapters & the chapter creator
-Re-encode, Custom pipeline (single file and folder batch) and Batch re-encode can write chapters.
+Re-encode, Custom pipeline (one file or several) and Batch re-encode can write chapters.
 - The form shows whether ffprobe found chapters in the input ("No chapters found in this file" → **Create chapters…**).
 - **Chapter creator…** opens a window with: mode (off / every N min / manual / both), the manual list (add, edit,
   delete, move, sort, clear), **set from timestamp** (paste `750.5`, `12:30`, `1:02:03.250` or `1h2m3s`),
@@ -385,7 +387,7 @@ Re-encode, Custom pipeline (single file and folder batch) and Batch re-encode ca
   with `-map_chapters <n>` (other metadata is untouched) and deleted after the job, also on failure/cancel.
 
 ### Custom pipeline options
-- **Input:** single file (video or audio) or every video in a folder (with per-file include).
+- **Input:** one or more files (video or audio) in a list: **Add files…**, **Add folder…**, **Clear**, and a remove button for each file. One file keeps the editable **Output file name**; several files each get their own output with the **Name suffix**.
 - **Video:** copy / re-encode (H.264 default; optional HEVC / AV1, CRF, speed/preset, tune, optional resize, range conversion, deinterlace) / drop.
 - **Audio:** copy all / encode all (AAC default, or AC3) / drop / replace with a file / mix all tracks into one / copy + add a file as an extra
   track — with bitrate, gain and compressor, and an optional track title. Folder batches pick the audio file with the
@@ -514,7 +516,7 @@ folders you used recently, newest first. Pick one to fill the box, or use **Brow
 Opening that preset later fills the Output folder with it. A blank Output folder is not stored. Output
 folders from an earlier launch are not brought back as drafts.
 
-Input/source folder fields on **Remux**, **Batch re-encode**, and **Custom pipeline** in folder mode also
+Input/source folder fields on **Remux** and **Batch re-encode** also
 start blank, with the same **Recent** drop-down (Settings default input folder first). Missing recent
 folders are left out of the list. File › Settings › **Remember recent folders** is 4 by default (0 = don't
 remember any; maximum 20). Picking a folder or running a job remembers it in the Recent list. The Settings
@@ -527,7 +529,7 @@ value.
 
 ## File › New (0.5.4)
 **File › New** (Ctrl+N) starts a new job with the selected preset: the form goes back to the preset's settings
-with no input/output files. Folder-based presets (Remux, Batch re-encode, Custom in folder mode) start with
+with no input/output files. Folder-based presets (Remux, Batch re-encode) start with
 empty folder fields; the Recent list and Settings folders are not changed. Other presets start with a blank
 Output folder too, unless the preset saved one (then that folder is filled in). If you changed the preset's options without saving, it asks first. Running and
 queued jobs, presets, Settings and the job history are not changed.

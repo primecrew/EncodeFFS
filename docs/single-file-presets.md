@@ -11,7 +11,7 @@ Every place where a preset takes a file looks and works the same:
 - **One file** (Input video, New audio, Subtitle source, the watermark image and so on): a box with the file's path, **Browse…** and **Clear**. You can type or paste a path too. After the file is read, a green line under the path shows its length, size and tracks (or a red line if it can't be read). A new file you drop or pick replaces the old one.
 - **When a preset has two or more file boxes**, drop a file on the box you want and it goes there. For example, in **Copy subtitle tracks** a video dropped on **Destination video** goes to Destination video. Drop anywhere else on the window and the file goes where its type fits.
 - **Several files** (Join / stitch files, Join audio files, Convert audio, Add Watermark): one list with **Add files…**, **Add folder…** and **Clear**.
-- **A folder** (Batch re-encode folder, Remux, Custom pipeline in folder mode): the same box with **Browse…** and a **Recent** drop-down of folders you used lately.
+- **A folder** (Batch re-encode folder, Remux): the same box with **Browse…** and a **Recent** drop-down of folders you used lately.
 
 ## Re-encode video
 
@@ -207,6 +207,7 @@ This one preset replaces **Add Additional Audio Track** and **Replace primary au
 | Mix audio tracks to one (MKV) | Mixes two or more audio tracks into one. The video is copied. |
 | Copy subtitle tracks | Adds chosen subtitle tracks from a second file. Drop each file on its own box (**Destination video** or **Subtitle source**). |
 | Add Watermark | Places an image on the video. Drag it into place, resize it and set the opacity. Works on files, a folder or dropped files. |
-| Add chapters (no re-encode) | Copies everything and adds chapters every 5 minutes (or your own list). |
+| Add chapters (no re-encode) | Copies everything and adds chapters every 5 minutes (or your own list). Works on one file or several at once. |
+| Video report | Shows a detailed report on a video: codecs, tracks, colour range, interlacing and field order, subtitles and chapters. Nothing is changed. |
 
 Next: [Batch re-encode](batch.md)

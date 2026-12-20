@@ -19,6 +19,7 @@ pub mod join;
 pub mod join_audio;
 pub mod mix;
 pub mod reencode;
+pub mod report;
 pub mod remux;
 pub mod still;
 pub mod slideshow;
@@ -97,6 +98,10 @@ pub trait Mode {
     /// A reason the preset cannot run yet (shown beside the disabled Run buttons), or None.
     fn run_blocker(&self) -> Option<String> {
         None
+    }
+    /// False for a preset that only shows information (Video report): no "Preview & run…" button.
+    fn runs_jobs(&self) -> bool {
+        true
     }
     /// Whether drops should keep folders as folders (folder-based presets).
     /// Otherwise the window expands each dropped folder into its files first.
@@ -204,6 +209,7 @@ pub fn all_modes() -> Vec<Box<dyn Mode>> {
         Box::new(watermark::WatermarkMode::default()),
         Box::new(frameserve::FrameserveMode::default()),
         Box::new(custom::CustomMode::default()),
+        Box::new(report::ReportMode::default()),
     ]
 }
 

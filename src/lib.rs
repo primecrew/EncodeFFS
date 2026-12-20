@@ -14,6 +14,7 @@ pub mod cmdline;
 pub mod ffmpeg;
 pub mod finished;
 pub mod analyze;
+pub mod report;
 pub mod integrity;
 pub mod output_guard;
 pub mod presets;

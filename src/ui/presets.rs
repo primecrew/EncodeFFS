@@ -1836,7 +1836,7 @@ mod tests {
         let v = pu.editor(0, &s).mode.save();
         assert_eq!(v["out_dir"], json!(""));
         assert_eq!(v["input"], json!(""));
-        // Custom in folder mode and file mode both start blank
+        // Custom starts with an empty list
         let custom = pu.index_of("builtin-custom").expect("custom");
         let mut cv = make_editor(&pu.list[custom], &s, None).unwrap().mode.save();
         cv["batch"] = json!(true);
@@ -1846,7 +1846,7 @@ mod tests {
         }
         let batch_preset = Preset { values: cv, ..pu.list[custom].clone() };
         let bv = make_editor(&batch_preset, &s, None).unwrap().mode.save();
-        assert_eq!(bv["input"], json!(""));
+        assert_eq!(bv["files"], json!([]));
         assert_eq!(bv["out_dir"], json!(""));
         let fv = make_editor(&pu.list[custom], &s, None).unwrap().mode.save();
         assert_eq!(fv["out_dir"], json!(""));
@@ -1884,8 +1884,8 @@ mod tests {
         assert_eq!(f("Archive codecs"), ["Archive – AV1 10-bit (camera footage)", "Archive – AV1 10-bit (game footage)", "Archive – HEVC 10-bit (camera footage)", "Archive – HEVC 10-bit (game footage)"]);
         assert_eq!(f("Audio"), ["Add or Replace Audio Track", "Convert audio", "Extract audio to WAV", "Join audio files", "Mix audio tracks to one (MKV)"]);
         assert_eq!(f("Create"), ["Add Watermark", "Create Slideshow", "MP4 from still image"]);
-        assert_eq!(f("Utility"), ["Add chapters (no re-encode)", "Audio & subtitles", "Copy subtitle tracks", "Custom pipeline", "Join / stitch files", "Remux"]);
-        assert_eq!(def.count(), 21);
+        assert_eq!(f("Utility"), ["Add chapters (no re-encode)", "Audio & subtitles", "Copy subtitle tracks", "Custom pipeline", "Join / stitch files", "Remux", "Video report"]);
+        assert_eq!(def.count(), 22);
         assert!(blocks[1].is_empty());
         assert_eq!(blocks[1].empty_hint, Some(USER_PRESETS_HINT));
     }

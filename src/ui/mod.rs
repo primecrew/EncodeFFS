@@ -1156,6 +1156,9 @@ impl App {
             let idx = self.pre.current;
             self.pre.editor(idx, &self.settings).mode.run_blocker()
         };
+        if !self.pre.editor(self.pre.current, &self.settings).mode.runs_jobs() {
+            return;
+        }
         if let Some(why) = blocked {
             self.error = Some(why);
             return;
@@ -2897,12 +2900,15 @@ impl eframe::App for App {
                     self.save_settings();
                 }
                 ui.add_space(10.0);
+                let runs = self.pre.editor(idx, &self.settings).mode.runs_jobs();
                 let blocker = self.pre.editor(idx, &self.settings).mode.run_blocker();
-                let run = ui.add_enabled(blocker.is_none(), egui::Button::new(RichText::new("Preview & run…").strong()).min_size(egui::vec2(180.0, 32.0)));
-                if run.clicked() {
-                    self.start_preview(ctx);
+                if runs {
+                    let run = ui.add_enabled(blocker.is_none(), egui::Button::new(RichText::new("Preview & run…").strong()).min_size(egui::vec2(180.0, 32.0)));
+                    if run.clicked() {
+                        self.start_preview(ctx);
+                    }
                 }
-                if let Some(why) = &blocker {
+                if let (true, Some(why)) = (runs, &blocker) {
                     // on its own line so it wraps inside the form at any text size
                     common::warn(ui, why.clone());
                 }

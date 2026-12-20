@@ -2,16 +2,19 @@
 
 [Back to the guide](README.md)
 
-**Custom pipeline** lets you build a job from separate choices for video, audio and subtitles. It works on one file, or on every video in a folder.
+**Custom pipeline** lets you build a job from separate choices for video, audio and subtitles. It works on one file, or on several files at once.
 
-![The Custom pipeline form set to Every video in a folder, with C:\Videos\Recordings scanned (4 files), the Output folder left blank (same as source folder), name suffix, container and trim, followed by the video settings.](images/custom-batch.png)
+## One file or several
 
-## One file or a folder
+At the top, the **Input files** list works like the lists in the other presets with several files:
 
-Under **Input & output**, choose the **Input type**:
+- Drop one or more video or audio files, or a folder, on the list, or use **Add files…** or **Add folder…**. Files are added in natural name order (file2 before file10); dropping the same files again adds nothing.
+- Each file shows its details once it has been read. **✖** removes one file from the list; **Clear** empties the list.
+- **One file:** choose the **Output folder** and edit the **Output file name**, as before.
+- **Several files:** choose the **Output folder** (leave it empty to save each new file next to its source) and the **Name suffix**. Each file is processed on its own with the same settings. Two files that would get the same output name (same name in different folders, saved to one folder) are saved as `clip_chapters.mkv` and `clip_chapters_2.mkv`, with a note.
+- When you replace audio, add an audio track or import subtitles for several files, the app uses the file with the same name next to each file. For example `game.mkv` gets `game.wav` or `game.srt`.
 
-- **Single file**: a video or audio file, in the same file box as the other presets (drop it on the box, or **Browse…**).
-- **Every video in a folder**: pick the **Input folder** (drop it on the box, **Browse…** or **Recent**) and **Scan folder**. Open **Files** to tick or untick each file. Choose the **Output folder**, or leave it empty to write into the input folder; every file uses the same settings.
+Drafts and presets saved before 1.5.6 still load: a saved single file goes into the list, and a saved folder from the old **Every video in a folder** choice is listed as its videos.
 
 ## The choices
 
@@ -21,14 +24,25 @@ Under **Input & output**, choose the **Input type**:
 - **Trim**, **chapters** (chapter creator, auto-create when missing, or remove them), **container** (same as input, MP4, MKV, MOV, M4V, M4A or MKA), **name suffix** and **faststart**.
 - **Extra input options** and **extra output options** for anything else FFmpeg can do. They go before `-i` and before the output file. Put quotes around values with spaces.
 
-## Matching files in a folder batch
+## Matching files when there are several
 
-When you replace audio, add an audio track or import subtitles in folder mode, the app uses the file with the same name next to each video. For example `game.mkv` gets `game.wav` or `game.srt`.
+When you replace audio, add an audio track or import subtitles for several files, the app uses the file with the same name next to each video. For example `game.mkv` gets `game.wav` or `game.srt`.
 
 ## Tips
 
 - Check the command in **Preview & run…** before you run a big batch.
 - Save a pipeline you use often as your own preset (**Save as new preset…**). See [Presets](presets.md).
 - **Add chapters (no re-encode)** in the Default Presets is a ready-made Custom pipeline.
+
+## Video report
+
+**Video report** (in the Utility folder) shows what is inside one video without changing it. Drop a video on the **Video file** box or use **Browse…**. The report shows:
+
+- **Overview**: file name, container, duration, file size, overall bitrate and a summary of the streams (for example `1 video · 2 audio · 1 subtitle · 2 chapters`).
+- **State & notes**: plain-English notes, such as interlaced (top or bottom field first) or progressive, full range, TV range or untagged colour, HDR, variable frame rate, and how many audio tracks, subtitle tracks and chapters there are.
+- **Video**: codec with profile and level, resolution, aspect ratio, frame rate, bitrate, pixel format and bit depth, colour range, primaries, transfer and matrix, and **Interlacing**: what the file's own metadata says, and the result of a frame scan (which starts by itself) with its counts. **Re-scan frames** runs the scan again.
+- **Audio tracks**, **Subtitle tracks** and **Chapters**: each track numbered, with codec, channels, sample rate, bitrate, language, title and default / forced flags.
+
+**Copy report** copies the report as plain text; **Save report…** saves it as a text file. Video report does not create files otherwise, so it has no **Preview & run…** button.
 
 Next: [Trim and time formats](trim-and-time.md)
