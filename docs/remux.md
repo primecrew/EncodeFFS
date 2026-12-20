@@ -7,7 +7,7 @@
 ![The Remux form with C:\Videos\Recordings in the Source folder box (with Browse…, Recent and Clear), MP4 as the output container and four MKV files ticked.](images/remux.png)
 
 1. Select **Remux**.
-2. Pick the **Source folder**: drop it on the box, use **Browse…**, or pick one from the **Recent** drop-down in the box. The files in it are listed. **Add files…** adds more, and **All** / **None** tick or untick them all.
+2. Drop videos or a folder on the **Videos to remux** list (or anywhere on the window), or use **Add files…** and **Add folder…**. **All** / **None** tick or untick them all, **✖** removes one video and **Clear** empties the list. Drafts saved before 1.5.7 had a **Source folder**: its videos are put into the list when the draft loads.
 3. Choose an **Output folder**. Leave it empty to write next to the sources.
 4. Choose the **Output container**.
 5. **Preview & run…**, then **Run**.

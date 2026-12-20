@@ -7,7 +7,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{restore, Ctx, Mode, Plan};
-use crate::ui::intake::Slot;
+use crate::ui::intake::{self, FileList};
 use crate::ui::common::*;
 use ffenc::cmd::remux::{self, Container};
 use ffenc::ffmpeg::probe::{self, MediaInfo};
@@ -17,6 +17,10 @@ use ffenc::settings::Settings;
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 struct State {
+    /// The videos, in list order (1.5.7).
+    files: Vec<String>,
+    /// The folder a blank Output folder means. Older saves (before 1.5.7) had only this
+    /// "Source folder"; its videos are moved into `files` on load.
     src_dir: String,
     /// Empty = same as the source folder (script default).
     out_dir: String,
@@ -32,6 +36,8 @@ pub struct RemuxMode {
     st: State,
     files: Vec<(PathBuf, bool)>,
     listed_dir: Option<String>,
+    /// A folder from an old save that could not be read when it was loaded.
+    folder_note: Option<String>,
     list_error: Option<String>,
     probes: HashMap<PathBuf, Result<MediaInfo, String>>,
     scan: Option<Bg<Vec<(PathBuf, Result<MediaInfo, String>)>>>,
@@ -49,16 +55,39 @@ fn list_videos(dir: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 impl RemuxMode {
+    /// Add the videos in the source folder again (the old "Refresh list").
     fn refresh(&mut self) {
         self.listed_dir = Some(self.st.src_dir.clone());
         self.list_error = None;
-        self.probes.clear();
-        self.scan = None;
         match list_videos(Path::new(self.st.src_dir.trim())) {
-            Ok(v) => self.files = v.into_iter().map(|p| (p, true)).collect(),
-            Err(e) => {
-                self.files.clear();
-                self.list_error = Some(e);
+            Ok(v) => self.add_files(v),
+            Err(e) => self.list_error = Some(e),
+        }
+        self.sync_to_state();
+    }
+    /// The list on screen follows the saved list of paths.
+    fn sync_from_state(&mut self) {
+        let want: Vec<PathBuf> = self.st.files.iter().map(|f| PathBuf::from(f.trim())).collect();
+        if want.iter().eq(self.files.iter().map(|(p, _)| p)) {
+            return;
+        }
+        let old = std::mem::take(&mut self.files);
+        self.files = want.into_iter().map(|p| {
+            let on = old.iter().find(|(q, _)| *q == p).map(|(_, on)| *on).unwrap_or(true);
+            (p, on)
+        }).collect();
+    }
+    fn sync_to_state(&mut self) {
+        self.st.files = self.files.iter().map(|(p, _)| s(p)).collect();
+    }
+    /// Files added: remember the first one's folder for a blank Output folder.
+    fn files_changed(&mut self) {
+        self.folder_note = None;
+        if self.st.files.is_empty() {
+            self.st.src_dir.clear();
+        } else if self.st.src_dir.trim().is_empty() {
+            if let Some(dir) = Path::new(self.st.files[0].trim()).parent().filter(|d| !d.as_os_str().is_empty()) {
+                self.st.src_dir = s(dir);
             }
         }
     }
@@ -71,7 +100,12 @@ impl RemuxMode {
     }
     fn dest_dir(&self) -> PathBuf {
         if self.st.out_dir.trim().is_empty() {
-            PathBuf::from(self.st.src_dir.trim())
+            let src = self.st.src_dir.trim();
+            if !src.is_empty() {
+                PathBuf::from(src)
+            } else {
+                PathBuf::from(output_dir_or_source("", self.st.files.first().map(String::as_str).unwrap_or("")))
+            }
         } else {
             PathBuf::from(self.st.out_dir.trim())
         }
@@ -145,21 +179,64 @@ impl Mode for RemuxMode {
         "Container copy (-map 0 -c copy). Never overwrites; files already in the chosen container are skipped."
     }
     fn run_fields(&self) -> &'static [&'static str] {
-        &["src_dir"]
+        &["files", "src_dir"]
     }
     fn needs_encoders(&self) -> bool {
         false
     }
     fn ui(&mut self, ui: &mut egui::Ui, cx: &Ctx) {
-        if self.listed_dir.is_none() && PathBuf::from(self.st.src_dir.trim()).is_dir() {
-            self.refresh();
-        }
+        self.sync_from_state();
         self.poll_probes(cx);
-        let mut refresh = false;
-        egui::Grid::new("m9").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if Slot::folder("src_dir", "Source folder", &cx.settings.input_folder, &cx.settings.recent_folders).show(ui, &mut self.st.src_dir, |_| {}) && PathBuf::from(self.st.src_dir.trim()).is_dir() {
-                refresh = true;
+        let (label, exts) = remux::INPUT_FILTER;
+        let list = FileList::new("remuxfiles", "Videos to remux", label, exts, remux::is_remux_input)
+            .empty(
+                "Drop videos or a folder here, or use Add files…",
+                "MP4, MKV, MOV, AVI and other video files, from one folder or several. Untick a video to leave it out.",
+            )
+            .start_dir(&cx.settings.input_folder);
+        let skip_hints: Vec<Option<String>> = self.files.iter().map(|(p, _)| self.will_skip(p)).collect();
+        let files = &mut self.files;
+        let mut k = 0usize;
+        let changed = list.show(ui, &mut self.st.files, |ui, f| {
+            let i = files.iter().position(|(p, _)| s(p) == f);
+            let _ = k;
+            k += 1;
+            match i {
+                Some(i) => {
+                    ui.checkbox(&mut files[i].1, "").on_hover_text("Tick to include this video");
+                    intake::file_name(ui, f);
+                    if let Some(h) = &skip_hints[i] {
+                        hint(ui, h.clone());
+                    }
+                }
+                None => intake::file_name(ui, f),
             }
+        });
+        if changed {
+            self.sync_from_state();
+            self.files_changed();
+        }
+        ui.horizontal(|ui| {
+            if ui.add_enabled(PathBuf::from(self.st.src_dir.trim()).is_dir(), egui::Button::new("Add folder's videos again"))
+                .on_hover_text("Add the videos in the folder these files came from again (videos added since then are added too)")
+                .clicked()
+            {
+                self.refresh();
+            }
+            if !self.files.is_empty() {
+                if ui.button("All").clicked() {
+                    self.files.iter_mut().for_each(|f| f.1 = true);
+                }
+                if ui.button("None").clicked() {
+                    self.files.iter_mut().for_each(|f| f.1 = false);
+                }
+            }
+            ui.label(format!("{} of {} selected", self.files.iter().filter(|f| f.1).count(), self.files.len()));
+        });
+        if let Some(n) = &self.folder_note {
+            warn(ui, n.clone());
+        }
+        egui::Grid::new("m9").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             folder_row(ui, "remux_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, "(same as source folder)");
             crate::ui::common::row_label(ui, "Output container");
             ui.horizontal(|ui| {
@@ -168,43 +245,6 @@ impl Mode for RemuxMode {
                 }
             });
             ui.end_row();
-        });
-        if refresh {
-            self.refresh();
-        }
-        ui.horizontal(|ui| {
-            if ui.button("Refresh list").clicked() {
-                self.refresh();
-            }
-            if ui.button("Add files…").clicked() {
-                let (label, exts) = remux::INPUT_FILTER;
-                if let Some(v) = crate::ui::intake::pick_files(label, exts, &cx.settings.input_folder) {
-                    self.add_files(v);
-                }
-            }
-            if ui.button("All").clicked() {
-                self.files.iter_mut().for_each(|f| f.1 = true);
-            }
-            if ui.button("None").clicked() {
-                self.files.iter_mut().for_each(|f| f.1 = false);
-            }
-            ui.label(format!("{} of {} selected", self.files.iter().filter(|f| f.1).count(), self.files.len()));
-        });
-        if let Some(e) = &self.list_error {
-            ui.colored_label(crate::ui::theme::c().err, e);
-        } else if self.files.is_empty() && !self.st.src_dir.trim().is_empty() {
-            warn(ui, format!("No video files found in: {}", self.st.src_dir));
-        }
-        let skip_hints: Vec<Option<String>> = self.files.iter().map(|(p, _)| self.will_skip(p)).collect();
-        egui::ScrollArea::vertical().max_height(260.0).id_salt("m9files").show(ui, |ui| {
-            for ((p, on), skip) in self.files.iter_mut().zip(skip_hints.into_iter()) {
-                ui.horizontal(|ui| {
-                    ui.checkbox(on, p.file_name().unwrap_or_default().to_string_lossy());
-                    if let Some(h) = skip {
-                        hint(ui, h);
-                    }
-                });
-            }
         });
         ui.add_space(6.0);
         ui.checkbox(&mut self.st.delete_sources, egui::RichText::new("Delete successfully remuxed source files").color(crate::ui::theme::c().err));
@@ -284,11 +324,21 @@ impl Mode for RemuxMode {
         true
     }
     fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {
-        if let Some(d) = paths.iter().find(|p| p.is_dir()) {
-            self.st.src_dir = s(d);
-            self.refresh();
+        self.sync_from_state();
+        let before = self.files.len();
+        for d in paths.iter().filter(|p| p.is_dir()) {
+            if self.st.src_dir.trim().is_empty() {
+                self.st.src_dir = s(d);
+            }
+            if let Ok(v) = list_videos(d) {
+                self.add_files(v);
+            }
         }
         self.add_files(paths.iter().filter(|p| p.is_file()).cloned());
+        if self.files.len() != before {
+            self.sync_to_state();
+            self.files_changed();
+        }
     }
     fn save(&self) -> serde_json::Value {
         serde_json::to_value(&self.st).unwrap_or_default()
@@ -297,9 +347,67 @@ impl Mode for RemuxMode {
         let _ = s;
         self.st = restore(v, State::default());
         // Older presets have no `container` field; serde default is MP4.
+        self.folder_note = None;
+        // Before 1.5.7 there was only the Source folder: list its videos.
+        if self.st.files.is_empty() && !self.st.src_dir.trim().is_empty() {
+            match list_videos(Path::new(self.st.src_dir.trim())) {
+                Ok(v) => self.st.files = v.iter().map(|f| f.to_string_lossy().into_owned()).collect(),
+                Err(e) => self.folder_note = Some(format!("The folder saved earlier could not be read, so the list starts empty. {e}")),
+            }
+        }
         self.files.clear();
+        self.sync_from_state();
         self.listed_dir = None;
         self.probes.clear();
         self.scan = None;
+    }
+}
+
+#[cfg(test)]
+mod drop_list_tests {
+    use super::*;
+
+    #[test]
+    fn an_old_source_folder_is_listed_into_the_file_list() {
+        let d = std::env::temp_dir().join(format!("ffenc_remux_old_{}", ffenc::util::unique_id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for n in ["b.mkv", "a.mkv", "script.avs", "notes.txt"] {
+            std::fs::write(d.join(n), b"x").unwrap();
+        }
+        let mut m = RemuxMode::default();
+        m.load(&serde_json::json!({"src_dir": d.to_string_lossy()}), &Settings::default());
+        let names: Vec<String> = m.st.files.iter().map(|f| Path::new(f).file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["a.mkv", "b.mkv"]);
+        assert_eq!(m.files.len(), 2);
+        assert!(m.files.iter().all(|f| f.1));
+        assert_eq!(m.dest_dir(), d, "blank output folder = the old source folder");
+        // a saved list round trips
+        let mut m2 = RemuxMode::default();
+        m2.load(&m.save(), &Settings::default());
+        assert_eq!(m2.st.files, m.st.files);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn dropped_folders_add_their_videos_and_keep_the_first_folder() {
+        let d = std::env::temp_dir().join(format!("ffenc_remux_drop_{}", ffenc::util::unique_id()));
+        let other = d.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(d.join("a.mkv"), b"x").unwrap();
+        std::fs::write(other.join("b.avi"), b"x").unwrap();
+        let settings = Settings::default();
+        let egui_ctx = egui::Context::default();
+        let cx = Ctx { settings: &settings, ffprobe: None, egui: &egui_ctx, has_xfade: None, encoders: None, ff: None, managed_encoders: None, switch_to_managed: None, get_managed: None };
+        let mut m = RemuxMode::default();
+        m.on_drop(&[d.clone()], &cx);
+        m.on_drop(&[other.join("b.avi")], &cx);
+        m.on_drop(&[d.clone()], &cx);
+        assert_eq!(m.st.files.len(), 2);
+        assert_eq!(m.dest_dir(), d);
+        // unticking survives the list being drawn again
+        m.files[0].1 = false;
+        m.sync_from_state();
+        assert!(!m.files[0].1);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

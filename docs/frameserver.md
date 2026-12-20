@@ -79,7 +79,7 @@ Then pick the signpost and press **Test the script**. It reports the size, frame
 ## Step by step
 
 1. In the editor, start DebugMode FrameServer and save the signpost `.avi`.
-2. In Encode FFS, select **Frameserver (AviSynth script)** (in the **Video** folder) and pick the signpost: drop it on the **Signpost .avi** box or use **Browse…** in it. The line under it shows what the editor is serving: size, frame rate, number of frames, length and audio.
+2. In Encode FFS, select **Frameserver (AviSynth script)** (in the **Video** folder) and pick the signpost: drop it on the **Signpost .avi** box or use **Choose file…** above it. The line under it shows what the editor is serving: size, frame rate, number of frames, length and audio.
 3. Under the signpost, choose **Editor levels**: what black and white levels your editor sends (see [Editor levels](#editor-levels)). Then check the script options; the defaults suit most HD projects.
 4. Optional: **Test the script** opens it with ffprobe and reports size, frame rate, length and audio. If it fails, it tells you why (the editor isn't serving, AviSynth+ is missing, the wrong bitness, and so on).
 5. Choose the video and audio codecs and the output, then **Preview & run…** and **Run**.

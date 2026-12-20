@@ -6,7 +6,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{default_audio, default_video, migrate_source_range, restore, Ctx, Mode, Plan};
-use crate::ui::intake::Slot;
+use crate::ui::intake::DropFile;
 use crate::ui::common::*;
 use ffenc::cmd::chapters::{self, ChapterMode, ManualChapter};
 use crate::ui::chapter_creator::{ChapterCreator, Source, Spec};
@@ -142,10 +142,15 @@ impl Mode for ReencodeMode {
         }
         let summary = self.probe.info().and_then(|i| i.video_summary().ok());
         let pic_srcs: Vec<crate::ui::picture::PicSource> = self.probe.info().and_then(|i| crate::ui::picture::PicSource::from_info(std::path::Path::new(st.input.trim()), i)).into_iter().collect();
+        let probe = &self.probe;
+        if DropFile::video("input", "Input video")
+            .hint("MP4, MKV, MOV and other videos. You can also drop a video anywhere on the window.")
+            .start_dir(&cx.settings.input_folder)
+            .show(ui, &mut st.input, |ui| probe.status_ui(ui, describe_video))
+        {
+            st.regen_name();
+        }
         egui::Grid::new("m1").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if Slot::video("input", "Input video", &cx.settings.input_folder).show(ui, &mut st.input, |ui| self.probe.status_ui(ui, describe_video)) {
-                st.regen_name();
-            }
 
             // right under the file: it is about what this file says, and it is the one thing that can stop Run
             if st.passthrough.encodes_video() {

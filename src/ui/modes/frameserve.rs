@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{default_audio, default_video, restore, Ctx, Mode, Plan};
 use crate::ui::chapter_creator::{ChapterCreator, Source, Spec};
-use crate::ui::intake::Slot;
+use crate::ui::intake::DropFile;
 use crate::ui::common::*;
 use ffenc::cmd::chapters::{self, ChapterMode, ManualChapter};
 use ffenc::cmd::common::*;
@@ -556,18 +556,21 @@ impl Mode for FrameserveMode {
         if st.out_name.trim().is_empty() && !st.signpost.trim().is_empty() {
             st.regen_name();
         }
-        egui::Grid::new("fs_in").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            let probe = &self.probe;
-            let slot = Slot::file("signpost", "Signpost .avi", "a signpost .avi", "Signpost AVI", &["avi"], &cx.settings.input_folder);
-            if slot.show(ui, &mut st.signpost, |ui| {
+        let probe = &self.probe;
+        if DropFile::new("signpost", "Signpost .avi", "a signpost .avi", "Signpost AVI", &["avi"])
+            .hint("The small .avi your editor's FrameServer writes. You can also drop it anywhere on the window.")
+            .start_dir(&cx.settings.input_folder)
+            .show(ui, &mut st.signpost, |ui| {
                 probe.status_ui(ui, describe_script);
                 if probe.result.as_ref().map(|r| r.is_err()).unwrap_or(false) {
                     hint(ui, "ffprobe can't always read a signpost directly – that's fine; use “Test the script” below.");
                 }
-            }) {
-                st.regen_name();
-                self.tested = None;
-            }
+            })
+        {
+            st.regen_name();
+            self.tested = None;
+        }
+        egui::Grid::new("fs_in").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             editor_levels_row(ui, st);
         });
 

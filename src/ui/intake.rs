@@ -1,6 +1,6 @@
 //! File intake: the one place that knows how a preset takes files in.
 //!
-//! Two widgets, both with the same look (a bordered drop area), the same buttons
+//! Three widgets, all with the same look (a bordered drop area), the same buttons
 //! and the same drag-and-drop behaviour:
 //!
 //! * [`Slot`] – exactly one file (or one folder). A new file replaces the old one. The
@@ -10,6 +10,8 @@
 //! * [`FileList`] – any number of files, with a heading, Add files… / Add folder… /
 //!   Clear, and optionally reordering (grip, ⬆ ⬇, drag, sort buttons). The preset draws
 //!   what follows each row's buttons.
+//! * [`DropFile`] – exactly one file, laid out like [`FileList`] (heading, Choose file… / Clear,
+//!   the bordered drop area with one row). For presets with a single video input.
 //!
 //! Both are configured with plain values (what they accept, the texts, the starting
 //! folder) and keep no state of their own: the preset owns the `String` / `Vec<String>`
@@ -34,6 +36,16 @@ use super::common::{
 };
 
 // ---------------------------------------------------------------- shared pieces
+
+/// The message in an empty drop area: a centred line, and a small hint under it.
+pub fn empty_drop_message(ui: &mut Ui, text: &str, hint_text: &str, pad: f32) {
+    ui.add_space(pad);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(text).size(15.0));
+        hint(ui, hint_text);
+    });
+    ui.add_space(pad);
+}
 
 /// The bordered area files are dropped on. Highlighted while the OS drags files over the window.
 pub fn drop_zone<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
@@ -345,12 +357,7 @@ impl<'a> FileList<'a> {
         let (pad, max_height) = if self.compact { (12.0, 180.0) } else { (18.0, 300.0) };
         drop_zone(ui, |ui| {
             if files.is_empty() {
-                ui.add_space(pad);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new(self.empty_text).size(15.0));
-                    hint(ui, self.empty_hint);
-                });
-                ui.add_space(pad);
+                empty_drop_message(ui, self.empty_text, self.empty_hint, pad);
                 return;
             }
             let reorder = self.reorder_date_tip.is_some();
@@ -396,6 +403,122 @@ impl<'a> FileList<'a> {
                 changed = true;
             }
         });
+        changed
+    }
+}
+
+// ---------------------------------------------------------------- one file, as a drop box
+
+/// One file, shown like [`FileList`]: a section heading, **Choose file…** / **Clear**, and the same
+/// bordered drop area under them. Empty, the area shows the drop prompt and a small hint; with a
+/// file, it shows one row with ✖, the file name (the full path on hover), the muted folder, and
+/// the preset's own info line (probe result …). A **Type a path…** button shows a path box for
+/// anyone who prefers to type or paste a path, as the old text field allowed.
+///
+/// Like the other widgets it keeps no state of its own: the preset owns the `String`.
+pub struct DropFile<'a> {
+    key: &'a str,
+    heading: &'a str,
+    what: &'a str,
+    file_type: &'a str,
+    exts: &'a [&'a str],
+    empty_hint: &'a str,
+    start_dir: &'a str,
+}
+
+impl<'a> DropFile<'a> {
+    /// `key` names the box inside the preset (any short unique text), `heading` is its section
+    /// title, `what` completes "Drop … here" ("a video"), `file_type` + `exts` fill the
+    /// Choose file… dialog.
+    pub fn new(key: &'a str, heading: &'a str, what: &'a str, file_type: &'a str, exts: &'a [&'a str]) -> Self {
+        DropFile { key, heading, what, file_type, exts, empty_hint: "", start_dir: "" }
+    }
+
+    /// A video: what FFmpeg can open (the usual extensions, or any file that looks like one).
+    pub fn video(key: &'a str, heading: &'a str) -> Self {
+        Self::new(key, heading, "a video", ffenc::util::VIDEO_FILTER_NAME, ffenc::util::VIDEO_EXTS)
+    }
+
+    /// The small hint under the empty drop prompt.
+    pub fn hint(mut self, text: &'a str) -> Self {
+        self.empty_hint = text;
+        self
+    }
+
+    /// Where Choose file… opens (usually Settings' input folder).
+    pub fn start_dir(mut self, dir: &'a str) -> Self {
+        self.start_dir = dir;
+        self
+    }
+
+    /// Draw the heading, the buttons and the box. `info` draws the preset's status line under the
+    /// file name. Returns true when the file changed (chosen, typed, cleared or removed).
+    pub fn show(self, ui: &mut Ui, value: &mut String, info: impl FnOnce(&mut Ui)) -> bool {
+        let mut changed = false;
+        let typing_id = ui.make_persistent_id(("dropfile_typing", self.key));
+        let mut typing = ui.data(|d| d.get_temp::<bool>(typing_id).unwrap_or(false));
+        section(ui, self.heading);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Choose file…").clicked() {
+                let mut d = rfd::FileDialog::new();
+                if let Some(s) = file_start_dir(value, &last_input_dir(), self.start_dir) {
+                    d = d.set_directory(s);
+                }
+                if let Some(p) = d.add_filter(self.file_type, self.exts).add_filter("All files", &["*"]).pick_file() {
+                    *value = s(&p);
+                    changed = true;
+                }
+            }
+            if ui.add_enabled(!value.is_empty(), egui::Button::new("Clear")).clicked() {
+                value.clear();
+                changed = true;
+            }
+            let label = if typing { "Hide path box" } else { "Type a path…" };
+            let tip = if typing { "Hide the box for typing or pasting a path" } else { "Type or paste the path of a file instead of choosing it" };
+            if ui.small_button(label).on_hover_text(tip).clicked() {
+                typing = !typing;
+                ui.data_mut(|d| d.insert_temp(typing_id, typing));
+            }
+        });
+        if typing {
+            ui.horizontal(|ui| {
+                ui.label("Path");
+                let w = ui.available_width().max(80.0);
+                if ui.add(egui::TextEdit::singleline(value).desired_width(w).hint_text(format!("Type or paste the path of {}", self.what))).changed() {
+                    changed = true;
+                }
+            });
+        }
+        let mut remove = false;
+        drop_zone(ui, |ui| {
+            if value.trim().is_empty() {
+                empty_drop_message(ui, &format!("Drop {} here, or use Choose file…", self.what), self.empty_hint, 12.0);
+                return;
+            }
+            let path = value.trim().to_string();
+            ui.horizontal(|ui| {
+                if icon_button(ui, true, "✖", "Remove this file").clicked() {
+                    remove = true;
+                }
+                ui.label(Path::new(&path).file_name().unwrap_or_default().to_string_lossy()).on_hover_text(&path);
+                if let Some(dir) = Path::new(&path).parent().filter(|d| !d.as_os_str().is_empty()) {
+                    hint(ui, dir.to_string_lossy());
+                }
+            });
+            if !Path::new(&path).is_file() {
+                ui.label(RichText::new(format!("File not found: {path}")).small().color(crate::ui::theme::c().err));
+            }
+            info(ui);
+        });
+        if remove {
+            value.clear();
+            changed = true;
+        }
+        if changed {
+            if let Some(dir) = Path::new(value.trim()).parent().filter(|d| d.is_dir()) {
+                remember_input_dir(&dir.to_string_lossy());
+            }
+        }
         changed
     }
 }

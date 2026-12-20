@@ -2,14 +2,16 @@
 
 [Back to the guide](README.md)
 
-**Batch re-encode folder** re-encodes every video in a folder with the same settings.
+**Batch re-encode folder** re-encodes several videos with the same settings: whole folders, single videos, or a mix from different folders.
 
 ![The Batch re-encode folder form with C:\Videos\Recordings scanned. Four files are listed with their length, size and audio, each with a tick box, followed by the shared settings.](images/batch.png)
 
 1. Select **Batch re-encode folder**.
-2. Drop a folder on the **Input folder** box (or anywhere on the window), type it, pick it from **Recent**, or use **Browse…**. **Scan folder** lists the videos it finds.
-3. Untick any file you want to leave out. Each file shows its length, resolution, audio tracks and chapters.
-4. Choose an **Output folder**, or leave it empty to write into the input folder.
+2. Drop videos or a folder on the **Videos to re-encode** list (or anywhere on the window), or use **Add files…** and **Add folder…**. The videos are read and listed. **Clear** empties the list, and **✖** removes one video.
+3. Untick any file you want to leave out (**All** / **None** tick or untick them all). Each file shows its length, resolution, audio tracks and chapters.
+4. Choose an **Output folder**, or leave it empty to write into the folder the videos came from.
+
+Drafts saved before 1.5.7 had an **Input folder**: its videos are put into the list when the draft loads.
 5. Set the **Shared settings**: container (MP4 or MKV), name suffix, trim, passthrough, chapters, and the same video and audio options as Re-encode, including **Crop** with its **Set up crop…** window and saved crops, and **Convert to mono** under the audio (greyed out when the audio is copied unchanged).
 6. **Preview & run…** shows one command per file. **Run** queues them all.
 

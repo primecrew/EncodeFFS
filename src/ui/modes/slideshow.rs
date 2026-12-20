@@ -356,12 +356,7 @@ impl SlideshowMode {
         let list_id = ui.id().with(id_salt);
         let out = intake::drop_zone(ui, |ui| {
             if n == 0 {
-                ui.add_space(18.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("Drop images or a folder here, or use Add images…").size(15.0));
-                    hint(ui, "Drag the grip or a row to reorder, or use ⬆ ⬇. Sort by name, modified date, or Reverse.");
-                });
-                ui.add_space(18.0);
+                intake::empty_drop_message(ui, "Drop images or a folder here, or use Add images…", "Drag the grip or a row to reorder, or use ⬆ ⬇. Sort by name, modified date, or Reverse.", 18.0);
                 return;
             }
             let mut action: Option<(usize, usize)> = None;

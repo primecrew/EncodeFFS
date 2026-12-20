@@ -81,10 +81,13 @@ Drop files or folders anywhere on the window; they go to the selected preset. Wh
 frame, a banner names the preset, and every field that accepts a drop (input file / folder fields, the Join list) is
 highlighted. Empty input fields read "Drop a file here, or Browse…"; Browse… always works too. After the drop a short
 note says "Added to …" or that nothing in the drop fits that preset.
-- **One file box everywhere:** every single-file input (input video, new audio, subtitle source, still image, watermark
-  image, signpost, …) is the same bordered box with the path, **Browse…**, **Clear** and the green file details under it.
-  Lists of files (Join, Join audio files, Add Watermark, Extract audio to WAV, Custom pipeline) share one list with **Add files…**, **Add folder…** and **Clear**;
-  folder inputs (Batch re-encode, Remux) keep a **Recent** drop-down inside the box.
+- **One drop box everywhere:** the single-video presets (Re-encode video and the Archive presets, Mix audio tracks,
+  Audio & subtitles, Video report, Frameserver) show a heading, **Choose file…** and **Clear** above the same bordered drop box
+  as the file lists, with the file and its green details inside it. **Type a path…** shows a path box for typing or pasting a path.
+  The two-file presets (Add or Replace Audio Track, Copy subtitle tracks, MP4 from still image) and the other single-file
+  inputs (new audio, subtitle source, still image, watermark image, …) keep the bordered box with the path, **Browse…** and **Clear**.
+  Lists of files (Join, Join audio files, Add Watermark, Extract audio to WAV, Custom pipeline, Batch re-encode folder, Remux,
+  Create Slideshow) share one list with **Add files…**, **Add folder…** and **Clear**.
 - **Drop on the box you mean:** when a preset has several file boxes, a file dropped on a box goes to that box (for
   example **Destination video** in Copy subtitle tracks). A drop anywhere else is sorted by file type.
 - **Single-file presets** take the first matching file: a dropped folder is expanded to the files inside it (natural

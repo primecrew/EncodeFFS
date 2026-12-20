@@ -9,7 +9,7 @@ use eframe::egui::{self, RichText};
 use serde::{Deserialize, Serialize};
 
 use super::{restore, Ctx, Mode, Plan};
-use crate::ui::intake::Slot;
+use crate::ui::intake::DropFile;
 use crate::ui::common::*;
 use ffenc::cmd::common::{CompressorParams, CompressorPreset};
 use ffenc::cmd::tracks::{self as tr, AudioFormat, AudioTrack, Container, Fit, Length, Source, SubFormat, SubTrack, TracksParams};
@@ -697,12 +697,15 @@ impl Mode for TracksMode {
         self.poll_pending();
         let in_dir = cx.settings.input_folder.clone();
 
-        egui::Grid::new("tracks_video").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if Slot::video("video", "Video", &in_dir).show(ui, &mut self.st.video, |ui| self.probe.status_ui(ui, describe_video)) {
-                let p = PathBuf::from(self.st.video.trim());
-                set_video(&mut self.st, &p);
-            }
-        });
+        let probe = &self.probe;
+        if DropFile::video("video", "Video")
+            .hint("You can also drop a video anywhere on the window, and drop audio and subtitle files to add them.")
+            .start_dir(&in_dir)
+            .show(ui, &mut self.st.video, |ui| probe.status_ui(ui, describe_video))
+        {
+            let p = PathBuf::from(self.st.video.trim());
+            set_video(&mut self.st, &p);
+        }
         if self.st.video.trim().is_empty() {
             hint(ui, "Pick a video (or drop one on the window) to see its audio and subtitle tracks. You can drop audio and subtitle files too.");
         }

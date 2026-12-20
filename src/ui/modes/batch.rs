@@ -1,4 +1,4 @@
-//! Mode 7 – batch re-encode every supported video in a folder.
+//! Mode 7 – batch re-encode a list of videos (files and folders can be added), with shared settings.
 
 use std::path::{Path, PathBuf};
 
@@ -6,7 +6,7 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 use super::{default_audio, default_video, migrate_source_range, restore, Ctx, Mode, Plan};
-use crate::ui::intake::Slot;
+use crate::ui::intake::{self, FileList};
 use crate::ui::common::*;
 use crate::ui::option_tips;
 use ffenc::cmd::batch::{self, BatchInput, BatchSettings};
@@ -18,6 +18,10 @@ use ffenc::util::{fmt_hms, has_ext, VIDEO_EXTS};
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 struct State {
+    /// The videos, in list order (1.5.7).
+    files: Vec<String>,
+    /// The folder a blank Output folder means. Older saves (before 1.5.7) had only this
+    /// "Input folder"; its videos are moved into `files` on load.
     in_dir: String,
     out_dir: String,
     bs: BatchSettings,
@@ -34,6 +38,10 @@ pub struct BatchMode {
     st: State,
     rows: Vec<Row>,
     scanned_dir: String,
+    /// The files the rows were last probed for.
+    probed_files: Vec<String>,
+    /// A folder from an old save that could not be read when it was loaded.
+    folder_note: Option<String>,
     scan: Option<Bg<Result<Vec<(PathBuf, Result<MediaInfo, String>)>, String>>>,
     pic: crate::ui::picture::PictureRt,
 }
@@ -120,16 +128,67 @@ impl BatchMode {
             self.rows.clear();
             return;
         };
-        let dir = PathBuf::from(self.st.in_dir.trim());
-        self.scanned_dir = self.st.in_dir.clone();
-        self.rows.clear();
+        self.probed_files = self.st.files.clone();
+        let files: Vec<PathBuf> = self.st.files.iter().map(|f| PathBuf::from(f.trim())).collect();
+        self.scanned_dir.clear();
         self.scan = Some(Bg::spawn(cx.egui, move || {
-            let files = list_videos(&dir)?;
             Ok(files.into_iter().map(|f| {
                 let r = probe::probe(&fp, &f);
                 (f, r)
             }).collect())
         }));
+    }
+
+    /// The list changed: remember the first file's folder for a blank Output folder.
+    fn files_changed(&mut self) {
+        self.folder_note = None;
+        if self.st.files.is_empty() {
+            self.st.in_dir.clear();
+            self.rows.clear();
+        } else if self.st.in_dir.trim().is_empty() {
+            if let Some(dir) = Path::new(self.st.files[0].trim()).parent().filter(|d| !d.as_os_str().is_empty()) {
+                self.st.in_dir = s(dir);
+            }
+        }
+    }
+
+    /// The folder a blank Output folder writes to.
+    fn source_folder(&self) -> String {
+        if !self.st.in_dir.trim().is_empty() {
+            self.st.in_dir.clone()
+        } else {
+            self.st.files.first().cloned().unwrap_or_default()
+        }
+    }
+}
+
+/// Add dropped paths: a folder adds the videos it holds (the usual video extensions, as the old
+/// folder scan did); a file is added when it looks like a video. True when the list changed.
+fn add_batch_paths(files: &mut Vec<String>, paths: &[PathBuf]) -> bool {
+    let mut changed = false;
+    for p in paths {
+        if p.is_dir() {
+            if let Ok(v) = list_videos(p) {
+                changed |= intake::add_paths(files, v, |_| true);
+            }
+        } else {
+            changed |= intake::add_paths(files, [p.clone()], ffenc::util::is_video_accept);
+        }
+    }
+    changed
+}
+
+/// An old save's input folder, listed into `files`. Returns a note when it could not be read.
+fn migrate_old_folder(st: &mut State) -> Option<String> {
+    if !st.files.is_empty() || st.in_dir.trim().is_empty() {
+        return None;
+    }
+    match list_videos(Path::new(st.in_dir.trim())) {
+        Ok(v) => {
+            st.files = v.iter().map(|f| s(f)).collect();
+            None
+        }
+        Err(e) => Some(format!("The folder saved earlier could not be read, so the list starts empty. {e}")),
     }
 }
 
@@ -141,17 +200,27 @@ impl Mode for BatchMode {
         "Batch re-encode folder"
     }
     fn description(&self) -> &'static str {
-        "Re-encode every .mp4/.mkv/.avi/.mov/.avs in a folder with shared settings."
+        "Re-encode several videos (files or folders) with shared settings."
     }
     fn run_fields(&self) -> &'static [&'static str] {
-        &["in_dir"]
+        &["files", "in_dir"]
     }
     fn ui(&mut self, ui: &mut egui::Ui, cx: &Ctx) {
         if let Some(t) = &self.scan {
             if let Some(r) = t.poll() {
                 self.scan = None;
                 match r {
-                    Ok(list) => self.rows = list.into_iter().map(|(path, info)| Row { include: info.is_ok(), path, info }).collect(),
+                    Ok(list) => {
+                        // keep a video unticked by the user unticked when the list is read again
+                        let unticked: Vec<PathBuf> = self.rows.iter().filter(|r| !r.include && r.info.is_ok()).map(|r| r.path.clone()).collect();
+                        self.rows = list
+                            .into_iter()
+                            .map(|(path, info)| {
+                                let include = info.is_ok() && !unticked.contains(&path);
+                                Row { include, path, info }
+                            })
+                            .collect();
+                    }
                     Err(e) => {
                         self.rows.clear();
                         self.scanned_dir = format!("ERROR: {e}");
@@ -159,67 +228,83 @@ impl Mode for BatchMode {
                 }
             }
         }
-        let mut rescan = false;
-        egui::Grid::new("m7").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            if Slot::folder("in_dir", "Input folder", &cx.settings.input_folder, &cx.settings.recent_folders).show(ui, &mut self.st.in_dir, |_| {}) {
-                rescan = PathBuf::from(self.st.in_dir.trim()).is_dir();
-            }
-            ui.label("");
-            ui.horizontal(|ui| {
-                if ui.button("Scan folder").clicked() {
-                    rescan = true;
-                }
-                if self.scan.is_some() {
-                    ui.spinner();
-                    ui.label("probing files…");
-                } else if self.scanned_dir.starts_with("ERROR") {
-                    ui.colored_label(crate::ui::theme::c().err, &self.scanned_dir);
-                } else if !self.rows.is_empty() {
-                    ui.label(format!("{} file(s), {} selected", self.rows.len(), self.rows.iter().filter(|r| r.include).count()));
-                }
-            });
-            ui.end_row();
-            folder_row(ui, "batch_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
-        });
-        if rescan {
+        // probe the list when it changed (files added, removed or loaded)
+        if self.scan.is_none() && self.probed_files != self.st.files && !self.st.files.is_empty() {
             self.start_scan(cx);
         }
+        let list = FileList::new("batchfiles", "Videos to re-encode", ffenc::util::VIDEO_FILTER_NAME, VIDEO_EXTS, ffenc::util::is_usual_video)
+            .empty(
+                "Drop videos or a folder here, or use Add files…",
+                "Any mix of MP4, MKV, MOV and other videos, from one folder or several. Untick a video to leave it out.",
+            )
+            .start_dir(&cx.settings.input_folder)
+            .compact();
+        let scanning = self.scan.is_some();
+        let rows = &mut self.rows;
+        let changed = list.show(ui, &mut self.st.files, |ui, f| {
+            let row = rows.iter_mut().find(|r| s(&r.path) == f);
+            match row {
+                Some(r) => {
+                    ui.add_enabled(r.info.is_ok(), egui::Checkbox::without_text(&mut r.include)).on_hover_text("Tick to include this video");
+                    intake::file_name(ui, f);
+                    match r.info.as_ref().map_err(|e| e.clone()).and_then(|i| i.video_summary()) {
+                        Ok(v) => {
+                            let ch = r.info.as_ref().map(|i| i.chapters.len()).unwrap_or(0);
+                            let ch = if ch == 0 { "no chapters".to_string() } else { format!("{ch} chapters") };
+                            hint(ui, format!("{} · {}x{} · {} audio · {ch}", fmt_hms(v.duration_s), v.width, v.height, v.audio_count));
+                            if v.interlaced {
+                                let msg = if v.interlaced_by_scan { "interlaced (detected by frame scan)".to_string() } else { format!("interlaced ({})", v.field_order.clone().unwrap_or_default()) };
+                                ui.colored_label(crate::ui::theme::c().warn, msg);
+                            }
+                        }
+                        Err(e) => {
+                            ui.colored_label(crate::ui::theme::c().err, e);
+                        }
+                    }
+                }
+                None => {
+                    let mut on = true;
+                    ui.add_enabled(false, egui::Checkbox::without_text(&mut on));
+                    intake::file_name(ui, f);
+                    if scanning {
+                        ui.spinner();
+                    }
+                }
+            }
+        });
+        if changed {
+            self.files_changed();
+        }
+        // a removed video leaves the rows at once, even while the rest are being read again
+        let files = &self.st.files;
+        self.rows.retain(|r| files.contains(&s(&r.path)));
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!self.st.files.is_empty(), egui::Button::new("Check files again")).on_hover_text("Read the listed videos with ffprobe again").clicked() {
+                self.start_scan(cx);
+            }
+            if !self.st.files.is_empty() {
+                if ui.button("All").clicked() {
+                    self.rows.iter_mut().for_each(|r| r.include = r.info.is_ok());
+                }
+                if ui.button("None").clicked() {
+                    self.rows.iter_mut().for_each(|r| r.include = false);
+                }
+            }
+            if self.scan.is_some() {
+                ui.spinner();
+                ui.label("probing files…");
+            } else if !self.rows.is_empty() {
+                ui.label(format!("{} file(s), {} selected", self.rows.len(), self.rows.iter().filter(|r| r.include).count()));
+            }
+        });
+        if let Some(n) = &self.folder_note {
+            warn(ui, n.clone());
+        }
+        egui::Grid::new("m7").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+            folder_row(ui, "batch_out", "Output folder", &mut self.st.out_dir, &cx.settings.output_folder, &cx.settings.recent_folders, crate::ui::common::OUTPUT_BLANK_HINT);
+        });
         if cx.ffprobe.is_none() {
             warn(ui, "FFprobe not found – set the FFmpeg folder in Settings.");
-        }
-
-        if !self.rows.is_empty() {
-            crate::ui::layout::section(ui, "batch.files", egui::CollapsingHeader::new(format!("Files ({})", self.rows.len())), true, |ui| {
-                egui::ScrollArea::vertical().max_height(180.0).id_salt("m7files").show(ui, |ui| {
-                    egui::Grid::new("m7rows").striped(true).num_columns(3).show(ui, |ui| {
-                        for r in &mut self.rows {
-                            ui.add_enabled(r.info.is_ok(), egui::Checkbox::new(&mut r.include, r.path.file_name().unwrap_or_default().to_string_lossy()));
-                            match r.info.as_ref().map_err(|e| e.clone()).and_then(|i| i.video_summary()) {
-                                Ok(v) => {
-                                    let ch = r.info.as_ref().map(|i| i.chapters.len()).unwrap_or(0);
-                                    let ch = if ch == 0 { "no chapters".to_string() } else { format!("{ch} chapters") };
-                                    ui.label(format!("{} · {}x{} · {} audio · {ch}", fmt_hms(v.duration_s), v.width, v.height, v.audio_count));
-                                    if v.interlaced {
-                                        let msg = if v.interlaced_by_scan {
-                                            "interlaced (detected by frame scan)".into()
-                                        } else {
-                                            format!("interlaced ({})", v.field_order.unwrap_or_default())
-                                        };
-                                        ui.colored_label(crate::ui::theme::c().warn, msg);
-                                    } else {
-                                        ui.label("");
-                                    }
-                                }
-                                Err(e) => {
-                                    ui.colored_label(crate::ui::theme::c().err, e);
-                                    ui.label("");
-                                }
-                            }
-                            ui.end_row();
-                        }
-                    });
-                });
-            });
         }
 
         let without = self.rows.iter().filter(|r| r.include && r.info.as_ref().map(|i| !i.has_chapters()).unwrap_or(false)).count();
@@ -302,11 +387,14 @@ impl Mode for BatchMode {
         if let Some(why) = self.run_blocker() {
             return Err(why);
         }
-        if self.rows.is_empty() {
-            return Err(format!("No supported video files found in: {} (press Scan folder)", self.st.in_dir));
+        if self.st.files.is_empty() {
+            return Err("Add at least one video (drop videos or a folder, or use Add files…).".into());
         }
-        // blank Output folder = same folder as the input folder
-        let out_dir = PathBuf::from(output_dir_or_source(&self.st.out_dir, &self.st.in_dir));
+        if self.rows.is_empty() || !self.rows.iter().any(|r| r.include) {
+            return Err("No videos are selected. Tick at least one video in the list.".into());
+        }
+        // blank Output folder = same folder as the videos (the folder they were added from)
+        let out_dir = PathBuf::from(output_dir_or_source(&self.st.out_dir, &self.source_folder()));
         let mut inputs = vec![];
         for r in self.rows.iter().filter(|r| r.include) {
             let info = r.info.as_ref().map_err(|e| format!("FFprobe error on '{}': {e}", r.path.display()))?;
@@ -347,11 +435,9 @@ impl Mode for BatchMode {
     fn wants_folders(&self) -> bool {
         true
     }
-    fn on_drop(&mut self, paths: &[PathBuf], cx: &Ctx) {
-        if let Some(p) = paths.first() {
-            let dir = if p.is_dir() { p.clone() } else { p.parent().map(|d| d.to_path_buf()).unwrap_or_default() };
-            self.st.in_dir = s(&dir);
-            self.start_scan(cx);
+    fn on_drop(&mut self, paths: &[PathBuf], _cx: &Ctx) {
+        if add_batch_paths(&mut self.st.files, paths) {
+            self.files_changed();
         }
     }
 
@@ -369,8 +455,10 @@ impl Mode for BatchMode {
         self.st = restore(v, State { bs, ..Default::default() });
         self.st.bs.source_range = migrate_source_range(v.get("bs").unwrap_or(&serde_json::Value::Null), self.st.bs.source_range);
         self.st.bs.migrate_legacy();
+        self.folder_note = migrate_old_folder(&mut self.st);
         self.rows.clear();
         self.scanned_dir.clear();
+        self.probed_files.clear();
         self.pic = Default::default();
     }
 
@@ -472,5 +560,72 @@ mod source_range_tests {
         assert_eq!(super::interlaced_found_line(0, 4), "Found: none of the 4 videos is interlaced.");
         assert_eq!(super::interlaced_found_line(1, 4), "Found: 1 of the 4 videos is interlaced.");
         assert_eq!(super::interlaced_found_line(3, 4), "Found: 3 of the 4 videos are interlaced.");
+    }
+}
+
+#[cfg(test)]
+mod drop_list_tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ffenc_batch_{name}_{}", ffenc::util::unique_id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn an_old_input_folder_is_listed_into_the_file_list() {
+        let d = tmp("old");
+        for n in ["b.mkv", "a.mp4", "notes.txt"] {
+            std::fs::write(d.join(n), b"x").unwrap();
+        }
+        let mut m = BatchMode::default();
+        m.load(&serde_json::json!({"in_dir": d.to_string_lossy(), "out_dir": ""}), &Settings::default());
+        let names: Vec<String> = m.st.files.iter().map(|f| Path::new(f).file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["a.mp4", "b.mkv"]);
+        // the old folder stays the folder a blank Output folder writes to
+        assert_eq!(m.st.in_dir, d.to_string_lossy());
+        assert!(m.folder_note.is_none());
+        // a saved list is kept as it is
+        let saved = m.save();
+        let mut m2 = BatchMode::default();
+        m2.load(&saved, &Settings::default());
+        assert_eq!(m2.st.files, m.st.files);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_missing_old_folder_leaves_a_note() {
+        let mut m = BatchMode::default();
+        m.load(&serde_json::json!({"in_dir": "/no/such/folder/ffenc"}), &Settings::default());
+        assert!(m.st.files.is_empty());
+        assert!(m.folder_note.as_deref().unwrap_or("").contains("could not be read"));
+    }
+
+    #[test]
+    fn dropped_files_and_folders_are_added_once_and_the_output_goes_beside_them() {
+        let d = tmp("drop");
+        let other = d.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        for n in ["clip 2.mp4", "clip 10.mkv", "readme.txt"] {
+            std::fs::write(d.join(n), b"x").unwrap();
+        }
+        std::fs::write(other.join("phone.mov"), b"x").unwrap();
+        let settings = Settings::default();
+        let egui_ctx = egui::Context::default();
+        let cx = Ctx { settings: &settings, ffprobe: None, egui: &egui_ctx, has_xfade: None, encoders: None, ff: None, managed_encoders: None, switch_to_managed: None, get_managed: None };
+        let mut m = BatchMode::default();
+        m.on_drop(&[other.join("phone.mov")], &cx);
+        assert_eq!(m.st.files.len(), 1);
+        assert_eq!(m.st.in_dir, other.to_string_lossy(), "blank output folder = the first video's folder");
+        m.on_drop(&[d.clone()], &cx);
+        m.on_drop(&[d.clone(), other.join("phone.mov")], &cx);
+        let names: Vec<String> = m.st.files.iter().map(|f| Path::new(f).file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["phone.mov", "clip 10.mkv", "clip 2.mp4"], "a folder lists its videos by name, as the old folder scan did");
+        assert_eq!(m.source_folder(), other.to_string_lossy());
+        m.st.files.clear();
+        m.files_changed();
+        assert!(m.st.in_dir.is_empty(), "Clear forgets the folder");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -36,7 +36,7 @@ When you replace audio, add an audio track or import subtitles for several files
 
 ## Video report
 
-**Video report** (in the Utility folder) shows what is inside one video without changing it. Drop a video on the **Video file** box or use **Browse…**. The report shows:
+**Video report** (in the Utility folder) shows what is inside one video without changing it. Drop a video on the **Video** box or use **Choose file…** above it. The report shows:
 
 - **Overview**: file name, container, duration, file size, overall bitrate and a summary of the streams (for example `1 video · 2 audio · 1 subtitle · 2 chapters`).
 - **State & notes**: plain-English notes, such as interlaced (top or bottom field first) or progressive, full range, TV range or untagged colour, HDR, variable frame rate, and how many audio tracks, subtitle tracks and chapters there are.

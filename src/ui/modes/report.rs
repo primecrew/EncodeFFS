@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{restore, Ctx, Mode, Plan};
 use crate::ui::common::*;
-use crate::ui::intake::Slot;
+use crate::ui::intake::DropFile;
 use ffenc::analyze::{self, ScanResult};
 use ffenc::report::{Tone, VideoReport};
 use ffenc::settings::Settings;
@@ -127,14 +127,15 @@ impl Mode for ReportMode {
                 self.scan_result = Some(r);
             }
         }
-        section(ui, "Video");
-        egui::Grid::new("vr_in").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            Slot::video("input", "Video file", &cx.settings.input_folder).show(ui, &mut self.st.input, |_| {});
-        });
+        let probe = &self.probe;
+        DropFile::video("input", "Video")
+            .hint("The report appears as soon as the file is read. Nothing is changed or written.")
+            .start_dir(&cx.settings.input_folder)
+            .show(ui, &mut self.st.input, |ui| probe.status_ui(ui, describe_video));
 
         let input = self.st.input.trim().to_string();
         if input.is_empty() {
-            hint(ui, "Drop a video here or use Browse…. The report appears as soon as the file is read. Nothing is changed or written.");
+            hint(ui, "Drop a video here or use Choose file…. The report appears as soon as the file is read. Nothing is changed or written.");
             if cx.ffprobe.is_none() {
                 warn(ui, "FFprobe not found – set the FFmpeg folder first.");
             }
