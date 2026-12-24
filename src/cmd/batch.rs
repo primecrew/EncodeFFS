@@ -41,7 +41,7 @@ pub struct BatchSettings {
     pub container: String,
     pub suffix: String,
     pub trim_start: f64,
-    pub trim_end: f64,
+    pub trim_length: f64,
     pub passthrough: Passthrough,
     /// None = deinterlace the files ffprobe reports as interlaced and no others (the default);
     /// Some(true / false) = the box was ticked / unticked on purpose and applies to every file.
@@ -71,7 +71,7 @@ impl Default for BatchSettings {
             container: "mp4".into(),
             suffix: "_encoded".into(),
             trim_start: 0.0,
-            trim_end: 0.0,
+            trim_length: 0.0,
             passthrough: Passthrough::None,
             deinterlace_choice: None,
             deinterlace: None,
@@ -127,7 +127,7 @@ pub fn plan(inputs: &[BatchInput], s: &BatchSettings, out_dir: &Path) -> Result<
             return Err(format!("Output would overwrite the input: {}. Use a suffix or another output folder.", output.display()));
         }
         let chapters = if s.auto_chapters_if_none && !inp.has_chapters {
-            super::chapters::chapter_input(inp.duration_s - s.trim_start - s.trim_end, super::chapters::ChapterMode::Auto, s.chapter_interval_min * 60.0, &[])
+            super::chapters::chapter_input(super::reencode::trimmed_output_duration(inp.duration_s, s.trim_start, s.trim_length), super::chapters::ChapterMode::Auto, s.chapter_interval_min * 60.0, &[])
                 .map_err(|e| format!("{}: {e}", inp.path.display()))?
         } else {
             None
@@ -146,7 +146,7 @@ pub fn plan(inputs: &[BatchInput], s: &BatchSettings, out_dir: &Path) -> Result<
             output: output.clone(),
             duration_s: inp.duration_s,
             trim_start: s.trim_start,
-            trim_end: s.trim_end,
+            trim_length: s.trim_length,
             passthrough: s.passthrough,
             video: s.video.clone(),
             audio: s.audio.clone(),
@@ -198,17 +198,32 @@ mod tests {
 
     #[test]
     fn mkv_container_and_trim() {
-        let s = BatchSettings { container: "mkv".into(), trim_start: 2.0, trim_end: 3.0, ..Default::default() };
+        let s = BatchSettings { container: "mkv".into(), trim_start: 2.0, trim_length: 3.0, ..Default::default() };
         let jobs = plan(&inputs(), &s, Path::new("/out")).unwrap();
         assert_eq!(jobs[0].output, PathBuf::from("/out/a_encoded.mkv"));
-        assert_eq!(jobs[1].out_duration, 25.0);
-        assert!(jobs[1].cmd.args.windows(2).any(|w| w == ["-t", "25"]));
+        // Trim 1 = 2 s, Trim 2 = 3 s: each file keeps 3 s starting at 2 s
+        assert_eq!(jobs[0].out_duration, 3.0);
+        assert_eq!(jobs[1].out_duration, 3.0);
+        assert!(jobs[1].cmd.args.windows(2).any(|w| w == ["-ss", "2"]));
+        assert!(jobs[1].cmd.args.windows(2).any(|w| w == ["-t", "3"]));
     }
 
     #[test]
-    fn trim_exceeding_any_file_fails() {
-        let s = BatchSettings { trim_start: 20.0, trim_end: 15.0, ..Default::default() };
-        assert!(plan(&inputs(), &s, Path::new("/out")).is_err());
+    fn trim_start_at_or_past_the_end_of_any_file_fails() {
+        let s = BatchSettings { trim_start: 30.0, trim_length: 0.0, ..Default::default() };
+        assert!(plan(&inputs(), &s, Path::new("/out")).is_err(), "b c.avi is 30 s long");
+    }
+
+    #[test]
+    fn length_past_the_end_of_a_shorter_file_warns_and_stops_at_its_end() {
+        // 60 s and 30 s files; keep 15 s from 20 s: the shorter file only has 10 s left
+        let s = BatchSettings { trim_start: 20.0, trim_length: 15.0, ..Default::default() };
+        let jobs = plan(&inputs(), &s, Path::new("/out")).unwrap();
+        assert_eq!(jobs[0].out_duration, 15.0);
+        assert!(!jobs[0].cmd.warnings.iter().any(|w| w.contains("runs past the end")));
+        assert_eq!(jobs[1].out_duration, 10.0);
+        assert!(jobs[1].cmd.args.windows(2).any(|w| w == ["-t", "10"]));
+        assert!(jobs[1].cmd.warnings.iter().any(|w| w.contains("runs past the end")), "{:?}", jobs[1].cmd.warnings);
     }
 
     #[test]

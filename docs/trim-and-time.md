@@ -6,12 +6,15 @@
 
 Re-encode, Batch re-encode and Custom pipeline have a **Trim** section.
 
-![The Trim section of Re-encode video: From Start is 15, From End is 30, and the line below reads New length: 9:15 (was 10:00).](images/trim-section.png)
+The Trim section of Re-encode video has **Trim 1 (Start)** and **Trim 2 (Length)**, with a line below that shows what is kept.
 
-- **From Start**: how much to cut off the beginning.
-- **From End**: how much to cut off the end. This is an amount to remove, not an end time. To keep a 10-minute video up to 9:30, enter `30`.
+- **Trim 1 (Start)**: where the output starts. `0` = the beginning of the video. For example, `5:00` skips the first 5 minutes.
+- **Trim 2 (Length)**: how long to keep after Trim 1. `0` = keep to the end of the video. For example, Trim 1 = `5:00` and Trim 2 = `10:00` keeps 5:00 to 15:00.
 - Leave both at `0` to keep the whole video.
-- In Re-encode, where the length of the source is known, **New length** shows the result, for example "New length: 9:15 (was 10:00)".
+- Where the length of the source is known, a line shows what is kept, for example "Keeps 5:00 to 15:00 (length 10:00 of 1:30:00)". With Trim 2 at `0`, it reads "Keeps 5:00 to end (length …)".
+- If Trim 2 asks for more than is left, the output stops at the end of the video and a warning says so. The job still runs.
+- If Trim 1 is at or past the end of the video, a warning and a pop-up say so.
+- Older saved presets and drafts that used the old **From End** box (how much to cut off the end) still load. That old value is not turned into a length, so Trim 2 starts at `0` (keep to the end). Check Trim 2 if an old preset cut time off the end.
 
 The [Frameserver](frameserver.md) preset trims in frames instead.
 

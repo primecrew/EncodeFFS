@@ -327,7 +327,7 @@ impl Mode for BatchMode {
             });
             ui.end_row();
             crate::ui::common::batch_suffix_row(ui, &mut bs.suffix, None, None);
-            let _ = crate::ui::common::trim_rows(ui, ("m7_ts", "m7_te"), &mut bs.trim_start, &mut bs.trim_end, None);
+            let _ = crate::ui::common::trim_rows(ui, ("m7_ts", "m7_te"), &mut bs.trim_start, &mut bs.trim_length, None);
             passthrough_ui(ui, "m7_pt", &mut bs.passthrough);
             crate::ui::common::row_label_tip(ui, "Chapters", option_tips::CHAPTERS_BATCH);
             ui.vertical(|ui| {
@@ -445,7 +445,7 @@ impl Mode for BatchMode {
     fn load(&mut self, v: &serde_json::Value, s: &Settings) {
         let bs = BatchSettings {
             trim_start: s.trim_start,
-            trim_end: s.trim_end,
+            trim_length: s.trim_length,
             video: default_video(s),
             audio: default_audio(s),
             ..Default::default()
@@ -625,5 +625,19 @@ mod drop_list_tests {
         m.files_changed();
         assert!(m.st.in_dir.is_empty(), "Clear forgets the folder");
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod trim_length_tests {
+    use super::*;
+
+    #[test]
+    fn old_saved_trim_end_loads_and_is_not_turned_into_a_length() {
+        let mut m = BatchMode::default();
+        m.load(&serde_json::json!({"bs": {"trim_start": 3.0, "trim_end": 12.0, "container": "mkv"}}), &Settings::default());
+        assert_eq!(m.st.bs.trim_start, 3.0);
+        assert_eq!(m.st.bs.trim_length, 0.0);
+        assert_eq!(m.st.bs.container, "mkv");
     }
 }

@@ -20,7 +20,7 @@ fn params(input: &Path, output: &Path, video: VideoEncode, audio: AudioEncode) -
         output: output.into(),
         duration_s: 1.0,
         trim_start: 0.0,
-        trim_end: 0.0,
+        trim_length: 0.0,
         passthrough: Passthrough::None,
         video,
         audio,

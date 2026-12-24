@@ -689,38 +689,49 @@ pub fn seed_time_text(ui: &Ui, id: &str, text: &str, v: f64) {
 }
 
 /// Trim rows for a 2-column grid: a bold "Trim" heading with a short explanation, then
-/// "From Start [box]" and "From End [box]". With the source length known, a "New length" row too,
-/// and a pop-up when the trim would remove the whole video. `ids` are the two boxes' ids.
-pub fn trim_rows(ui: &mut Ui, ids: (&str, &str), start: &mut f64, end: &mut f64, length: Option<f64>) -> (egui::Response, egui::Response) {
+/// "Trim 1 (Start) [box]" and "Trim 2 (Length) [box]". `start` is Trim 1 (where the output
+/// starts, 0 = beginning) and `trim_len` is Trim 2 (how long to keep after Trim 1, 0 = to the
+/// end). With the source length known, a summary line shows what is kept, and a pop-up when
+/// Trim 1 is at or past the end. `ids` are the two boxes' ids.
+pub fn trim_rows(ui: &mut Ui, ids: (&str, &str), start: &mut f64, trim_len: &mut f64, length: Option<f64>) -> (egui::Response, egui::Response) {
     use ffenc::timeparse::clock;
     let big = ui.text_style_height(&egui::TextStyle::Body) * 1.15;
     hover_tip(row_label(ui, RichText::new("Trim").size(big).strong().color(ui.visuals().strong_text_color())), crate::ui::option_tips::TRIM);
-    ui.add(egui::Label::new(RichText::new("Cut time off the start and end (seconds, mm:ss or hh:mm:ss)").color(ui.visuals().strong_text_color())).wrap());
+    ui.add(egui::Label::new(RichText::new("Pick where to start and how long to keep (seconds, mm:ss or hh:mm:ss)").color(ui.visuals().strong_text_color())).wrap());
     ui.end_row();
-    row_label(ui, "From Start");
-    let a = time_field(ui, ids.0, "Trim from start", start, 0.0..=1.0e7);
+    row_label(ui, "Trim 1 (Start)");
+    // same cell layout as the grid (left to right), so the box keeps its widget id
+    let a = time_field(ui, ids.0, "Trim 1 (start)", start, 0.0..=1.0e7);
+    hint(ui, "0 = beginning of video");
     ui.end_row();
-    row_label(ui, "From End");
-    let b = time_field(ui, ids.1, "Trim from end", end, 0.0..=1.0e7);
+    row_label(ui, "Trim 2 (Length)");
+    let b = time_field(ui, ids.1, "Trim 2 (length after start)", trim_len, 0.0..=1.0e7);
+    hint(ui, "0 = keep to the end");
     ui.end_row();
     if let Some(d) = length {
-        let out = d - *start - *end;
         row_label(ui, "");
-        if out > 0.0 {
-            ui.label(RichText::new(format!("New length: {} (was {})", clock(out), clock(d))).strong());
-        } else {
-            warn(ui, format!("This trim removes the whole video (it is {} long).", clock(d)));
+        if *start >= d {
+            ui.label(RichText::new(format!("⚠ Trim 1 is at or past the end of the video (it is {} long).", clock(d))).color(crate::ui::theme::c().err));
             if a.lost_focus() || b.lost_focus() {
                 time_popup(
                     ui.ctx(),
                     format!(
-                        "This trim removes the whole video.\n\nThe video is {} long, but From Start ({}) plus From End ({}) is {}. Make them add up to less than the video's length.",
+                        "Trim 1 is at or past the end of the video, so nothing would be kept.
+
+The video is {} long, but Trim 1 (Start) is {}. Pick a start before the end of the video.",
                         clock(d),
-                        clock(*start),
-                        clock(*end),
-                        clock(*start + *end)
+                        clock(*start)
                     ),
                 );
+            }
+        } else {
+            let out = ffenc::cmd::reencode::trimmed_output_duration(d, *start, *trim_len);
+            if ffenc::cmd::reencode::trim_past_end(d, *start, *trim_len) {
+                warn(ui, format!("Keeps {} to end ({}; shorter than the requested {})", clock(*start), clock(out), clock(*trim_len)));
+            } else if *trim_len > 0.0 {
+                ui.label(RichText::new(format!("Keeps {} to {} (length {} of {})", clock(*start), clock(*start + out), clock(out), clock(d))).strong());
+            } else {
+                ui.label(RichText::new(format!("Keeps {} to end (length {} of {})", clock(*start), clock(out), clock(d))).strong());
             }
         }
         ui.end_row();
@@ -1839,7 +1850,7 @@ pub fn choose_size_menu(ui: &mut egui::Ui, scale: &mut f32) -> egui::Response {
 mod time_field_tests {
     use super::*;
 
-    /// Frames with the trim rows: From Start seeded with `text` and focused in frame 0, Enter in
+    /// Frames with the trim rows: Trim 1 (Start) seeded with `text` and focused in frame 0, Enter in
     /// frame 1. Returns start, end, and whether the pop-up is up after each frame.
     fn enter(text: &str, start: f64, end: f64, length: Option<f64>) -> (f64, f64, Vec<bool>) {
         let ctx = egui::Context::default();
@@ -1888,10 +1899,14 @@ mod time_field_tests {
     }
 
     #[test]
-    fn trim_removing_the_whole_video_pops_up() {
-        let (a, b, popup) = enter("1:00", 0.0, 30.0, Some(80.0));
-        assert_eq!((a, b), (60.0, 30.0), "warn, don't block: the values are kept");
+    fn trim_start_at_or_past_the_end_pops_up() {
+        let (a, b, popup) = enter("1:20", 0.0, 30.0, Some(80.0));
+        assert_eq!((a, b), (80.0, 30.0), "warn, don't block: the values are kept");
         assert!(popup[1]);
+        // a length longer than what is left only warns in the summary line, no pop-up
+        let (a, b, popup) = enter("1:00", 0.0, 30.0, Some(80.0));
+        assert_eq!((a, b), (60.0, 30.0));
+        assert!(popup.iter().all(|p| !p));
         let (_, _, popup) = enter("40", 0.0, 30.0, Some(80.0));
         assert!(popup.iter().all(|p| !p));
     }

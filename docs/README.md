@@ -13,7 +13,7 @@ Encode FFS is a Windows front end for FFmpeg from PrimeCrew Software. You pick a
 5. [Frameserver](frameserver.md): encode straight from your editor with DebugMode FrameServer and AviSynth+ ([installing them](frameserver.md#installing-the-frameserving-tools))
 6. [Create Slideshow](slideshow.md): turn still images into a video
 7. [Custom pipeline and custom batches](custom-batch.md): build your own job, for one file or a whole folder
-8. [Trim and time formats](trim-and-time.md): cutting the start and end, and how to type times
+8. [Trim and time formats](trim-and-time.md): picking where to start and how long to keep, and how to type times
 9. [Presets](presets.md): Default Presets and their folders, User Presets, favourites, import and export
 10. [Settings](settings.md): folders, FFmpeg, the app-managed copy, GPU encoding, appearance
 11. [Job history](history.md): what ran, how long it took and the command that was used

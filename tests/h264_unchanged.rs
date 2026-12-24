@@ -15,7 +15,7 @@ fn re(out: &str) -> ReencodeParams {
         output: out.into(),
         duration_s: 100.0,
         trim_start: 0.0,
-        trim_end: 0.0,
+        trim_length: 0.0,
         passthrough: Passthrough::None,
         video: VideoEncode::default(),
         audio: AudioEncode::default(),
@@ -36,7 +36,8 @@ fn cases() -> Vec<(&'static str, String)> {
     v.push(("reencode_default_mkv", j(&reencode::build(&re("/out/a.mkv")).unwrap().args)));
     let mut p = re("/out/a.mp4");
     p.trim_start = 3.0;
-    p.trim_end = 2.0;
+    // Trim 2 is a length to keep: 95 s is the same clip as the old "cut 2 s off the end" (100 - 3 - 2).
+    p.trim_length = 95.0;
     p.video = VideoEncode { crf: 19, preset: "veryslow".into(), tune: Some("grain".into()), ..Default::default() };
     p.audio.bitrate_k = 320;
     p.audio.gain_db = 3.0;

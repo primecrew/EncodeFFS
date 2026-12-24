@@ -118,12 +118,12 @@ impl Live {
                     "video": { "codec": "Av1", "crf": 35 }
                 })
             } else if kind.starts_with("trim-") {
-                // 1:30:00 source, 2:15 cut from the start and 3:00 from the end
+                // 1:30:00 source, start at 2:15 and keep 3:00 after that
                 serde_json::json!({
                     "input": video.to_string_lossy(),
                     "out_dir": video.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
                     "trim_start": 135.0,
-                    "trim_end": 180.0
+                    "trim_length": 180.0
                 })
             } else {
                 serde_json::json!({
@@ -173,7 +173,7 @@ impl Live {
             });
         });
         if kind == "trim-popup" {
-            // the pop-up the From Start box raises when "1:75" is typed and Enter is pressed
+            // the pop-up the Trim 1 (Start) box raises when "1:75" is typed and Enter is pressed
             let e = ffenc::timeparse::parse_time("1:75").unwrap_err();
             common::time_popup(ctx, format!("{e}\n\nThe box goes back to 2:15."));
         }

@@ -1447,7 +1447,7 @@ mod tests {
         let mut pu = ui_with(presets::factory_all());
         assert!(pu.is_builtin(0));
         set(pu.editor(0, &s), "input", json!("/v/a.mkv"), &s);
-        set(pu.editor(0, &s), "trim_end", json!(9.0), &s);
+        set(pu.editor(0, &s), "trim_length", json!(9.0), &s);
         // Ctrl+S / Save on a built-in opens "Save as new preset" with a free name
         assert!(!pu.save_or_prompt(&s));
         let Some(Dialog::SaveAs { name }) = &pu.dialog else { panic!("no save-as prompt") };
@@ -1455,7 +1455,7 @@ mod tests {
         pu.apply(Action::SaveAs { name: name.clone() }, &cx).unwrap();
         pu.dialog = None;
         assert_eq!(pu.cur().name, "Re-encode video (copy)");
-        assert!(!pu.cur().is_builtin() && pu.cur().values["trim_end"] == json!(9.0));
+        assert!(!pu.cur().is_builtin() && pu.cur().values["trim_length"] == json!(9.0));
         assert!(pu.list[0].values.is_null() && !pu.modified("builtin-reencode"), "built-in untouched and reverted");
         // name collision: the next suggestion is unique
         assert_eq!(pu.suggest_name(0), "Re-encode video (copy) (2)");
@@ -1470,7 +1470,7 @@ mod tests {
         assert!(!shown("").contains(&mix) && !shown("mix").contains(&mix));
         assert_eq!(pu.hidden_count(), 1);
         // restore: visible again, unsaved built-in edits dropped
-        set(pu.editor(0, &s), "trim_end", json!(5.0), &s);
+        set(pu.editor(0, &s), "trim_length", json!(5.0), &s);
         pu.apply(Action::RestoreBuiltins, &cx).unwrap();
         assert_eq!(pu.hidden_count(), 0);
         assert!(!pu.modified("builtin-reencode"));
@@ -1545,7 +1545,7 @@ mod tests {
         let mut s = Settings { output_folder: "/settings/out".into(), ..Settings::default() };
         // drafts from the previous launch hold an output folder (slideshow is folder-based and kept folders)
         for p in &list {
-            s.drafts.insert(p.id.clone(), json!({"out_dir": "/last/used", "trim_end": 2.0}));
+            s.drafts.insert(p.id.clone(), json!({"out_dir": "/last/used", "trim_length": 2.0}));
         }
         let mut pu = ui_with(list.clone());
         for i in 0..list.len() {
@@ -1597,16 +1597,16 @@ mod tests {
         let _ = pu.editor(1, &s0); // opened, untouched
         // 1.1: an input file alone is not kept for the next launch
         assert!(pu.drafts().is_empty(), "{:?}", pu.drafts());
-        set(pu.editor(0, &s0), "trim_end", json!(4.0), &s0);
+        set(pu.editor(0, &s0), "trim_length", json!(4.0), &s0);
         let d = pu.drafts();
-        assert_eq!(d["builtin-reencode"]["trim_end"], json!(4.0));
+        assert_eq!(d["builtin-reencode"]["trim_length"], json!(4.0));
         assert!(d["builtin-reencode"].get("input").is_none(), "input file not persisted");
         // next start: option edits restored (still shown as modified), input box blank
         let s1 = Settings { drafts: d, ..Settings::default() };
         let mut pu2 = ui_with(presets::factory_all());
         let e = pu2.editor(0, &s1);
         assert_eq!(e.mode.save()["input"], json!(""));
-        assert_eq!(e.mode.save()["trim_end"], json!(4.0));
+        assert_eq!(e.mode.save()["trim_length"], json!(4.0));
         assert!(e.modified());
     }
 
@@ -1700,16 +1700,16 @@ mod tests {
         // save as: edits move to the new preset, original reverts
         pu.current = 0;
         set(pu.editor(0, &s), "input", json!("/v/b.mkv"), &s);
-        set(pu.editor(0, &s), "trim_end", json!(9.0), &s);
+        set(pu.editor(0, &s), "trim_length", json!(9.0), &s);
         pu.apply(Action::SaveAs { name: "Trimmed".into() }, &cx).unwrap();
         assert_eq!(pu.cur().name, "Trimmed");
         assert_eq!(pu.current, 1);
-        assert_eq!(pu.cur().values["trim_end"], json!(9.0));
+        assert_eq!(pu.cur().values["trim_length"], json!(9.0));
         let id = pu.cur().id.clone();
         assert!(!pu.modified(&id));
         assert_eq!(pu.editor(1, &s).mode.save()["input"], json!("/v/b.mkv"));
         assert!(!pu.modified("builtin-reencode"));
-        assert_eq!(pu.editor(0, &s).mode.save()["trim_end"], json!(0.0));
+        assert_eq!(pu.editor(0, &s).mode.save()["trim_length"], json!(0.0));
         // rename rules
         assert!(pu.apply(Action::Rename { id: id.clone(), name: "  ".into() }, &cx).is_err());
         assert!(pu.apply(Action::Rename { id: id.clone(), name: "re-encode VIDEO".into() }, &cx).is_err());

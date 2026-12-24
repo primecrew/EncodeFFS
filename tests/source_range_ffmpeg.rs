@@ -54,7 +54,7 @@ fn encode(ffmpeg: &Path, ffprobe: &Path, src: &Path, out: &Path, choice: SourceR
         output: out.to_path_buf(),
         duration_s: 1.0,
         trim_start: 0.0,
-        trim_end: 0.0,
+        trim_length: 0.0,
         passthrough: Passthrough::None,
         video,
         audio: AudioEncode::default(),
