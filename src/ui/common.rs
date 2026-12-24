@@ -647,7 +647,8 @@ pub fn time_popup_ui(ctx: &egui::Context) {
 /// last good value.
 pub fn time_field(ui: &mut Ui, id: &str, name: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>) -> egui::Response {
     use ffenc::timeparse::{clock, field_text, parse_time};
-    let key = ui.id().with(("time_field", id));
+    // keyed by the box id alone, so a box keeps its typed text inside a horizontal row too
+    let key = egui::Id::new(("time_field", id));
     let fresh = |v: f64| TimeBuf { text: field_text(v), value: v, good: field_text(v) };
     let mut buf: TimeBuf = ui.ctx().data_mut(|d| d.get_temp(key)).unwrap_or_else(|| fresh(*v));
     if buf.value != *v {
@@ -682,7 +683,8 @@ pub fn time_field(ui: &mut Ui, id: &str, name: &str, v: &mut f64, range: std::op
 /// Put `text` in the time field `id` as if typed (tests); `v` is the field's current value.
 #[cfg(test)]
 pub fn seed_time_text(ui: &Ui, id: &str, text: &str, v: f64) {
-    let key = ui.id().with(("time_field", id));
+    // keyed by the box id alone, so a box keeps its typed text inside a horizontal row too
+    let key = egui::Id::new(("time_field", id));
     if ui.ctx().data(|d| d.get_temp::<TimeBuf>(key)).is_none() {
         ui.ctx().data_mut(|d| d.insert_temp(key, TimeBuf { text: text.into(), value: v, good: text.into() }));
     }
@@ -700,13 +702,20 @@ pub fn trim_rows(ui: &mut Ui, ids: (&str, &str), start: &mut f64, trim_len: &mut
     ui.add(egui::Label::new(RichText::new("Pick where to start and how long to keep (seconds, mm:ss or hh:mm:ss)").color(ui.visuals().strong_text_color())).wrap());
     ui.end_row();
     row_label(ui, "Trim 1 (Start)");
-    // same cell layout as the grid (left to right), so the box keeps its widget id
-    let a = time_field(ui, ids.0, "Trim 1 (start)", start, 0.0..=1.0e7);
-    hint(ui, "0 = beginning of video");
+    let mut a = None;
+    ui.horizontal_wrapped(|ui| {
+        a = Some(time_field(ui, ids.0, "Trim 1 (start)", start, 0.0..=1.0e7));
+        hint(ui, "0 = beginning of video");
+    });
+    let a = a.unwrap();
     ui.end_row();
     row_label(ui, "Trim 2 (Length)");
-    let b = time_field(ui, ids.1, "Trim 2 (length after start)", trim_len, 0.0..=1.0e7);
-    hint(ui, "0 = keep to the end");
+    let mut b = None;
+    ui.horizontal_wrapped(|ui| {
+        b = Some(time_field(ui, ids.1, "Trim 2 (length after start)", trim_len, 0.0..=1.0e7));
+        hint(ui, "0 = keep to the end");
+    });
+    let b = b.unwrap();
     ui.end_row();
     if let Some(d) = length {
         row_label(ui, "");
