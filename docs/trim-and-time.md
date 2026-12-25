@@ -6,15 +6,16 @@
 
 Re-encode, Batch re-encode and Custom pipeline have a **Trim** section.
 
-The Trim section of Re-encode video has **Trim 1 (Start)** and **Trim 2 (Length)**, with a line below that shows what is kept.
+The Trim section has **Start At** and **End At** side by side, with a **Length** line below that shows what is kept.
 
-- **Trim 1 (Start)**: where the output starts. `0` = the beginning of the video. For example, `5:00` skips the first 5 minutes.
-- **Trim 2 (Length)**: how long to keep after Trim 1. `0` = keep to the end of the video. For example, Trim 1 = `5:00` and Trim 2 = `10:00` keeps 5:00 to 15:00.
+- **Start At**: where the output starts, as a time on the video itself. `0` = the beginning of the video. For example, `5:00` skips the first 5 minutes.
+- **End At**: where the output stops, also as a time on the video itself. `0` = the end of the video. For example, Start At = `5:00` and End At = `15:00` keeps 5:00 to 15:00.
 - Leave both at `0` to keep the whole video.
-- Where the length of the source is known, a line shows what is kept, for example "Keeps 5:00 to 15:00 (length 10:00 of 1:30:00)". With Trim 2 at `0`, it reads "Keeps 5:00 to end (length …)".
-- If Trim 2 asks for more than is left, the output stops at the end of the video and a warning says so. The job still runs.
-- If Trim 1 is at or past the end of the video, a warning and a pop-up say so.
-- Older saved presets and drafts that used the old **From End** box (how much to cut off the end) still load. That old value is not turned into a length, so Trim 2 starts at `0` (keep to the end). Check Trim 2 if an old preset cut time off the end.
+- The **Length** line shows what is kept, for example "Length 10:00 (5:00 to 15:00 of 1:30:00)". With End At at `0`, it reads "Length 1:25:00 (5:00 to end of 1:30:00)". When the length of the video isn't known (no file yet, or Batch re-encode), it shows the times without the video length, for example "Length 10:00 (5:00 to 15:00)" or "5:00 to end of video".
+- If End At is past the end of the video, the output stops at the end and a warning says so. The job still runs.
+- If End At is not after Start At, a warning and a pop-up say so, for example "End At (0:05) must be after Start At (0:10). Leave End At at 0 to keep to the end." The job does not run until this is fixed.
+- If Start At is at or past the end of the video, a warning and a pop-up say so.
+- Older saved presets, drafts and Settings still load: those from before 1.5.9 used **From End** (how much to cut off the end), and 1.5.9 test builds used **Trim 2 (Length)** (how long to keep). Neither value is turned into an End At time, so End At starts at `0` (keep to the end). Start At keeps its old value. Check End At if an old preset cut time off the end or kept a set length.
 
 The [Frameserver](frameserver.md) preset trims in frames instead.
 

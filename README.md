@@ -330,7 +330,7 @@ Everything in the preset panel is a **preset**: a named, saved set of options fo
 ### Preset types
 | Type | What it does |
 |------|--------------|
-| Re-encode video | H.264 + AAC by default; optional HEVC / AV1 and AC3 or stream-copy audio. Trim 1 (Start) + Trim 2 (Length), duration override, resize (keeps aspect, even dims), Source range (the app reports what each file says: limited and untagged files are left as they are, and a full-range or RGB file waits for your choice of Convert to TV range, Keep full range or Keep TV range as is) + BT.709 tags, bwdif deinterlace (ticked only when the file is interlaced), gain + compressor (light/medium/strong/advanced…), chapters (off / every N min / manual list / both), passthrough video or audio, container (auto/mp4/mkv/mov), name suffix, Faststart (off for new jobs). Keeps all audio tracks with titles/languages, subtitles, attachments where the container allows. |
+| Re-encode video | H.264 + AAC by default; optional HEVC / AV1 and AC3 or stream-copy audio. Trim with Start At + End At, duration override, resize (keeps aspect, even dims), Source range (the app reports what each file says: limited and untagged files are left as they are, and a full-range or RGB file waits for your choice of Convert to TV range, Keep full range or Keep TV range as is) + BT.709 tags, bwdif deinterlace (ticked only when the file is interlaced), gain + compressor (light/medium/strong/advanced…), chapters (off / every N min / manual list / both), passthrough video or audio, container (auto/mp4/mkv/mov), name suffix, Faststart (off for new jobs). Keeps all audio tracks with titles/languages, subtitles, attachments where the container allows. |
 | MP4 from still image | Image + audio → H.264 MP4 by default (tune stillimage, RGB→BT.709 limited); optional HEVC / AV1 / AC3. Length = audio (`-shortest`) or fixed seconds. |
 | Add or Replace Audio Track | Video copied. **Keep the original audio tracks** (default: the new audio is added as another AAC track after them, named “Additional audio” unless you set a **Track name**) or **Replace them** (the new audio is the only track). Any common audio file (WAV listed first: WAV, MP3, FLAC, M4A, AAC, OGG, Opus, MKA, AC3, WMA), always encoded to AAC, with bitrate and **Advanced audio** (gain, compressor, loudness, limiter; only the new track). Warns when the audio is more than ~1 s longer or shorter than the video, and notes that a lossy file is encoded again. Faststart for MP4. Replaces the old Add Additional Audio Track and Replace primary audio presets; saved presets from them are converted once. |
 | Extract audio to WAV | PCM s16le, stereo, at the chosen track’s sample rate (fallback 48000). One video or several: drop or add any mix of videos or a folder, and each video's audio is saved as its own WAV (`<name>_audio.wav`) next to it or in the output folder. Files with several audio tracks warn and let you extract the default track, a specific track, or each track to its own WAV (`<name> - Track 2 - Mic.wav`). In a group, a specific track takes the same track number from every video; a video without that track gives its default track instead, with a warning. |
@@ -553,10 +553,10 @@ frame rate when that box is empty.)
 Every box that takes a time (trim, duration override, still image duration, slideshow times, the
 Settings defaults) accepts plain seconds or **mm:ss** / **hh:mm:ss**: `84.5` = 84.5 seconds, `12:30` = 12 min 30 s,
 `1:05.5`, `1:02:03`, `1:02:03.25`. A whole number on its own is seconds. FFmpeg gets plain seconds.
-- **Trim** is a heading with **Trim 1 (Start)** and **Trim 2 (Length)** boxes below it. Trim 1 is where the
-  output starts (0 = the beginning), and Trim 2 is how long to keep after Trim 1 (0 = to the end). For example,
-  Trim 1 = 5:00 and Trim 2 = 10:00 keeps 5:00 to 15:00. Where the source length is known, a line shows what is
-  kept, e.g. "Keeps 5:00 to 15:00 (length 10:00 of 1:30:00)".
+- **Trim** has **Start At** and **End At** boxes side by side. Both are times on the video itself: Start At is
+  where the output starts (0 = the beginning), and End At is where it stops (0 = the end). For example,
+  Start At = 5:00 and End At = 15:00 keeps 5:00 to 15:00. A **Length** line below shows what is kept,
+  e.g. "Length 10:00 (5:00 to 15:00 of 1:30:00)".
 - An invalid entry (letters, a negative value, minutes or seconds of 60 or more in the colon forms, too
   many colons) brings up a pop-up when you leave the box or press Enter, and the box goes back to its last
   good value. A trim that removes the whole video gets the same pop-up.

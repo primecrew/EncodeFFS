@@ -222,7 +222,7 @@ impl Mode for WatermarkMode {
                 output: output.clone(),
                 duration_s: v.duration_s,
                 trim_start: 0.0,
-                trim_length: 0.0,
+                trim_end_at: 0.0,
                 passthrough: Passthrough::None,
                 video: st.video.clone(),
                 audio,

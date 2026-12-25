@@ -99,10 +99,10 @@ pub struct CustomParams {
     pub output: PathBuf,
     /// Input duration (needed for chapters).
     pub duration_s: Option<f64>,
-    /// Trim 1 (Start): where the output starts, in seconds (0 = beginning).
+    /// Start At: where the output starts, in seconds (0 = beginning).
     pub trim_start: f64,
-    /// Trim 2 (Length): how long to keep after Trim 1, in seconds (0 = keep to the end).
-    pub trim_length: f64,
+    /// End At: where the output stops, as a time on the source (0 = the end).
+    pub trim_end_at: f64,
     pub video: VideoAction,
     pub video_encode: VideoEncode,
     pub resize: Option<ResizeSize>,
@@ -138,9 +138,9 @@ pub struct CustomParams {
 impl CustomParams {
     pub fn output_duration(&self) -> Option<f64> {
         match self.duration_s {
-            Some(d) => Some(super::reencode::trimmed_output_duration(d, self.trim_start, self.trim_length)),
-            // unknown length: a Trim 2 length still limits the output; otherwise it runs to the end
-            None => (self.trim_length > 0.0).then_some(self.trim_length),
+            Some(d) => Some(super::reencode::trimmed_output_duration(d, self.trim_start, self.trim_end_at)),
+            // unknown length: an End At still limits the output; otherwise it runs to the end
+            None => (self.trim_end_at > 0.0).then(|| (self.trim_end_at - self.trim_start).max(0.0)),
         }
     }
 }
@@ -196,18 +196,21 @@ pub fn mix_graph(n: usize, chain: Option<&str>) -> String {
 pub fn build(pr: &CustomParams) -> Result<BuiltCommand, String> {
     let mut warnings = vec![];
     let mut side_files = vec![];
-    if pr.trim_start < 0.0 || pr.trim_length < 0.0 {
+    if pr.trim_start < 0.0 || pr.trim_end_at < 0.0 {
         return Err("Negative trim values".into());
+    }
+    if super::reencode::trim_end_not_after_start(pr.trim_start, pr.trim_end_at) {
+        return Err(super::reencode::trim_end_not_after_start_error(pr.trim_start, pr.trim_end_at));
     }
     if let Some(d) = pr.duration_s {
         if d <= 0.0 {
             return Err(format!("Invalid duration: {d} seconds"));
         }
         if pr.trim_start >= d {
-            return Err(format!("Trim 1 (Start) ({}) is at or past the end of the input ({})", fmt_num(pr.trim_start), fmt_num(d)));
+            return Err(format!("Start At ({}) is at or past the end of the input ({})", fmt_num(pr.trim_start), fmt_num(d)));
         }
-        if super::reencode::trim_past_end(d, pr.trim_start, pr.trim_length) {
-            warnings.push(super::reencode::trim_past_end_warning(d, pr.trim_start, pr.trim_length));
+        if super::reencode::trim_past_end(d, pr.trim_start, pr.trim_end_at) {
+            warnings.push(super::reencode::trim_past_end_warning(d, pr.trim_start, pr.trim_end_at));
         }
     } else if pr.chapters.is_some() {
         return Err("The input duration is unknown, so chapters can't be used.".into());
@@ -235,7 +238,8 @@ pub fn build(pr: &CustomParams) -> Result<BuiltCommand, String> {
         warnings.push("The input has no audio stream.".into());
     }
 
-    let trimmed = pr.trim_start > 0.0 || pr.trim_length > 0.0;
+    // -t only when End At is set (End At 0 = run to the end of the video)
+    let trimmed = pr.trim_end_at > 0.0;
     let ss = |a: &mut Vec<String>| {
         if pr.trim_start > 0.0 {
             a.push_all(["-ss".to_string(), fmt_num(pr.trim_start)]);
@@ -457,7 +461,7 @@ pub struct CustomOptions {
     pub container: String,
     pub suffix: String,
     pub trim_start: f64,
-    pub trim_length: f64,
+    pub trim_end_at: f64,
     pub video: VideoAction,
     pub video_encode: VideoEncode,
     pub resize: bool,
@@ -494,7 +498,7 @@ impl Default for CustomOptions {
             container: "mp4".into(),
             suffix: "_custom".into(),
             trim_start: 0.0,
-            trim_length: 0.0,
+            trim_end_at: 0.0,
             video: VideoAction::X264,
             video_encode: VideoEncode::default(),
             resize: false,
@@ -571,7 +575,7 @@ impl CustomOptions {
         let mode = self.effective_chapter_mode(info.has_chapters());
         let chapters = if mode != ChapterMode::Off {
             let d = duration_s.ok_or("The input duration is unknown, so chapters can't be generated.")?;
-            chapters::chapter_input(super::reencode::trimmed_output_duration(d, self.trim_start, self.trim_length), mode, self.chapter_interval_min * 60.0, &self.manual)?
+            chapters::chapter_input(super::reencode::trimmed_output_duration(d, self.trim_start, self.trim_end_at), mode, self.chapter_interval_min * 60.0, &self.manual)?
         } else {
             None
         };
@@ -583,7 +587,7 @@ impl CustomOptions {
             output: output.to_path_buf(),
             duration_s,
             trim_start: self.trim_start,
-            trim_length: self.trim_length,
+            trim_end_at: self.trim_end_at,
             video: self.video,
             video_encode: self.video_encode.clone(),
             resize,
@@ -646,7 +650,7 @@ mod tests {
         pr.video = VideoAction::Copy;
         pr.audio = AudioAction::Copy;
         pr.trim_start = 10.0;
-        pr.trim_length = 5.5;
+        pr.trim_end_at = 15.5;
         pr.input_args = s(&["-hwaccel", "auto"]);
         pr.output_args = s(&["-metadata", "comment=hi there"]);
         pr.subtitle_streams = vec![StreamRef { index: 3, codec: "subrip".into() }];
@@ -704,7 +708,7 @@ mod tests {
         pr.trim_start = 2.0;
         let c = build(&pr).unwrap();
         let j = c.args.join(" ");
-        assert!(j.starts_with("-y -ss 2 -i /in/a b.mkv -ss 2 -i /a/voice.wav -t 98 -map 0:V? -c:v copy -map 1:a:0 -c:a aac -b:a 192k -filter:a volume=3dB"), "{j}");
+        assert!(j.starts_with("-y -ss 2 -i /in/a b.mkv -ss 2 -i /a/voice.wav -map 0:V? -c:v copy -map 1:a:0 -c:a aac -b:a 192k -filter:a volume=3dB"), "{j}");
         assert!(c.warnings.iter().any(|w| w == "The video has 2 audio tracks; all of them are replaced by the new audio."), "{:?}", c.warnings);
 
         pr.audio = AudioAction::AddTrack;
@@ -766,23 +770,29 @@ mod tests {
         assert!(!j.contains("0:V"));
         let mut pr = base();
         pr.trim_start = 100.0;
-        pr.trim_length = 40.0;
-        assert!(build(&pr).is_err(), "Trim 1 at the end");
-        // a length that runs past the end warns and stops at the end
+        pr.trim_end_at = 40.0;
+        assert!(build(&pr).is_err(), "Start At at the end");
+        // an End At past the end warns and stops at the end
         let mut pr = base();
         pr.trim_start = 60.0;
-        pr.trim_length = 50.0;
+        pr.trim_end_at = 150.0;
         let c = build(&pr).unwrap();
         assert!(c.args.windows(2).any(|w| w == ["-t", "40"]), "{:?}", c.args);
-        assert!(c.warnings.iter().any(|w| w.contains("runs past the end")), "{:?}", c.warnings);
+        assert!(c.warnings.iter().any(|w| w.contains("past the end")), "{:?}", c.warnings);
         pr.duration_s = None;
         pr.trim_start = 1.0;
-        pr.trim_length = 0.0;
+        pr.trim_end_at = 0.0;
         let c = build(&pr).unwrap();
         assert!(!c.args.iter().any(|a| a == "-t"), "trim start works without a duration");
-        pr.trim_length = 1.0;
+        pr.trim_end_at = 4.0;
         let c = build(&pr).unwrap();
-        assert!(c.args.windows(2).any(|w| w == ["-t", "1"]), "a length needs no duration: {:?}", c.args);
+        assert!(c.args.windows(2).any(|w| w == ["-t", "3"]), "an End At needs no duration: {:?}", c.args);
+        // End At not after Start At is refused even when the duration is unknown
+        pr.trim_end_at = 1.0;
+        assert!(build(&pr).unwrap_err().contains("must be after Start At"));
+        pr.duration_s = Some(100.0);
+        pr.trim_end_at = 0.5;
+        assert!(build(&pr).is_err());
     }
 
     #[test]

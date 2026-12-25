@@ -4,6 +4,14 @@ User-facing history for **Encode FFS** (stable edition, `master`, `Encode FFS.ex
 
 Create Slideshow is part of this stable build (the old **Slideshow** branch is archived as `archive/slideshow`). The **Codecs** edition (optional HEVC / AV1 video and AC3 audio, H.264 + AAC remaining the default) is now also merged into this stable app. The `codecs` branch is kept for history and is tagged `archive/codecs`. The retired **Experimental UI** branch (`ui-experimental`) remains separate.
 
+## 1.5.10 (unreleased, trim-start-length test branch)
+
+- **Trim: Start At and End At, side by side.** In Re-encode video (and the Archive presets), Batch re-encode folder, Custom pipeline and the Settings defaults, **Trim** (now at the normal text size) has **Start At** and **End At** next to each other on one row. Both are times on the video itself: Start At is where the output starts (`0` = the beginning), and End At is where it stops (`0` = the end). For example, Start At = `5:00` and End At = `15:00` keeps 5:00 to 15:00. A small grey note says "0 = start / end of video".
+- A **Length** line under the boxes shows what is kept, for example "Length 0:10 (0:05 to 0:15 of 1:00)", "Length 0:55 (0:05 to end of 1:00)" or "Length 1:00 (full video)". When the video length isn't known (no file yet, or Batch re-encode), it shows the times only, for example "Length 0:10 (0:05 to 0:15)" or "0:05 to end of video".
+- If End At is not after Start At, a warning and a pop-up say "End At (…) must be after Start At (…). Leave End At at 0 to keep to the end." and the job does not run. This also applies when the video length isn't known, including Batch re-encode. If Start At is at or past the end of the video, a warning and a pop-up say so. If End At is past the end of the video, the output stops at the end and a warning says so (the job still runs).
+- Older saved presets, drafts and Settings still load: those from before 1.5.9 with the old **From End** value, and 1.5.9 test builds with **Trim 2 (Length)**. Neither value is turned into an End At time, so End At starts at `0` (keep to the end). Start At keeps its old value.
+- With no trim (both boxes at `0`), the output is exactly as before.
+
 ## 1.5.9 (unreleased, trim-start-length test branch)
 
 - **Trim: Trim 1 (Start) and Trim 2 (Length).** In Re-encode video (and the Archive presets), Batch re-encode folder, Custom pipeline and the Settings defaults, the **Trim** section now has **Trim 1 (Start)**, where the output starts (`0` = the beginning of the video), and **Trim 2 (Length)**, how long to keep after Trim 1 (`0` = keep to the end). For example, Trim 1 = `5:00` and Trim 2 = `10:00` keeps 5:00 to 15:00. This replaces the old **From Start** / **From End** boxes, where From End was how much to cut off the end.

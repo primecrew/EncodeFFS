@@ -75,7 +75,7 @@ fn thirty_to_five_keeps_duration_and_audio() {
             output: out.clone(),
             duration_s: 4.0,
             trim_start: 0.0,
-            trim_length: 0.0,
+            trim_end_at: 0.0,
             passthrough: Passthrough::None,
             video: VideoEncode { crf: 30, preset: "ultrafast".into(), output_fps: fps.into(), ..Default::default() },
             audio: AudioEncode::default(),

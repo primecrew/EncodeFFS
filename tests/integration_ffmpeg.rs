@@ -144,7 +144,7 @@ fn all_modes_end_to_end() {
     assert!(subinfo.has_attachments());
 
     // ---- Mode 1: full re-encode, trim, resize, range, gain+compressor, chapters, 2 audio tracks
-    // Trim 1 = 1 s, Trim 2 = 4.5 s kept (the same clip as the old "cut 0.5 s off the end")
+    // Start At 1 s, End At 5.5 s: keeps 4.5 s (the same clip as the old "cut 0.5 s off the end")
     let out_dur = 4.5;
     let ch = chapters::build_chapters(out_dur, ChapterMode::Both, 2.0, &[ManualChapter { time: "00:00:03".into(), title: "Boss = fight".into() }]).unwrap();
     let chf = d.join("chapters test.txt");
@@ -153,7 +153,7 @@ fn all_modes_end_to_end() {
         output: out.join("m1 full.mkv"),
         duration_s: two.duration().unwrap(),
         trim_start: 1.0,
-        trim_length: 4.5,
+        trim_end_at: 5.5,
         passthrough: Passthrough::None,
         video: VideoEncode { crf: 30, preset: "ultrafast".into(), tune: Some("film".into()), ..Default::default() },
         audio: AudioEncode { bitrate_k: 128, gain_db: 3.0, compressor: CompressorPreset::Medium, ..Default::default() },
@@ -192,7 +192,7 @@ fn all_modes_end_to_end() {
             output: out.join(format!("{name}.mp4")),
             duration_s: 6.0,
             trim_start: 0.0,
-            trim_length: 5.0,
+            trim_end_at: 5.0,
             passthrough: pt,
             video: VideoEncode { crf: 30, preset: "ultrafast".into(), tune: None, ..Default::default() },
             audio: AudioEncode { gain_db: -2.0, ..Default::default() },
@@ -217,7 +217,7 @@ fn all_modes_end_to_end() {
         output: out.join("deint.mkv"),
         duration_s: il.duration_s,
         trim_start: 0.0,
-        trim_length: 0.0,
+        trim_end_at: 0.0,
         passthrough: Passthrough::None,
         video: VideoEncode { crf: 30, preset: "ultrafast".into(), tune: None, ..Default::default() },
         audio: AudioEncode::default(),
@@ -445,7 +445,7 @@ fn all_modes_end_to_end() {
         output: out.join("cancel me.mp4"),
         duration_s: 6.0,
         trim_start: 0.0,
-        trim_length: 0.0,
+        trim_end_at: 0.0,
         passthrough: Passthrough::None,
         video: VideoEncode { crf: 18, preset: "veryslow".into(), tune: None, ..Default::default() },
         audio: AudioEncode::default(),

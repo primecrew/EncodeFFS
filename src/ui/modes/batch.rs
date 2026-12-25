@@ -327,7 +327,7 @@ impl Mode for BatchMode {
             });
             ui.end_row();
             crate::ui::common::batch_suffix_row(ui, &mut bs.suffix, None, None);
-            let _ = crate::ui::common::trim_rows(ui, ("m7_ts", "m7_te"), &mut bs.trim_start, &mut bs.trim_length, None);
+            let _ = crate::ui::common::trim_rows(ui, ("m7_ts", "m7_te"), &mut bs.trim_start, &mut bs.trim_end_at, None);
             passthrough_ui(ui, "m7_pt", &mut bs.passthrough);
             crate::ui::common::row_label_tip(ui, "Chapters", option_tips::CHAPTERS_BATCH);
             ui.vertical(|ui| {
@@ -445,7 +445,7 @@ impl Mode for BatchMode {
     fn load(&mut self, v: &serde_json::Value, s: &Settings) {
         let bs = BatchSettings {
             trim_start: s.trim_start,
-            trim_length: s.trim_length,
+            trim_end_at: s.trim_end_at,
             video: default_video(s),
             audio: default_audio(s),
             ..Default::default()
@@ -637,7 +637,16 @@ mod trim_length_tests {
         let mut m = BatchMode::default();
         m.load(&serde_json::json!({"bs": {"trim_start": 3.0, "trim_end": 12.0, "container": "mkv"}}), &Settings::default());
         assert_eq!(m.st.bs.trim_start, 3.0);
-        assert_eq!(m.st.bs.trim_length, 0.0);
+        assert_eq!(m.st.bs.trim_end_at, 0.0);
+        assert_eq!(m.st.bs.container, "mkv");
+    }
+
+    #[test]
+    fn saved_1_5_9_trim_length_loads_and_end_at_stays_zero() {
+        let mut m = BatchMode::default();
+        m.load(&serde_json::json!({"bs": {"trim_start": 3.0, "trim_length": 12.0, "container": "mkv"}}), &Settings::default());
+        assert_eq!(m.st.bs.trim_start, 3.0);
+        assert_eq!(m.st.bs.trim_end_at, 0.0);
         assert_eq!(m.st.bs.container, "mkv");
     }
 }

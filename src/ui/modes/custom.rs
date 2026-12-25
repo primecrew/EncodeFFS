@@ -255,7 +255,7 @@ impl Mode for CustomMode {
                 st.regen_name();
             }
             ui.end_row();
-            let _ = crate::ui::common::trim_rows(ui, ("cu_ts", "cu_te"), &mut st.o.trim_start, &mut st.o.trim_length, None);
+            let _ = crate::ui::common::trim_rows(ui, ("cu_ts", "cu_te"), &mut st.o.trim_start, &mut st.o.trim_end_at, None);
         });
 
         let o = &mut st.o;
@@ -350,7 +350,7 @@ impl Mode for CustomMode {
             Source {
                 info: one.as_ref(),
                 probing: one_busy,
-                out_dur: one.as_ref().and_then(|i| i.any_duration()).map(|d| ffenc::cmd::reencode::trimmed_output_duration(d, o.trim_start, o.trim_length)),
+                out_dur: one.as_ref().and_then(|i| i.any_duration()).map(|d| ffenc::cmd::reencode::trimmed_output_duration(d, o.trim_start, o.trim_end_at)),
                 trim_start: o.trim_start,
                 batch_note: None,
             }
@@ -556,7 +556,7 @@ impl Mode for CustomMode {
     fn load(&mut self, v: &serde_json::Value, s: &Settings) {
         let o = CustomOptions {
             trim_start: s.trim_start,
-            trim_length: s.trim_length,
+            trim_end_at: s.trim_end_at,
             video_encode: default_video(s),
             audio_encode: default_audio(s),
             chapter_interval_min: s.chapter_interval_min,
@@ -746,7 +746,16 @@ mod trim_length_tests {
         let mut m = CustomMode::default();
         m.load(&serde_json::json!({"trim_start": 3.0, "trim_end": 12.0, "suffix": "_c"}), &Settings::default());
         assert_eq!(m.st.o.trim_start, 3.0);
-        assert_eq!(m.st.o.trim_length, 0.0);
+        assert_eq!(m.st.o.trim_end_at, 0.0);
+        assert_eq!(m.st.o.suffix, "_c");
+    }
+
+    #[test]
+    fn saved_1_5_9_trim_length_loads_and_end_at_stays_zero() {
+        let mut m = CustomMode::default();
+        m.load(&serde_json::json!({"trim_start": 3.0, "trim_length": 12.0, "suffix": "_c"}), &Settings::default());
+        assert_eq!(m.st.o.trim_start, 3.0);
+        assert_eq!(m.st.o.trim_end_at, 0.0);
         assert_eq!(m.st.o.suffix, "_c");
     }
 }

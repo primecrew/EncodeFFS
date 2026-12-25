@@ -72,8 +72,8 @@ pub const LIMITER: &str = "A hard peak limiter (FFmpeg alimiter) at the end of t
 pub const LIMITER_CEILING: &str = "The highest peak allowed, in dB (0 is full scale). −1 dB leaves a little headroom. The allowed range is −24 to 0 dB.";
 
 /// Start/end trim in seconds (re-encode, batch, custom).
-/// Start + length trim in seconds (re-encode, batch, custom).
-pub const TRIM: &str = "Trim 1 (Start) is where the output begins, and Trim 2 (Length) is how long to keep after that, in seconds, mm:ss or hh:mm:ss (like 84.5, 1:24.5 or 1:02:03). For example, Trim 1 = 5:00 and Trim 2 = 10:00 keeps 5:00 to 15:00. Trim 1 = 0 starts at the beginning, and Trim 2 = 0 keeps to the end of the video.";
+/// Start At / End At trim in seconds (re-encode, batch, custom).
+pub const TRIM: &str = "Start At and End At are times on the video itself, in seconds, mm:ss or hh:mm:ss (like 84.5, 1:24.5 or 1:02:03). For example, Start At = 5:00 and End At = 15:00 keeps 5:00 to 15:00. Start At = 0 starts at the beginning, and End At = 0 keeps to the end of the video.";
 
 /// Frameserver trim is in frame numbers, not seconds.
 pub const TRIM_FRAMES: &str = "Encode only part of the timeline, by first and last frame number. Leave this off to use the whole clip.";

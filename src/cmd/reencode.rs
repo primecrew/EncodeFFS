@@ -25,10 +25,10 @@ pub struct ReencodeParams {
     pub output: PathBuf,
     /// Full input duration in seconds (ffprobe or the user's manual override).
     pub duration_s: f64,
-    /// Trim 1 (Start): where the output starts, in seconds (0 = beginning of the video).
+    /// Start At: where the output starts, in seconds (0 = beginning of the video).
     pub trim_start: f64,
-    /// Trim 2 (Length): how long to keep after Trim 1, in seconds (0 = keep to the end of the video).
-    pub trim_length: f64,
+    /// End At: where the output stops, as a time on the source video (0 = the end of the video).
+    pub trim_end_at: f64,
     pub passthrough: Passthrough,
     pub video: VideoEncode,
     pub audio: AudioEncode,
@@ -53,33 +53,42 @@ pub struct ReencodeParams {
 impl ReencodeParams {
     /// Duration of the trimmed output.
     pub fn output_duration(&self) -> f64 {
-        trimmed_output_duration(self.duration_s, self.trim_start, self.trim_length)
+        trimmed_output_duration(self.duration_s, self.trim_start, self.trim_end_at)
     }
 }
 
-/// Length of the output after Trim 1 (start, seconds) and Trim 2 (length to keep after
-/// Trim 1, seconds; 0 = keep to the end). A length that runs past the end stops at the end.
-pub fn trimmed_output_duration(duration_s: f64, trim_start: f64, trim_length: f64) -> f64 {
-    let remaining = (duration_s - trim_start).max(0.0);
-    if trim_length > 0.0 {
-        trim_length.min(remaining)
-    } else {
-        remaining
-    }
+/// Length of the output between Start At (`trim_start`) and End At (`trim_end_at`), both times on
+/// the source video; End At 0 = the end of the video. An End At past the end stops at the end.
+pub fn trimmed_output_duration(duration_s: f64, trim_start: f64, trim_end_at: f64) -> f64 {
+    let end = if trim_end_at > 0.0 { trim_end_at.min(duration_s) } else { duration_s };
+    (end - trim_start).max(0.0)
 }
 
-/// True when Trim 2 asks for more than is left after Trim 1 (the clip stops at the end).
-pub fn trim_past_end(duration_s: f64, trim_start: f64, trim_length: f64) -> bool {
-    duration_s > 0.0 && trim_length > 0.0 && trim_start < duration_s && trim_start + trim_length > duration_s + 1e-9
+/// True when End At is set and is not after Start At (nothing would be kept).
+pub fn trim_end_not_after_start(trim_start: f64, trim_end_at: f64) -> bool {
+    trim_end_at > 0.0 && trim_end_at <= trim_start
 }
 
-/// Warning text for a Trim 2 that runs past the end of the video.
-pub fn trim_past_end_warning(duration_s: f64, trim_start: f64, trim_length: f64) -> String {
+/// Error text when End At is not after Start At.
+pub fn trim_end_not_after_start_error(trim_start: f64, trim_end_at: f64) -> String {
     format!(
-        "Trim 2 (Length) asks for {} s after Trim 1 ({}), which runs past the end of the video ({} s). The output will stop at the end.",
-        fmt_num(trim_length),
-        fmt_num(trim_start),
-        fmt_num(duration_s)
+        "End At ({}) must be after Start At ({}). Leave End At at 0 to keep to the end.",
+        crate::timeparse::clock(trim_end_at),
+        crate::timeparse::clock(trim_start)
+    )
+}
+
+/// True when End At is past the end of the video (the output stops at the end).
+pub fn trim_past_end(duration_s: f64, trim_start: f64, trim_end_at: f64) -> bool {
+    duration_s > 0.0 && trim_end_at > duration_s + 1e-9 && trim_start < duration_s
+}
+
+/// Warning text for an End At past the end of the video.
+pub fn trim_past_end_warning(duration_s: f64, _trim_start: f64, trim_end_at: f64) -> String {
+    format!(
+        "End At ({}) is past the end of the video ({}). The output will stop at the end.",
+        crate::timeparse::clock(trim_end_at),
+        crate::timeparse::clock(duration_s)
     )
 }
 
@@ -98,15 +107,18 @@ pub fn default_output_ext(input: &std::path::Path) -> &'static str {
 }
 
 pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
-    if pr.trim_start < 0.0 || pr.trim_length < 0.0 {
+    if pr.trim_start < 0.0 || pr.trim_end_at < 0.0 {
         return Err("Negative trim values".into());
+    }
+    if trim_end_not_after_start(pr.trim_start, pr.trim_end_at) {
+        return Err(trim_end_not_after_start_error(pr.trim_start, pr.trim_end_at));
     }
     if pr.duration_s <= 0.0 {
         return Err(format!("Invalid duration: {} seconds", pr.duration_s));
     }
     if pr.trim_start >= pr.duration_s {
         return Err(format!(
-            "Trim 1 (Start) ({}) is at or past the end of the video ({})",
+            "Start At ({}) is at or past the end of the video ({})",
             fmt_num(pr.trim_start),
             fmt_num(pr.duration_s)
         ));
@@ -117,8 +129,8 @@ pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
     let out_dur = pr.output_duration();
     let mp4 = is_mp4_like(&pr.output);
     let mut warnings = Vec::new();
-    if trim_past_end(pr.duration_s, pr.trim_start, pr.trim_length) {
-        warnings.push(trim_past_end_warning(pr.duration_s, pr.trim_start, pr.trim_length));
+    if trim_past_end(pr.duration_s, pr.trim_start, pr.trim_end_at) {
+        warnings.push(trim_past_end_warning(pr.duration_s, pr.trim_start, pr.trim_end_at));
     }
     let mut side_files = Vec::new();
 
@@ -138,7 +150,9 @@ pub fn build(pr: &ReencodeParams) -> Result<BuiltCommand, String> {
     if let Some(ov) = overlay {
         a.extend(super::picture::image_input_args(ov));
     }
-    if pr.trim_start > 0.0 || pr.trim_length > 0.0 {
+    // End At is a time on the source; -t gets the length kept after Start At (input seeking
+    // with -ss resets timestamps, so -to would not mean the same thing).
+    if pr.trim_end_at > 0.0 {
         a.push_all(["-t".to_string(), fmt_num(out_dur)]);
     }
 
@@ -256,7 +270,7 @@ mod tests {
             output: "/out/My Video_encoded.mkv".into(),
             duration_s: 100.0,
             trim_start: 0.0,
-            trim_length: 0.0,
+            trim_end_at: 0.0,
             passthrough: Passthrough::None,
             video: VideoEncode::default(),
             audio: AudioEncode::default(),
@@ -288,17 +302,17 @@ mod tests {
 
     #[test]
     fn trim_uses_input_seek_and_output_duration() {
-        // Trim 1 = 10.5, Trim 2 = 4.5: keep 4.5 s starting at 10.5
+        // Start At 10.5, End At 15: keep 4.5 s
         let mut pr = base();
         pr.trim_start = 10.5;
-        pr.trim_length = 4.5;
+        pr.trim_end_at = 15.0;
         let b = build(&pr).unwrap();
         assert_eq!(&b.args[0..5], &["-y", "-ss", "10.5", "-i", "/in/My Video.mkv"]);
         assert_eq!(t_value(&b).as_deref(), Some("4.5"));
         assert_eq!(pr.output_duration(), 4.5);
-        // only a length: no -ss but -t
+        // only an End At: no -ss but -t
         let mut pr = base();
-        pr.trim_length = 20.0;
+        pr.trim_end_at = 20.0;
         let b = build(&pr).unwrap();
         assert!(!b.args.contains(&"-ss".to_string()));
         assert_eq!(t_value(&b).as_deref(), Some("20"));
@@ -313,11 +327,11 @@ mod tests {
     }
 
     #[test]
-    fn start_and_length_on_a_long_video() {
+    fn start_and_end_on_a_long_video() {
         let mut pr = base();
         pr.duration_s = 3600.0;
         pr.trim_start = 300.0;
-        pr.trim_length = 600.0;
+        pr.trim_end_at = 900.0;
         let b = build(&pr).unwrap();
         assert!(b.args.windows(2).any(|w| w == ["-ss", "300"]));
         assert_eq!(t_value(&b).as_deref(), Some("600"));
@@ -326,49 +340,66 @@ mod tests {
     }
 
     #[test]
-    fn start_with_zero_length_keeps_to_the_end() {
-        // same as before: a start trim alone limits the output to what is left (-t)
+    fn start_with_zero_end_keeps_to_the_end() {
+        // End At 0 = end of video: -ss only, FFmpeg runs to the end
         let mut pr = base();
         pr.duration_s = 3600.0;
         pr.trim_start = 300.0;
-        pr.trim_length = 0.0;
+        pr.trim_end_at = 0.0;
         let b = build(&pr).unwrap();
         assert!(b.args.windows(2).any(|w| w == ["-ss", "300"]));
-        assert_eq!(t_value(&b).as_deref(), Some("3300"));
+        assert_eq!(t_value(&b), None);
         assert_eq!(pr.output_duration(), 3300.0);
         assert!(b.warnings.is_empty());
     }
 
     #[test]
-    fn length_past_the_end_warns_and_stops_at_the_end() {
+    fn end_at_past_the_end_warns_and_stops_at_the_end() {
         let mut pr = base();
         pr.duration_s = 60.0;
         pr.trim_start = 50.0;
-        pr.trim_length = 30.0;
+        pr.trim_end_at = 80.0;
         let b = build(&pr).unwrap();
         assert!(b.args.windows(2).any(|w| w == ["-ss", "50"]));
         assert_eq!(t_value(&b).as_deref(), Some("10"));
         assert_eq!(pr.output_duration(), 10.0);
-        assert!(b.warnings.iter().any(|w| w.contains("runs past the end")), "{:?}", b.warnings);
+        assert!(b.warnings.iter().any(|w| w.contains("past the end")), "{:?}", b.warnings);
+        // End At exactly at the end: no warning
+        pr.trim_end_at = 60.0;
+        assert!(build(&pr).unwrap().warnings.is_empty());
+    }
+
+    #[test]
+    fn end_at_not_after_start_is_refused() {
+        let mut pr = base();
+        pr.trim_start = 10.0;
+        pr.trim_end_at = 5.0;
+        let e = build(&pr).unwrap_err();
+        assert_eq!(e, "End At (0:05) must be after Start At (0:10). Leave End At at 0 to keep to the end.");
+        pr.trim_end_at = 10.0;
+        assert!(build(&pr).is_err(), "equal");
+        pr.trim_start = 0.0;
+        pr.trim_end_at = 0.0;
+        assert!(build(&pr).is_ok());
     }
 
     #[test]
     fn trim_too_long() {
-        // Trim 1 at or past the end removes the whole video
+        // Start At at or past the end removes the whole video
         let mut pr = base();
         pr.trim_start = 100.0;
         assert!(build(&pr).unwrap_err().contains("at or past the end"));
         pr.trim_start = 120.0;
-        pr.trim_length = 5.0;
+        pr.trim_end_at = 150.0;
         assert!(build(&pr).is_err());
-        // a length longer than the video from the start is fine: it just stops at the end
+        // an End At past the end of the video is fine: it just stops at the end
         let mut pr = base();
-        pr.trim_length = 500.0;
+        pr.trim_end_at = 500.0;
         let b = build(&pr).unwrap();
         assert_eq!(t_value(&b).as_deref(), Some("100"));
         // negative values
         let mut pr = base();
-        pr.trim_length = -1.0;
+        pr.trim_end_at = -1.0;
         assert!(build(&pr).is_err());
         let mut pr = base();
         pr.trim_start = -1.0;
@@ -512,7 +543,7 @@ mod tests {
     fn watermark_uses_one_graph_and_maps_everything_else() {
         let mut pr = base();
         pr.trim_start = 5.0;
-        pr.trim_length = 5.0;
+        pr.trim_end_at = 10.0;
         pr.chapters = Some(("/tmp/ch.txt".into(), ";FFMETADATA1\n".into()));
         pr.picture.crop = Some(super::super::picture::CropPx { w: 1920, h: 800, x: 0, y: 140 });
         pr.picture.overlay = Some(wm());
@@ -570,7 +601,7 @@ mod source_range_tests {
             output: "/out/a_encoded.mkv".into(),
             duration_s: 100.0,
             trim_start: 0.0,
-            trim_length: 0.0,
+            trim_end_at: 0.0,
             passthrough: Passthrough::None,
             video: VideoEncode::default(),
             audio: AudioEncode::default(),

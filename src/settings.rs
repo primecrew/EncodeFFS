@@ -322,7 +322,7 @@ pub struct Settings {
     pub chapter_interval_min: f64,
     pub preset: String,
     pub trim_start: f64,
-    pub trim_length: f64,
+    pub trim_end_at: f64,
     pub gain_db: f64,
     pub compressor: CompressorParams,
     pub commentary_name: String,
@@ -421,7 +421,7 @@ impl Default for Settings {
             chapter_interval_min: 5.0,
             preset: "slow".into(),
             trim_start: 0.0,
-            trim_length: 0.0,
+            trim_end_at: 0.0,
             gain_db: 0.0,
             compressor: CompressorParams::default(),
             commentary_name: "Additional audio".into(),
@@ -929,7 +929,7 @@ impl Settings {
         if !(-30.0..=30.0).contains(&self.gain_db) {
             return Err("Gain must be -30..+30 dB".into());
         }
-        if self.trim_start < 0.0 || self.trim_length < 0.0 {
+        if self.trim_start < 0.0 || self.trim_end_at < 0.0 {
             return Err("Trim values must be >= 0".into());
         }
         if self.chapter_interval_min <= 0.0 {
@@ -1522,7 +1522,15 @@ mod trim_settings_tests {
     fn old_settings_with_trim_end_load_cleanly() {
         let s: Settings = serde_json::from_str(r#"{"trim_start": 2.0, "trim_end": 9.0, "crf": 20}"#).unwrap();
         assert_eq!(s.trim_start, 2.0);
-        assert_eq!(s.trim_length, 0.0);
+        assert_eq!(s.trim_end_at, 0.0);
+        assert_eq!(s.crf, 20);
+    }
+
+    #[test]
+    fn settings_1_5_9_with_trim_length_load_cleanly() {
+        let s: Settings = serde_json::from_str(r#"{"trim_start": 2.0, "trim_length": 9.0, "crf": 20}"#).unwrap();
+        assert_eq!(s.trim_start, 2.0);
+        assert_eq!(s.trim_end_at, 0.0);
         assert_eq!(s.crf, 20);
     }
 }

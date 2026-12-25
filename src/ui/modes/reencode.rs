@@ -32,7 +32,7 @@ struct State {
     override_duration: bool,
     duration: f64,
     trim_start: f64,
-    trim_length: f64,
+    trim_end_at: f64,
     resize: bool,
     resize_height: u32,
     /// What to do with a full-range file (Ask = no choice yet). Older saves had a range_convert checkbox; see load().
@@ -85,7 +85,7 @@ impl State {
             override_duration: false,
             duration: 0.0,
             trim_start: s.trim_start,
-            trim_length: s.trim_length,
+            trim_end_at: s.trim_end_at,
             resize: false,
             resize_height: 720,
             source_range: SourceRange::Ask,
@@ -168,7 +168,7 @@ impl Mode for ReencodeMode {
             ui.end_row();
 
             let dur = if st.override_duration { Some(st.duration) } else { summary.as_ref().map(|s| s.duration_s) };
-            let _ = crate::ui::common::trim_rows(ui, ("m1_ts", "m1_te"), &mut st.trim_start, &mut st.trim_length, dur.filter(|d| *d > 0.0));
+            let _ = crate::ui::common::trim_rows(ui, ("m1_ts", "m1_te"), &mut st.trim_start, &mut st.trim_end_at, dur.filter(|d| *d > 0.0));
 
             if output_rows_sfx(ui, "re_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) {
                 st.regen_name();
@@ -239,7 +239,7 @@ impl Mode for ReencodeMode {
         let src = Source {
             info: self.probe.info(),
             probing: self.probe.busy(),
-            out_dur: full.map(|d| reencode::trimmed_output_duration(d, st.trim_start, st.trim_length)),
+            out_dur: full.map(|d| reencode::trimmed_output_duration(d, st.trim_start, st.trim_end_at)),
             trim_start: st.trim_start,
             batch_note: None,
         };
@@ -266,7 +266,10 @@ impl Mode for ReencodeMode {
             return Err("Output must be different from the input.".into());
         }
         let duration = if st.override_duration { st.duration } else { v.duration_s };
-        let out_dur = reencode::trimmed_output_duration(duration, st.trim_start, st.trim_length);
+        if reencode::trim_end_not_after_start(st.trim_start, st.trim_end_at) {
+            return Err(reencode::trim_end_not_after_start_error(st.trim_start, st.trim_end_at));
+        }
+        let out_dur = reencode::trimmed_output_duration(duration, st.trim_start, st.trim_end_at);
         let (picture, pic_warnings) = if st.passthrough.encodes_video() { crate::ui::picture::resolve_for(&st.picture, &self.pic, v.width, v.height)? } else { Default::default() };
         let (cw, ch) = picture.cropped_size(v.width, v.height);
         let resize = if st.resize && st.passthrough.encodes_video() {
@@ -275,7 +278,7 @@ impl Mode for ReencodeMode {
         } else { None };
         let mode = if st.chapter_mode == ChapterMode::Off && st.auto_chapters_if_none && !info.has_chapters() { ChapterMode::Auto } else { st.chapter_mode };
         if mode != ChapterMode::Off && out_dur <= 0.0 {
-            return Err("Trim 1 (Start) is at or past the end of the video".into());
+            return Err("Start At is at or past the end of the video".into());
         }
         let chapters = chapters::chapter_input(out_dur, mode, st.chapter_interval_min * 60.0, &st.manual)?;
         crate::ui::codecs_ui::check_available(cx, st.passthrough.encodes_video().then_some(&st.video), st.passthrough.encodes_audio().then_some(&st.audio))?;
@@ -290,7 +293,7 @@ impl Mode for ReencodeMode {
             output: output.clone(),
             duration_s: duration,
             trim_start: st.trim_start,
-            trim_length: st.trim_length,
+            trim_end_at: st.trim_end_at,
             passthrough: st.passthrough,
             video: st.video.clone(),
             audio,
@@ -529,10 +532,20 @@ mod trim_length_tests {
         let mut m = ReencodeMode::default();
         m.load(&serde_json::json!({"trim_start": 5.0, "trim_end": 30.0, "suffix": "_old"}), &Settings::default());
         assert_eq!(m.st.trim_start, 5.0, "Trim 1 keeps its meaning");
-        assert_eq!(m.st.trim_length, 0.0, "old From End is not a length");
+        assert_eq!(m.st.trim_end_at, 0.0, "old From End is not a length");
         assert_eq!(m.st.suffix, "_old", "the rest of the old save still loads");
         let saved = m.save();
         assert!(saved.get("trim_end").is_none());
-        assert_eq!(saved["trim_length"], serde_json::json!(0.0));
+        assert_eq!(saved["trim_end_at"], serde_json::json!(0.0));
+    }
+
+    #[test]
+    fn saved_1_5_9_trim_length_loads_and_end_at_stays_zero() {
+        let mut m = ReencodeMode::default();
+        m.load(&serde_json::json!({"trim_start": 5.0, "trim_length": 30.0, "suffix": "_159"}), &Settings::default());
+        assert_eq!(m.st.trim_start, 5.0);
+        assert_eq!(m.st.trim_end_at, 0.0, "a 1.5.9 length is not an End At time");
+        assert_eq!(m.st.suffix, "_159");
+        assert!(m.save().get("trim_length").is_none());
     }
 }
