@@ -6,7 +6,7 @@ The **Frameserver (AviSynth script)** preset encodes straight from your video ed
 
 How it works: the editor serves the finished timeline through **DebugMode FrameServer**, which writes a small "signpost" `.avi` file. You pick that file. The app writes a short **AviSynth** script that opens the signpost, and FFmpeg encodes the script.
 
-![The Frameserver form with C:\Videos\My Project.avi selected. Both checks at the top are OK: FFmpeg can read AviSynth scripts, and 64-bit AviSynth was found in Windows\System32. The signpost line reads 1280x720, 29.970 fps, 28042 frames, 00:15:35.67, audio 48000 Hz, 2 ch. Below are the colour format, colour matrix, signpost format, audio and trim options.](images/frameserver.png)
+![The Frameserver form with C:\Videos\My Project.avi selected. FFmpeg can read AviSynth scripts. The signpost line reads 1280x720, 29.970 fps. Below are Editor levels, the colour format, colour matrix, signpost format, audio and trim options.](images/frameserver.png)
 
 ## What you need
 

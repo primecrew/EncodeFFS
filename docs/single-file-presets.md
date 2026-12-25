@@ -44,7 +44,7 @@ In Re-encode video and Batch re-encode folder, **Source range** sits right under
 
 Until you choose, **Preview & run…** and **Run selected preset** stay off, and the reason is shown under the button:
 
-![The Preview & run… button greyed out, with the reason under it: this video is full range (0–255), choose a Source range option first: Convert to TV range, Keep full range or Keep TV range as is.](images/source-range-run-reason.png)
+![Run selected preset greyed out, with the note under it: Can't run yet: see the note on the form. The form asks for a Source range choice because the video is full range.](images/source-range-run-reason.png)
 
 A Limited (TV) range file, or a file with no range label, needs no choice: the drop-down says **Nothing to choose** and the levels are left as they are.
 
@@ -62,7 +62,7 @@ The **Deinterlace (smooth motion)** box (it runs FFmpeg's bwdif filter at double
 
 Every preset's **Output folder** starts blank. Blank means the same folder as the source: the input file's folder, the first slideshow image's folder, or the input folder of a batch. To write somewhere else, type a folder, use **Browse…**, or pick one from **Recent**.
 
-![The Recent drop-down open next to the blank Output folder box. It lists C:\Videos\Encoded (default) first, then the recently used folders C:\Videos\Recordings and C:\Videos\Photos.](images/output-folder-recent.png)
+![The Recent drop-down open next to the Output folder box. It lists C:\Videos\Encoded (default) first, then the recently used folders C:\Videos\Recordings and C:\Videos\Photos.](images/output-folder-recent.png)
 
 - The Settings default output folder is first in the list, marked *(default)*, then the folders you used recently, newest first. How many are remembered is set in [Settings](settings.md).
 - Saving a preset (**Save preset** or **Save as new preset…**) stores the Output folder on the form, and opening the preset fills it in again. Exporting a preset leaves folder paths out.
@@ -97,7 +97,7 @@ Ticking **Enable cropping** with nothing set opens the **Set up crop** window. *
 
 **Chapter creator…** opens a window where you choose the chapter mode (none, automatic every N minutes, your own list, or both), edit your list, import chapters from text and see a preview.
 
-![The Chapter creator set to Manual chapters only, with four chapters (Intro, Arriving at the lake, Setting up camp, Fishing at sunset), a green preview saying the chapters are valid, and the Save and close button at the bottom.](images/chapter-creator.png)
+![The Chapter creator on a video with no chapters. Mode choices include No chapters, Automatic every n minutes, Manual chapters only and Automatic + manual, with Add row, the chapter wizard, import from text, a preview, and Save and close.](images/chapter-creator.png)
 
 Your changes are kept as you edit. **Save and close** at the bottom closes the window, and closing it with **×** keeps your changes too.
 

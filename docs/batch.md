@@ -25,7 +25,7 @@ Tips:
 
 A folder that mixes full-range and Limited files, and one interlaced camcorder clip:
 
-![The Batch re-encode folder form with C:\Videos\Mixed captures scanned: four files, one marked interlaced (bt). Right under the file list, the Source range line has a yellow ! icon and reports "4 videos: 2 Full range (0–255), 2 Limited (TV) range (16–235)", with a Choose… drop-down. Further down, Deinterlace (smooth motion) is ticked with the line "Found: 1 of the 4 videos is interlaced." Preview & run… is greyed out, with the reason under it.](images/batch-mixed-range.png)
+![The Batch re-encode folder form with C:\Videos\Mixed captures scanned: five files, with interlaced ones marked. Right under the file list, the Source range line has a yellow ! icon and reports "5 videos: 2 Full range (0–255), 1 Limited (TV) range (16–235), 2 not tagged (treated as TV range)", with a Choose… drop-down, and a note that 2 of the 5 videos are full range.](images/batch-mixed-range.png)
 
 Want different steps for each file, like copying the video but encoding the audio? Use [Custom pipeline with several files](custom-batch.md).
 

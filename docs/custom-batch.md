@@ -34,7 +34,11 @@ When you replace audio, add an audio track or import subtitles for several files
 - Save a pipeline you use often as your own preset (**Save as new preset…**). See [Presets](presets.md).
 - **Add chapters (no re-encode)** in the Default Presets is a ready-made Custom pipeline.
 
+![The Custom pipeline form with three videos in the Input files list.](images/custom-batch.png)
+
 ## Analyze Video
+
+![The Analyze Video preset with a video loaded and its report.](images/analyze-video-preset.png)
 
 **Analyze Video** (in the Utility folder) shows what is inside one video without changing it. Drop a video on the **Video** box or use **Choose file…** above it. The report shows:
 
@@ -46,6 +50,8 @@ When you replace audio, add an audio track or import subtitles for several files
 **Copy report** copies the report as plain text; **Save report…** saves it as a text file. Analyze Video does not create files otherwise, so it has no **Preview & run…** button.
 
 ## Edit metadata (no re-encode)
+
+![The Edit metadata (no re-encode) form with a video in the Files to edit list.](images/edit-metadata.png)
 
 **Edit metadata (no re-encode)** (in the Utility folder) strips, edits or adds the metadata stored in the file itself, such as a Title or Description you don't want. Every stream is copied, so there is no quality loss, and the original file is never changed.
 

@@ -8,6 +8,8 @@ Re-encode, Batch re-encode and Custom pipeline have a **Trim** section.
 
 The Trim section has **Start At** and **End At** side by side, with a **Length** line below that shows what is kept.
 
+![The Trim section at normal text size, with Start At and End At side by side and the Length line underneath.](images/trim-section.png)
+
 - **Start At**: where the output starts, as a time on the video itself. `0` = the beginning of the video. For example, `5:00` skips the first 5 minutes.
 - **End At**: where the output stops, also as a time on the video itself. `0` = the end of the video. For example, Start At = `5:00` and End At = `15:00` keeps 5:00 to 15:00.
 - Leave both at `0` to keep the whole video.
@@ -15,7 +17,7 @@ The Trim section has **Start At** and **End At** side by side, with a **Length**
 - If End At is past the end of the video, the output stops at the end and a warning says so. The job still runs.
 - If End At is not after Start At, a warning and a pop-up say so, for example "End At (0:05) must be after Start At (0:10). Leave End At at 0 to keep to the end." The job does not run until this is fixed.
 - If Start At is at or past the end of the video, a warning and a pop-up say so.
-- Older saved presets, drafts and Settings still load: those from before 1.5.9 used **From End** (how much to cut off the end), and 1.5.9 test builds used **Trim 2 (Length)** (how long to keep). Neither value is turned into an End At time, so End At starts at `0` (keep to the end). Start At keeps its old value. Check End At if an old preset cut time off the end or kept a set length.
+- Older saved presets, drafts and Settings still load: those from before 1.5.9 used **From End** (how much to cut off the end), and saves from the 1.5.9 test builds used **Trim 2 (Length)** (how long to keep). Neither value is turned into an End At time, so End At starts at `0` (keep to the end). Start At keeps its old value. Check End At if an old preset cut time off the end or kept a set length.
 
 The [Frameserver](frameserver.md) preset trims in frames instead.
 

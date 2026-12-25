@@ -94,7 +94,7 @@ Tab moves between controls and Esc closes dialogs.
 
 **Help › Check for updates…** looks on GitHub for a newer Encode FFS. **Automatically check for updates** in File › Settings… is on by default (at most once a day). A bar offers **Update now**, **Skip this version** and **Later**. This is separate from FFmpeg updates (**Help › Check for FFmpeg updates…**).
 
-![A bar under the header: Encode FFS 1.6.0 is available (you have 1.5.2), with Update now, Skip this version, Later, and a Release notes link.](images/update-bar.png)
+![A bar under the header: Encode FFS 1.6.0 is available (you have 1.5.10), with Update now, Skip this version, Later, and a Release notes link.](images/update-bar.png)
 
 If the app hits an unexpected error, it writes a crash log in the logs folder and tells you where it is. **Help › Open logs folder** opens that folder. Nothing is sent anywhere. **Help › About** shows the version, with a link to the project on GitHub (**Help › Encode FFS on GitHub** opens the same page).
 
