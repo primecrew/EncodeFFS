@@ -554,7 +554,8 @@ Every box that takes a time (trim, duration override, still image duration, slid
 Settings defaults) accepts plain seconds or **mm:ss** / **hh:mm:ss**: `84.5` = 84.5 seconds, `12:30` = 12 min 30 s,
 `1:05.5`, `1:02:03`, `1:02:03.25`. A whole number on its own is seconds. FFmpeg gets plain seconds.
 - **Trim** has **Start At** and **End At** boxes side by side. Both are times on the video itself: Start At is
-  where the output starts (0 = the beginning), and End At is where it stops (0 = the end). For example,
+  where the output starts (leave it blank for the beginning), and End At is where it stops (leave it blank
+  for the end; the empty box shows the video's length in grey, e.g. `0:31.23 (end)`). A typed 0 means the same. For example,
   Start At = 5:00 and End At = 15:00 keeps 5:00 to 15:00. A **Length** line below shows what is kept,
   e.g. "Length 10:00 (5:00 to 15:00 of 1:30:00)".
 - An invalid entry (letters, a negative value, minutes or seconds of 60 or more in the colon forms, too

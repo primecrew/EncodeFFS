@@ -255,7 +255,8 @@ impl Mode for CustomMode {
                 st.regen_name();
             }
             ui.end_row();
-            let _ = crate::ui::common::trim_rows(ui, ("cu_ts", "cu_te"), &mut st.o.trim_start, &mut st.o.trim_end_at, None);
+            let one_dur = one.as_ref().and_then(|i| i.any_duration()).filter(|d| *d > 0.0);
+            let _ = crate::ui::common::trim_rows(ui, ("cu_ts", "cu_te"), &mut st.o.trim_start, &mut st.o.trim_end_at, one_dur);
         });
 
         let o = &mut st.o;

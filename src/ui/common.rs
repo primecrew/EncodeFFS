@@ -646,16 +646,28 @@ pub fn time_popup_ui(ctx: &egui::Context) {
 /// when you leave the box or press Enter a pop-up says what's wrong and the box goes back to its
 /// last good value.
 pub fn time_field(ui: &mut Ui, id: &str, name: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>) -> egui::Response {
+    time_field_opts(ui, id, name, v, range, "0", false, 110.0)
+}
+
+/// A Trim box (Start At / End At): 0 (the beginning, or the end of the video) shows as an empty box
+/// with a grey placeholder "hint" instead of a "0". A typed 0 / 0:00 / 0:00:00 is accepted and turns
+/// back into the empty box when you leave it. Stored and used exactly like 0 before.
+fn trim_time_field(ui: &mut Ui, id: &str, name: &str, v: &mut f64, hint: &str, width: f32) -> egui::Response {
+    time_field_opts(ui, id, name, v, 0.0..=1.0e7, hint, true, width)
+}
+
+fn time_field_opts(ui: &mut Ui, id: &str, name: &str, v: &mut f64, range: std::ops::RangeInclusive<f64>, hint: &str, blank_zero: bool, width: f32) -> egui::Response {
     use ffenc::timeparse::{clock, field_text, parse_time};
     // keyed by the box id alone, so a box keeps its typed text inside a horizontal row too
     let key = egui::Id::new(("time_field", id));
-    let fresh = |v: f64| TimeBuf { text: field_text(v), value: v, good: field_text(v) };
+    let show = move |v: f64| if blank_zero && v == 0.0 { String::new() } else { field_text(v) };
+    let fresh = move |v: f64| TimeBuf { text: show(v), value: v, good: show(v) };
     let mut buf: TimeBuf = ui.ctx().data_mut(|d| d.get_temp(key)).unwrap_or_else(|| fresh(*v));
     if buf.value != *v {
         // changed elsewhere (preset loaded, reset, …)
         buf = fresh(*v);
     }
-    let resp = ui.add(egui::TextEdit::singleline(&mut buf.text).desired_width(110.0).hint_text("0"));
+    let resp = ui.add(egui::TextEdit::singleline(&mut buf.text).desired_width(width).hint_text(hint));
     let resp = named(resp, egui::WidgetType::TextEdit, &format!("{name}. {TIME_FORMATS}"));
     let resp = hover_tip(resp, TIME_FORMATS);
     let t = buf.text.trim().to_string();
@@ -670,11 +682,17 @@ pub fn time_field(ui: &mut Ui, id: &str, name: &str, v: &mut f64, range: std::op
         Err(e) => Some(e),
     };
     buf.value = *v;
-    if let Some(e) = problem {
+    if let Some(ref e) = problem {
         if resp.lost_focus() {
-            time_popup(ui.ctx(), format!("{e}\n\nThe box goes back to {}.", clock(*v)));
+            let back = if blank_zero && *v == 0.0 { "blank".to_string() } else { clock(*v) };
+            time_popup(ui.ctx(), format!("{e}\n\nThe box goes back to {back}."));
             buf.text = buf.good.clone();
         }
+    }
+    if blank_zero && *v == 0.0 && !resp.has_focus() && problem.is_none() && !buf.text.is_empty() {
+        // a typed 0 (or 0:00) shows as the empty box with its placeholder once you leave it
+        buf.text.clear();
+        buf.good.clear();
     }
     ui.ctx().data_mut(|d| d.insert_temp(key, buf));
     resp
@@ -721,7 +739,7 @@ pub fn trim_length_text(start: f64, end_at: f64, duration: Option<f64>) -> (Stri
             } else if start > 0.0 {
                 (format!("{} to end of video", clock(start)), false)
             } else {
-                ("Full video (0 = start / end of video)".into(), false)
+                ("Full video (leave the boxes blank for the full video)".into(), false)
             }
         }
     }
@@ -729,7 +747,9 @@ pub fn trim_length_text(start: f64, end_at: f64, duration: Option<f64>) -> (Stri
 
 /// Trim rows for a 2-column grid: "Trim" in the label column (normal size, bold) and, side by side
 /// on the same row, "Start At [box]  End At [box]" with a short grey hint. `start` is Start At and
-/// `end_at` is End At, both times on the source video (0 = beginning / end). A "Length …" line
+/// `end_at` is End At, both times on the source video (0 = beginning / end, shown as an empty box
+/// with a grey placeholder: "0:00" for Start At, and for End At "<length> (end)" when `length` is
+/// known, else "End of video"). A "Length …" line
 /// underneath shows what is kept, and a pop-up when End At is not after Start At or Start At is at
 /// or past the end. `ids` are the two boxes' ids.
 pub fn trim_rows(ui: &mut Ui, ids: (&str, &str), start: &mut f64, end_at: &mut f64, length: Option<f64>) -> (egui::Response, egui::Response) {
@@ -738,11 +758,15 @@ pub fn trim_rows(ui: &mut Ui, ids: (&str, &str), start: &mut f64, end_at: &mut f
     let mut b = None;
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Start At").color(ui.visuals().strong_text_color()));
-        a = Some(time_field(ui, ids.0, "Start At", start, 0.0..=1.0e7));
+        a = Some(trim_time_field(ui, ids.0, "Start At", start, "0:00", 110.0));
         ui.add_space(12.0);
         ui.label(RichText::new("End At").color(ui.visuals().strong_text_color()));
-        b = Some(time_field(ui, ids.1, "End At", end_at, 0.0..=1.0e7));
-        hint(ui, "0 = start / end of video");
+        let end_hint = match length.filter(|d| *d > 0.0) {
+            Some(d) => format!("{} (end)", ffenc::timeparse::clock(d)),
+            None => "End of video".to_string(),
+        };
+        b = Some(trim_time_field(ui, ids.1, "End At", end_at, &end_hint, 140.0));
+        hint(ui, "Leave blank for full video");
     });
     let (a, b) = (a.unwrap(), b.unwrap());
     ui.end_row();
@@ -1943,6 +1967,61 @@ mod time_field_tests {
         assert!(popup.iter().all(|p| !p), "{popup:?}");
     }
 
+    fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, out)),
+            _ => {}
+        }
+    }
+
+    /// Painted texts of the trim rows with the given values and duration.
+    fn painted(start: f64, end: f64, length: Option<f64>) -> Vec<String> {
+        let ctx = egui::Context::default();
+        let (mut a, mut b) = (start, end);
+        let mut out = vec![];
+        for _ in 0..2 {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), ..Default::default() };
+            let full = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::Grid::new("g").num_columns(2).show(ui, |ui| {
+                        trim_rows(ui, ("s", "e"), &mut a, &mut b, length);
+                    });
+                });
+            });
+            out.clear();
+            for cs in &full.shapes {
+                texts(&cs.shape, &mut out);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn trim_boxes_show_blank_placeholders_instead_of_zero() {
+        let p = painted(0.0, 0.0, Some(31.234));
+        assert!(p.contains(&"0:00".to_string()), "{p:?}");
+        assert!(p.contains(&"0:31.234 (end)".to_string()), "{p:?}");
+        assert!(p.contains(&"Leave blank for full video".to_string()), "{p:?}");
+        assert!(!p.contains(&"0".to_string()), "no leftover 0: {p:?}");
+        assert!(p.iter().any(|t| t.contains("Length 0:31.234 (full video)")), "{p:?}");
+        let p = painted(0.0, 0.0, None);
+        assert!(p.contains(&"End of video".to_string()), "{p:?}");
+        assert!(p.contains(&"Full video (leave the boxes blank for the full video)".to_string()), "{p:?}");
+        // typed values are shown as before
+        let p = painted(5.0, 15.0, Some(60.0));
+        assert!(p.contains(&"5".to_string()) && p.contains(&"15".to_string()), "{p:?}");
+        assert!(!p.contains(&"0:00".to_string()) && !p.contains(&"1:00 (end)".to_string()), "{p:?}");
+    }
+
+    #[test]
+    fn typed_zero_in_a_trim_box_turns_back_into_the_blank_placeholder() {
+        // seeded "0:00" in Start At, focused, Enter: value stays 0 and the box shows blank afterwards
+        let (a, b, popup) = enter("0:00", 0.0, 0.0, Some(60.0));
+        assert_eq!((a, b), (0.0, 0.0));
+        assert!(popup.iter().all(|p| !p), "{popup:?}");
+    }
+
     #[test]
     fn length_line_texts() {
         let t = |s, e, d| trim_length_text(s, e, d).0;
@@ -1956,9 +2035,9 @@ mod time_field_tests {
         assert_eq!(t(5.0, 15.0, None), "Length 0:10 (0:05 to 0:15)");
         assert_eq!(t(0.0, 10.0, None), "Length 0:10 (0:00 to 0:10)");
         assert_eq!(t(5.0, 0.0, None), "0:05 to end of video");
-        assert_eq!(t(0.0, 0.0, None), "Full video (0 = start / end of video)");
+        assert_eq!(t(0.0, 0.0, None), "Full video (leave the boxes blank for the full video)");
         assert!(trim_length_text(10.0, 5.0, None).1, "End At before Start At, even without a duration");
-        assert_eq!(trim_length_text(10.0, 5.0, None).0, "End At (0:05) must be after Start At (0:10). Leave End At at 0 to keep to the end.");
+        assert_eq!(trim_length_text(10.0, 5.0, None).0, "End At (0:05) must be after Start At (0:10). Leave End At blank to keep to the end.");
     }
 
     #[test]

@@ -72,7 +72,7 @@ pub fn trim_end_not_after_start(trim_start: f64, trim_end_at: f64) -> bool {
 /// Error text when End At is not after Start At.
 pub fn trim_end_not_after_start_error(trim_start: f64, trim_end_at: f64) -> String {
     format!(
-        "End At ({}) must be after Start At ({}). Leave End At at 0 to keep to the end.",
+        "End At ({}) must be after Start At ({}). Leave End At blank to keep to the end.",
         crate::timeparse::clock(trim_end_at),
         crate::timeparse::clock(trim_start)
     )
@@ -375,7 +375,7 @@ mod tests {
         pr.trim_start = 10.0;
         pr.trim_end_at = 5.0;
         let e = build(&pr).unwrap_err();
-        assert_eq!(e, "End At (0:05) must be after Start At (0:10). Leave End At at 0 to keep to the end.");
+        assert_eq!(e, "End At (0:05) must be after Start At (0:10). Leave End At blank to keep to the end.");
         pr.trim_end_at = 10.0;
         assert!(build(&pr).is_err(), "equal");
         pr.trim_start = 0.0;

@@ -4,6 +4,10 @@ User-facing history for **Encode FFS** (stable edition, `master`, `Encode FFS.ex
 
 Create Slideshow is part of this stable build (the old **Slideshow** branch is archived as `archive/slideshow`). The **Codecs** edition (optional HEVC / AV1 video and AC3 audio, H.264 + AAC remaining the default) is now also merged into this stable app. The `codecs` branch is kept for history and is tagged `archive/codecs`. The retired **Experimental UI** branch (`ui-experimental`) remains separate.
 
+## 1.5.11 (unreleased, trim-placeholder test branch)
+
+- **Trim: blank boxes instead of 0.** Start At and End At now start empty instead of showing `0`, which some people read as "the beginning" in End At. An empty Start At shows a grey `0:00`, and an empty End At shows the video's length in grey, for example `0:31.23 (end)`, or `End of video` when the length isn't known (no file yet, Batch re-encode, several files, or Settings defaults). The grey note beside the boxes now says "Leave blank for full video". Blank means the same as `0` before: a typed `0` or `0:00` still works and turns back into the empty box when you leave it, and saved presets with `0` show the empty box. The FFmpeg commands are unchanged.
+
 ## 1.5.10 (2026-12-25)
 
 This is the first published release since 1.5.2. It includes everything added in the 1.5.3 through 1.5.10 builds.

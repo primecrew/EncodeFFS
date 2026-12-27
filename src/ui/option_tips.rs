@@ -73,7 +73,7 @@ pub const LIMITER_CEILING: &str = "The highest peak allowed, in dB (0 is full sc
 
 /// Start/end trim in seconds (re-encode, batch, custom).
 /// Start At / End At trim in seconds (re-encode, batch, custom).
-pub const TRIM: &str = "Start At and End At are times on the video itself, in seconds, mm:ss or hh:mm:ss (like 84.5, 1:24.5 or 1:02:03). For example, Start At = 5:00 and End At = 15:00 keeps 5:00 to 15:00. Start At = 0 starts at the beginning, and End At = 0 keeps to the end of the video.";
+pub const TRIM: &str = "Start At and End At are times on the video itself, in seconds, mm:ss or hh:mm:ss (like 84.5, 1:24.5 or 1:02:03). For example, Start At = 5:00 and End At = 15:00 keeps 5:00 to 15:00. Leave Start At blank to start at the beginning, and leave End At blank to keep to the end of the video (a typed 0 means the same).";
 
 /// Frameserver trim is in frame numbers, not seconds.
 pub const TRIM_FRAMES: &str = "Encode only part of the timeline, by first and last frame number. Leave this off to use the whole clip.";
