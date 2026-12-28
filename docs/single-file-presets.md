@@ -97,6 +97,8 @@ Ticking **Enable cropping** with nothing set opens the **Set up crop** window. *
 
 **Chapter creator…** opens a window where you choose the chapter mode (none, automatic every N minutes, your own list, or both), edit your list, import chapters from text and see a preview.
 
+**Export .txt…** saves the chapters to a `.txt` file, and **Copy** puts them on the clipboard, in the same FFMETADATA1 format the preview shows. This lets you take the chapters from one version of a movie and use them on another version: load the file again with **Import from text** › **Open .txt…**, or paste its contents into the Import from text box. **Shift all chapters by [ ] seconds**, with **Shift back (-)** and **Shift forward (+)**, moves every chapter in the list earlier or later by whole or decimal seconds, keeping the titles. Chapters that would go before 00:00:00 stay there, and **Undo shift** reverses the last shift.
+
 ![The Chapter creator on a video with no chapters. Mode choices include No chapters, Automatic every n minutes, Manual chapters only and Automatic + manual, with Add row, the chapter wizard, import from text, a preview, and Save and close.](images/chapter-creator.png)
 
 Your changes are kept as you edit. **Save and close** at the bottom closes the window, and closing it with **×** keeps your changes too.

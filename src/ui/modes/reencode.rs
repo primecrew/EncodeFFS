@@ -242,6 +242,7 @@ impl Mode for ReencodeMode {
             out_dur: full.map(|d| reencode::trimmed_output_duration(d, st.trim_start, st.trim_end_at)),
             trim_start: st.trim_start,
             batch_note: None,
+            path: Some(st.input.as_str()),
         };
         let creator = &mut self.creator;
         egui::Grid::new("m1c").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {

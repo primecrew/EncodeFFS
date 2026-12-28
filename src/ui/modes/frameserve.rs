@@ -795,7 +795,8 @@ impl Mode for FrameserveMode {
         section(ui, "Chapters & output");
         let dur = self.duration();
         let st = &mut self.st;
-        let src = Source { info: self.probe.info(), probing: self.probe.busy(), out_dur: dur, trim_start: 0.0, batch_note: None };
+        let signpost = st.signpost.clone();
+        let src = Source { info: self.probe.info(), probing: self.probe.busy(), out_dur: dur, trim_start: 0.0, batch_note: None, path: Some(signpost.as_str()) };
         let creator = &mut self.creator;
         egui::Grid::new("fs_o").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
             if output_rows_sfx(ui, "fs_out", &mut st.out_dir, &mut st.out_name, &mut st.suffix, &cx.settings.output_folder, &cx.settings.recent_folders) {

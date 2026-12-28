@@ -362,7 +362,13 @@ Re-encode, Custom pipeline (one file or several) and Batch re-encode can write c
   ```
   (also opens a .txt or an existing FFMETADATA file), **load the file's own chapters** to edit them, a
   **Chapter wizard…** (below), and a live
-  **preview** with start/end/length and the exact FFMETADATA1 file. Errors (duplicate or out-of-range times, invalid
+  **preview** with start/end/length and the exact FFMETADATA1 file.
+  **Export .txt…** saves that FFMETADATA1 text to a `.txt` file and **Copy** puts it on the clipboard, so the
+  chapters of one version of a movie can be used on another version. Load an exported file again with
+  **Import from text** › **Open .txt…**, or paste its contents into the Import from text box.
+  **Shift all chapters by [ ] seconds** with **Shift back (-)** / **Shift forward (+)** moves every chapter in the
+  list earlier or later (whole or decimal seconds); chapters that would go before 00:00:00 stay there, and
+  **Undo shift** reverses the last shift. Errors (duplicate or out-of-range times, invalid
   times, trim longer than the input) are shown before you run. **Save and close** at the bottom closes it; changes are
   kept as you edit, so closing with × keeps them too.
 - **Chapter wizard…** (next to **Create chapters…** and **Chapter creator…**) takes a messy pasted list in three steps.

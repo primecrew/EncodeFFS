@@ -410,6 +410,104 @@ pub fn from_source(chapters: &[(f64, String)], trim_start: f64, output_duration_
         .collect()
 }
 
+/// Read a shift amount in seconds: whole or decimal, optionally signed
+/// ("1.5", "+3", "-0.250", ".5", "1,5"). Returns milliseconds, rounded.
+pub fn parse_shift_seconds(s: &str) -> Result<i64, String> {
+    let t = s.trim().replace(',', ".");
+    let bad = || format!("Enter the shift in seconds, for example 1.5 or 0.25 (not \"{}\").", s.trim());
+    if t.is_empty() {
+        return Err("Enter how many seconds to shift, for example 1.5.".into());
+    }
+    let body = t.strip_prefix(['+', '-']).unwrap_or(&t);
+    if body.is_empty() || !body.chars().all(|c| c.is_ascii_digit() || c == '.') || body.chars().filter(|c| *c == '.').count() > 1 || !body.chars().any(|c| c.is_ascii_digit()) {
+        return Err(bad());
+    }
+    let v: f64 = t.parse().map_err(|_| bad())?;
+    if !v.is_finite() || v.abs() > 1.0e9 {
+        return Err(bad());
+    }
+    Ok((v * 1000.0).round() as i64)
+}
+
+/// A shift amount in seconds for messages: "1.5", "2", "0.25".
+pub fn fmt_shift_secs(ms: i64) -> String {
+    let t = format!("{:.3}", ms.abs() as f64 / 1000.0);
+    t.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// What shifting the manual list did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShiftResult {
+    /// Chapters whose time changed.
+    pub moved: usize,
+    /// Chapters that would have gone before 00:00:00 and were set to 00:00:00.
+    pub clamped: usize,
+    /// Rows whose time could not be read (left as they were).
+    pub invalid: usize,
+    /// Chapters now at or past the output end (only counted when the length is known).
+    pub past_end: usize,
+}
+
+/// Move every manual chapter by `delta_ms` (positive = later, negative = earlier).
+/// Times below 0 become 00:00:00. Titles, numbering and order are kept; the time is
+/// written back with `fmt_ms`. Empty rows and unreadable times are left alone.
+pub fn shift_manual(manual: &mut [ManualChapter], delta_ms: i64, output_duration_s: Option<f64>) -> ShiftResult {
+    let mut r = ShiftResult::default();
+    let end_total = output_duration_s.filter(|d| *d > 0.0).map(|d| (d * 1000.0).round() as i64);
+    for m in manual.iter_mut() {
+        if m.time.trim().is_empty() {
+            continue;
+        }
+        let Ok(ms) = parse_hms(&m.time) else {
+            r.invalid += 1;
+            continue;
+        };
+        let mut new = ms + delta_ms;
+        if new < 0 {
+            new = 0;
+            r.clamped += 1;
+        }
+        if end_total.is_some_and(|e| new >= e) {
+            r.past_end += 1;
+        }
+        if new != ms {
+            r.moved += 1;
+            m.time = fmt_ms(new);
+        }
+    }
+    r
+}
+
+/// The manual list as an FFmpeg chapter file (FFMETADATA1) when the video length is
+/// not known: START is each chapter's time, END is the next chapter's start, and the
+/// last chapter is 1 second long (like the Chapter wizard's save). Untitled chapters
+/// are named "Chapter N". Rows with an empty or unreadable time are left out.
+/// Returns the text and how many rows were left out.
+pub fn manual_ffmetadata(manual: &[ManualChapter], crlf: bool) -> (String, usize) {
+    let mut rows: Vec<(i64, String)> = vec![];
+    let mut skipped = 0;
+    for m in manual {
+        if m.time.trim().is_empty() {
+            continue;
+        }
+        match parse_hms(&m.time) {
+            Ok(ms) => rows.push((ms, m.title.trim().to_string())),
+            Err(_) => skipped += 1,
+        }
+    }
+    rows.sort_by_key(|r| r.0);
+    let list: Vec<Chapter> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, (start, title))| Chapter {
+            start_ms: *start,
+            end_ms: rows.get(i + 1).map(|n| n.0).filter(|n| n > start).unwrap_or(start + 1000),
+            title: if title.is_empty() { format!("Chapter {}", i + 1) } else { title.clone() },
+        })
+        .collect();
+    (ffmetadata_with(&list, crlf), skipped)
+}
+
 /// Sort manual entries by time (unparsable times last).
 pub fn sort_manual(manual: &mut [ManualChapter]) {
     manual.sort_by_key(|m| parse_hms(&m.time).unwrap_or(i64::MAX));
@@ -588,5 +686,81 @@ mod tests {
         assert!(d.join("other.ffmeta").exists());
         assert!(d.join("my clip_ffenc.avs").exists(), "saved scripts are never cleaned up");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    fn mc(t: &str, title: &str) -> ManualChapter {
+        ManualChapter { time: t.into(), title: title.into() }
+    }
+
+    #[test]
+    fn shift_seconds_parsing() {
+        assert_eq!(parse_shift_seconds("1.5").unwrap(), 1500);
+        assert_eq!(parse_shift_seconds("+3").unwrap(), 3000);
+        assert_eq!(parse_shift_seconds("-0.250").unwrap(), -250);
+        assert_eq!(parse_shift_seconds(" 2 ").unwrap(), 2000);
+        assert_eq!(parse_shift_seconds(".5").unwrap(), 500);
+        assert_eq!(parse_shift_seconds("1,25").unwrap(), 1250);
+        assert_eq!(parse_shift_seconds("0.0004").unwrap(), 0);
+        for bad in ["", "abc", "1.2.3", "-", "1s", "1:02"] {
+            assert!(parse_shift_seconds(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn shift_forward_and_back() {
+        let mut m = vec![mc("00:00:00", "Intro"), mc("00:10:00.500", "Middle"), mc("01:02:03.250", "End credits")];
+        let r = shift_manual(&mut m, 1500, None);
+        assert_eq!((r.moved, r.clamped, r.invalid, r.past_end), (3, 0, 0, 0));
+        assert_eq!(m, vec![mc("00:00:01.500", "Intro"), mc("00:10:02", "Middle"), mc("01:02:04.750", "End credits")]);
+        let r = shift_manual(&mut m, -250, None);
+        assert_eq!(r.moved, 3);
+        assert_eq!(m, vec![mc("00:00:01.250", "Intro"), mc("00:10:01.750", "Middle"), mc("01:02:04.500", "End credits")]);
+        // whole seconds, and back to where it started
+        shift_manual(&mut m, 10_000, None);
+        shift_manual(&mut m, -11_250, None);
+        assert_eq!(m, vec![mc("00:00:00", "Intro"), mc("00:10:00.500", "Middle"), mc("01:02:03.250", "End credits")]);
+    }
+
+    #[test]
+    fn shift_back_clamps_at_zero_and_notes_past_end() {
+        let mut m = vec![mc("00:00:00", "A"), mc("00:00:01", "B"), mc("00:00:05", "C"), mc("", ""), mc("nope", "D")];
+        let r = shift_manual(&mut m, -2000, Some(4.0));
+        assert_eq!(m[0], mc("00:00:00", "A"));
+        assert_eq!(m[1], mc("00:00:00", "B"));
+        assert_eq!(m[2], mc("00:00:03", "C"));
+        assert_eq!(m[3].time, "");
+        assert_eq!(m[4].time, "nope");
+        assert_eq!((r.moved, r.clamped, r.invalid), (2, 2, 1), "A and B both end up at 0:00");
+        let mut m = vec![mc("00:00:03", "A"), mc("00:00:09", "B")];
+        let r = shift_manual(&mut m, 2000, Some(10.0));
+        assert_eq!((r.moved, r.past_end), (2, 1));
+        assert_eq!(m[1].time, "00:00:11", "past the end is kept, not dropped");
+    }
+
+    #[test]
+    fn shift_keeps_format_and_round_trips() {
+        let mut m = vec![mc("00:00:00", "Start"), mc("00:05:00.125", "Part = 2; #x"), mc("00:20:00", "")];
+        let before = manual_ffmetadata(&m, false).0;
+        shift_manual(&mut m, 1500, None);
+        let (after, skipped) = manual_ffmetadata(&m, false);
+        assert_eq!(skipped, 0);
+        assert!(after.starts_with(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1500\nEND=301625\ntitle=Start\n"), "{after}");
+        assert!(after.contains("title=Part \\= 2\\; \\#x\n"), "{after}");
+        assert!(after.contains("title=Chapter 3\n"), "{after}");
+        let back = parse_ffmetadata(&after).unwrap();
+        assert_eq!(back.iter().map(|c| c.start_ms).collect::<Vec<_>>(), vec![1500, 301_625, 1_201_500]);
+        assert_eq!(back[1].title, "Part = 2; #x");
+        // shifting back gives the original file again
+        shift_manual(&mut m, -1500, None);
+        assert_eq!(manual_ffmetadata(&m, false).0, before);
+        // CRLF variant parses the same
+        let crlf = manual_ffmetadata(&m, true).0;
+        assert!(crlf.contains("\r\n") && !crlf.replace("\r\n", "").contains('\n'));
+        assert_eq!(parse_ffmetadata(&crlf).unwrap(), parse_ffmetadata(&before).unwrap());
+        // the simple "time title" list reads the shifted times too
+        shift_manual(&mut m, 1500, None);
+        let simple = m.iter().map(|c| format!("{} {}\n", c.time, c.title)).collect::<String>();
+        let parsed = parse_chapter_list(&simple).unwrap();
+        assert_eq!(parsed[1].time, "00:05:01.625");
     }
 }

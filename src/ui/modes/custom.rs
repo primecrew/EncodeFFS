@@ -354,6 +354,7 @@ impl Mode for CustomMode {
                 out_dur: one.as_ref().and_then(|i| i.any_duration()).map(|d| ffenc::cmd::reencode::trimmed_output_duration(d, o.trim_start, o.trim_end_at)),
                 trim_start: o.trim_start,
                 batch_note: None,
+                path: st.files.first().map(|f| f.as_str()),
             }
         };
         section(ui, "Subtitles, chapters & extras");

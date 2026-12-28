@@ -31,6 +31,8 @@ pub struct Source<'a> {
     pub trim_start: f64,
     /// Batch: replaces the per-file detection line.
     pub batch_note: Option<String>,
+    /// The input file, when there is one (used for the exported file name).
+    pub path: Option<&'a str>,
 }
 
 #[derive(Default)]
@@ -41,6 +43,10 @@ pub struct ChapterCreator {
     import_text: String,
     msg: Option<(bool, String)>,
     show_meta: bool,
+    /// Shift amount in seconds, as typed.
+    shift_secs: String,
+    /// The manual list before the last shift (for Undo shift).
+    shift_undo: Option<Vec<ManualChapter>>,
     wizard: super::chapter_wizard::ChapterWizard,
 }
 
@@ -350,7 +356,14 @@ impl ChapterCreator {
                     self.msg = Some((true, "Copied.".into()));
                 }
                 if let Some(replace) = go {
-                    match chapters::parse_chapter_list(&self.import_text) {
+                    let parsed = if self.import_text.trim_start_matches('\u{feff}').trim_start().starts_with(";FFMETADATA1") {
+                        chapters::parse_ffmetadata(&self.import_text).map(|l| {
+                            l.iter().map(|c| ManualChapter { time: chapters::fmt_ms(c.start_ms), title: c.title.clone() }).collect::<Vec<_>>()
+                        })
+                    } else {
+                        chapters::parse_chapter_list(&self.import_text)
+                    };
+                    match parsed {
                         Ok(l) if l.is_empty() => self.msg = Some((false, "Nothing to import.".into())),
                         Ok(l) => {
                             let n = l.len();
@@ -368,6 +381,8 @@ impl ChapterCreator {
                 }
             });
         });
+
+        self.export_shift_ui(ui, spec, src);
 
         if let Some((ok, m)) = &self.msg {
             ui.colored_label(if *ok { crate::ui::theme::c().ok } else { crate::ui::theme::c().err }, m);
@@ -413,6 +428,150 @@ impl ChapterCreator {
                 }
             }
         }
+    }
+
+    /// The chapter file text to export or copy: the same FFMETADATA1 text as the
+    /// preview when the final list can be built, otherwise the manual list itself.
+    /// Returns the text and a short note (empty when it is exactly the preview).
+    fn export_text(&self, spec: &Spec, src: &Source) -> Option<(String, String)> {
+        let crlf = cfg!(windows);
+        let has = src.info.map(|i| i.has_chapters()).unwrap_or(true);
+        let mode = if *spec.mode == ChapterMode::Off && *spec.auto_if_none && !has { ChapterMode::Auto } else { *spec.mode };
+        if mode != ChapterMode::Off {
+            if let Some(d) = src.out_dur.filter(|d| *d > 0.0) {
+                if let Ok(list) = chapters::build_chapters(d, mode, *spec.interval_min * 60.0, spec.manual).and_then(|l| chapters::validate(&l, d).map(|_| l)) {
+                    if !list.is_empty() {
+                        return Some((chapters::ffmetadata_with(&list, crlf), String::new()));
+                    }
+                }
+            }
+        }
+        if !spec.manual.iter().any(|m| !m.time.trim().is_empty()) {
+            return None;
+        }
+        let (text, skipped) = chapters::manual_ffmetadata(spec.manual, crlf);
+        let mut note = String::from(" This is the manual list");
+        if src.out_dur.filter(|d| *d > 0.0).is_none() {
+            note.push_str("; the video length isn't known, so the last chapter is saved as 1 second long");
+        }
+        note.push('.');
+        if skipped > 0 {
+            note.push_str(&format!(" {skipped} row(s) with an unreadable time left out."));
+        }
+        Some((text, note))
+    }
+
+    fn export_file_name(src: &Source) -> String {
+        let stem = src
+            .path
+            .filter(|_| src.batch_note.is_none())
+            .map(|p| p.trim())
+            .filter(|p| !p.is_empty())
+            .and_then(|p| std::path::Path::new(p).file_stem())
+            .map(|s| s.to_string_lossy().trim().to_string())
+            .filter(|s| !s.is_empty());
+        match stem {
+            Some(s) => format!("{s}-chapters.txt"),
+            None => "chapters.txt".into(),
+        }
+    }
+
+    fn shift_by(&mut self, spec: &mut Spec, src: &Source, forward: bool) {
+        let amount = match chapters::parse_shift_seconds(&self.shift_secs) {
+            Ok(ms) => ms.abs(),
+            Err(e) => {
+                self.msg = Some((false, e));
+                return;
+            }
+        };
+        if amount == 0 {
+            self.msg = Some((true, "Nothing shifted: the amount is 0 seconds.".into()));
+            return;
+        }
+        let delta = if forward { amount } else { -amount };
+        let before = spec.manual.clone();
+        let r = chapters::shift_manual(spec.manual, delta, src.out_dur);
+        if r.moved == 0 && r.clamped == 0 {
+            self.msg = Some((false, if r.invalid > 0 { "Nothing shifted: no chapter has a readable time.".into() } else { "Nothing to shift: add chapters or load the file's chapters first.".into() }));
+            return;
+        }
+        self.shift_undo = Some(before);
+        self.manual_on(spec);
+        let secs = chapters::fmt_shift_secs(amount);
+        let readable = spec.manual.iter().filter(|c| chapters::parse_hms(&c.time).is_ok()).count();
+        let n = readable;
+        let mut m = format!("Shifted {n} chapter{} {} by {secs} s.", if n == 1 { "" } else { "s" }, if forward { "forward" } else { "back" });
+        if r.clamped > 0 {
+            m.push_str(&format!(" {} set to 00:00:00 (would have gone before the start).", r.clamped));
+        }
+        if r.past_end > 0 {
+            m.push_str(&format!(" {} now at or past the end of the video.", r.past_end));
+        }
+        if r.invalid > 0 {
+            m.push_str(&format!(" {} row(s) with an unreadable time left as they were.", r.invalid));
+        }
+        // chapters pushed together at 00:00:00 share a time; the preview says so
+        let zeros = spec.manual.iter().filter(|c| chapters::parse_hms(&c.time).ok() == Some(0)).count();
+        if r.clamped > 0 && zeros > 1 {
+            m.push_str(" Some chapters now share 00:00:00; edit or delete one if needed.");
+        }
+        self.msg = Some((true, m));
+    }
+
+    /// Export, copy and shift controls for the chapter list.
+    fn export_shift_ui(&mut self, ui: &mut Ui, spec: &mut Spec, src: &Source) {
+        let export = self.export_text(spec, src);
+        let have_manual = spec.manual.iter().any(|m| chapters::parse_hms(&m.time).is_ok());
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Save or copy chapters").strong());
+            let ex = ui.add_enabled(export.is_some(), egui::Button::new("Export .txt…"));
+            let ex = if export.is_some() { ex.on_hover_text("Save the chapters as a .txt file in the FFMETADATA1 format shown in the preview. Open it later with Import from text › Open .txt…, or paste its contents into Import from text.") } else { ex.on_disabled_hover_text("Add chapters, or load the file's chapters, to export them.") };
+            if ex.clicked() {
+                if let Some((text, note)) = &export {
+                    let mut dlg = rfd::FileDialog::new().set_title("Export chapters").add_filter("Text files (*.txt)", &["txt"]).set_file_name(Self::export_file_name(src));
+                    if let Some(dir) = src.path.filter(|_| src.batch_note.is_none()).and_then(|p| std::path::Path::new(p.trim()).parent()).filter(|d| d.is_dir()) {
+                        dlg = dlg.set_directory(dir);
+                    }
+                    if let Some(path) = dlg.save_file() {
+                        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.display().to_string());
+                        self.msg = Some(match std::fs::write(&path, text.as_bytes()) {
+                            Ok(()) => (true, format!("Exported chapters to {name}.{note}")),
+                            Err(e) => (false, format!("Could not export {name}: {e}")),
+                        });
+                    }
+                }
+            }
+            let cp = ui.add_enabled(export.is_some(), egui::Button::new("Copy"));
+            let cp = if export.is_some() { cp.on_hover_text("Copy the chapters to the clipboard in the FFMETADATA1 format shown in the preview.") } else { cp.on_disabled_hover_text("Add chapters, or load the file's chapters, to copy them.") };
+            if cp.clicked() {
+                if let Some((text, note)) = &export {
+                    ui.ctx().copy_text(text.clone());
+                    self.msg = Some((true, format!("Copied to clipboard.{note}")));
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Shift all chapters by");
+            ui.add_enabled(have_manual, egui::TextEdit::singleline(&mut self.shift_secs).hint_text("1.5").desired_width(60.0))
+                .on_hover_text("Seconds, whole or decimal, for example 1.5 or 0.25");
+            ui.label("seconds");
+            let tip_back = "Move every chapter earlier by this many seconds. Chapters that would go before 00:00:00 stay at 00:00:00.";
+            let tip_fwd = "Move every chapter later by this many seconds.";
+            if ui.add_enabled(have_manual, egui::Button::new("Shift back (-)")).on_hover_text(tip_back).on_disabled_hover_text("Add chapters, or load the file's chapters, to shift them.").clicked() {
+                self.shift_by(spec, src, false);
+            }
+            if ui.add_enabled(have_manual, egui::Button::new("Shift forward (+)")).on_hover_text(tip_fwd).on_disabled_hover_text("Add chapters, or load the file's chapters, to shift them.").clicked() {
+                self.shift_by(spec, src, true);
+            }
+            if self.shift_undo.is_some() && ui.button("Undo shift").on_hover_text("Put the chapter times back to how they were before the last shift.").clicked() {
+                if let Some(prev) = self.shift_undo.take() {
+                    *spec.manual = prev;
+                    self.msg = Some((true, "Shift undone.".into()));
+                }
+            }
+        });
+        hint(ui, "Moves every chapter in the list earlier or later, keeping the titles. Handy when the same movie in another version starts a little differently.");
     }
 
     /// Editing the manual list implies a manual mode.
