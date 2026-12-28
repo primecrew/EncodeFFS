@@ -12,6 +12,7 @@ use super::common::hint;
 const SHIFT_TIP: &str = "Chapter times in the creator count from the start of the trimmed video. A list copied from a web page or a video description usually counts from the start of the original video, so the trim start is taken off every time. Chapters before the trim start are left out.";
 const SORT_TIP: &str = "Puts the chapters in time order. Chapters that are out of order, or share a time, will show in red in the Chapter creator.";
 const START_TIP: &str = "Most players expect the first chapter to start at the very beginning. This adds one called \"Start\" at 00:00:00.";
+const FORMAT_TIP: &str = "Auto-detect reads either kind of list.\n\nSimple list, one chapter per line:\n0:00 Intro\n12:30 Boss fight\n\nFFmpeg chapter file (FFMETADATA1):\n;FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=750000\ntitle=Intro\n\nPick a format only if you want to force one. A file exported from the Chapter creator is an FFmpeg chapter file.";
 const KIND_TIP: &str = "FFmpeg chapter file (FFMETADATA) is what FFmpeg reads with -i and -map_chapters; it also works in some other tools. Simple list is plain text like \"00:12:30 Boss fight\", handy for pasting back here or into a video description.";
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -23,6 +24,8 @@ enum FileKind {
 
 #[derive(Default)]
 pub struct ChapterWizard {
+    /// How the pasted or opened text is read.
+    format: chapters::ChapterTextFormat,
     open: bool,
     text: String,
     guide_done: bool,
@@ -39,6 +42,8 @@ pub struct ChapterWizard {
 /// The pasted list after the steps the user ticked.
 struct Built {
     pasted: ct::Pasted,
+    ffmetadata: bool,
+    error: Option<String>,
     /// Chapters left out because they are before the trim start.
     dropped: usize,
     /// After shifting, before sorting (to say whether sorting is needed).
@@ -78,7 +83,21 @@ impl ChapterWizard {
     }
 
     fn build(&self, trim: f64) -> Built {
-        let pasted = ct::parse_pasted(&self.text);
+        let read = chapters::read_chapter_text(&self.text, self.format, true);
+        let pasted = if read.ffmetadata {
+            ct::Pasted {
+                chapters: read
+                    .chapters
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| Found { ms: chapters::parse_hms(&m.time).unwrap_or(0), title: m.title.clone(), line: i + 1 })
+                    .collect(),
+                skipped: vec![],
+            }
+        } else {
+            ct::parse_pasted(&self.text)
+        };
+        let pasted = if read.error.is_some() { ct::Pasted::default() } else { pasted };
         let (shifted, dropped) = if trim > 0.0 && !self.keep_times { ct::shift_back(&pasted.chapters, trim) } else { (pasted.chapters.clone(), 0) };
         let mut list = shifted.clone();
         if self.sort {
@@ -88,7 +107,7 @@ impl ChapterWizard {
         if self.add_start {
             ct::add_start(&mut list, "Start");
         }
-        Built { pasted, dropped, unsorted: shifted, lacks_start, list }
+        Built { pasted, ffmetadata: read.ffmetadata, error: read.error, dropped, unsorted: shifted, lacks_start, list }
     }
 
     /// Returns a message when the chapters were put in the manual list this frame.
@@ -134,19 +153,57 @@ impl ChapterWizard {
 
         // ── Step 1 ────────────────────────────────────────────────
         ui.add_space(6.0);
-        ui.label(RichText::new("1. Paste your list").strong());
+        ui.label(RichText::new("1. Paste or open a chapter list").strong());
+        ui.horizontal(|ui| {
+            ui.label("Format");
+            egui::ComboBox::from_id_salt(format!("{id}_wiz_format"))
+                .selected_text(match self.format {
+                    chapters::ChapterTextFormat::Auto => "Auto-detect",
+                    chapters::ChapterTextFormat::Simple => "Simple list",
+                    chapters::ChapterTextFormat::Ffmetadata => "FFmpeg (FFMETADATA1)",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.format, chapters::ChapterTextFormat::Auto, "Auto-detect");
+                    ui.selectable_value(&mut self.format, chapters::ChapterTextFormat::Simple, "Simple list");
+                    ui.selectable_value(&mut self.format, chapters::ChapterTextFormat::Ffmetadata, "FFmpeg (FFMETADATA1)");
+                });
+            tip(ui, FORMAT_TIP);
+            if ui.button("Open .txt…").on_hover_text("Open a chapter list or an FFmpeg chapter file (.txt) into the box below.").clicked() {
+                if let Some(pth) = rfd::FileDialog::new().set_title("Open chapter list").add_filter("Text files (*.txt)", &["txt"]).add_filter("All files", &["*"]).pick_file() {
+                    match std::fs::read_to_string(&pth) {
+                        Ok(t) => {
+                            self.text = t.trim_start_matches('\u{feff}').to_string();
+                            self.msg = None;
+                        }
+                        Err(e) => self.msg = Some((false, format!("Could not read {}: {e}", pth.display()))),
+                    }
+                }
+            }
+            if ui.add_enabled(!self.text.is_empty(), egui::Button::new("Clear")).on_hover_text("Empty the box.").clicked() {
+                self.text.clear();
+                self.msg = None;
+            }
+        });
         ui.add(
             egui::TextEdit::multiline(&mut self.text)
                 .desired_rows(7)
                 .desired_width(f32::INFINITY)
                 .font(egui::TextStyle::Monospace)
-                .hint_text("0:00 Intro\n12:30 – Boss fight [1]\n• Credits (1:02:03)"),
+                .hint_text("0:00 Intro\n12:30 – Boss fight [1]\n• Credits (1:02:03)\n\nor an FFmpeg chapter file:\n;FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\ntitle=Intro"),
         );
         if self.text.trim().is_empty() {
-            hint(ui, "The time can be at the start or the end of a line, or in brackets. Both h:mm:ss and mm:ss work.");
+            hint(ui, "Paste a simple timestamp list or an FFmpeg chapter file (FFMETADATA1), or click Open .txt…. Both kinds are detected automatically.");
+        } else if let Some(e) = &b.error {
+            ui.colored_label(c.warn, e);
         } else {
             let n = b.pasted.chapters.len();
-            let mut line = format!("Found {n} chapter{}.", if n == 1 { "" } else { "s" });
+            let plural = if n == 1 { "" } else { "s" };
+            let forced = self.format != chapters::ChapterTextFormat::Auto;
+            let mut line = if b.ffmetadata {
+                format!("{}FFmpeg chapter file (FFMETADATA1) — found {n} chapter{plural}.", if forced { "" } else { "Detected " })
+            } else {
+                format!("{}simple chapter list — found {n} chapter{plural}.", if forced { "" } else { "Detected " })
+            };
             if !b.pasted.skipped.is_empty() {
                 line.push_str(&format!(" {} line{} skipped (no time).", b.pasted.skipped.len(), if b.pasted.skipped.len() == 1 { "" } else { "s" }));
             }

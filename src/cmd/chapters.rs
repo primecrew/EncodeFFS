@@ -184,12 +184,136 @@ pub fn unescape_meta(s: &str) -> String {
     o
 }
 
+
+/// True when the text is an FFmpeg chapter file: it starts with `;FFMETADATA1`,
+/// or it has a `[CHAPTER]` line followed (somewhere after it) by a `START=` line,
+/// which also catches a partial paste without the header.
+pub fn looks_like_ffmetadata(text: &str) -> bool {
+    let t = text.trim_start_matches('\u{feff}');
+    let lines = t.lines().map(|l| l.trim().trim_start_matches('\u{feff}'));
+    let first = lines.clone().find(|l| !l.is_empty());
+    if first == Some(";FFMETADATA1") {
+        return true;
+    }
+    let mut seen_chapter = false;
+    for l in lines {
+        if l == "[CHAPTER]" {
+            seen_chapter = true;
+        } else if seen_chapter && l.starts_with("START=") {
+            return true;
+        }
+    }
+    false
+}
+
+/// TIMEBASE is `num/den` (for example `1/1000`, `1/1000000000`, `1/90000`).
+/// A bare whole number `den` is read as `1/den`.
+fn parse_timebase(val: &str) -> Result<(i64, i64), String> {
+    let v = val.trim();
+    let num = |x: &str| x.trim().parse::<i64>().map_err(|_| format!("Invalid TIMEBASE: {val}"));
+    let (n, d) = match v.split_once('/') {
+        Some((n, d)) => (num(n)?, num(d)?),
+        None => (1, num(v)?),
+    };
+    if n <= 0 || d <= 0 {
+        return Err(format!("Invalid TIMEBASE: {val}"));
+    }
+    Ok((n, d))
+}
+
+/// A TIMEBASE tick count to milliseconds, rounded to the nearest millisecond.
+/// Uses i128 so nanosecond values (TIMEBASE=1/1000000000) never overflow.
+fn timebase_to_ms(v: i64, n: i64, d: i64) -> i64 {
+    let num = v as i128 * n as i128 * 1000;
+    let den = d as i128;
+    let q = if num >= 0 { (num * 2 + den) / (den * 2) } else { -((-num * 2 + den) / (den * 2)) };
+    q.clamp(i64::MIN as i128, i64::MAX as i128) as i64
+}
+
+/// Which kind of chapter text the user pasted or opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChapterTextFormat {
+    /// Pick FFmpeg FFMETADATA1 or a simple list from the text itself.
+    #[default]
+    Auto,
+    /// Plain lines such as `0:00 Intro`.
+    Simple,
+    /// FFmpeg `;FFMETADATA1` / `[CHAPTER]` text.
+    Ffmetadata,
+}
+
+/// Result of reading chapter text in one of the formats.
+#[derive(Debug, Clone, Default)]
+pub struct ReadChapters {
+    /// True when the text was read as FFmpeg FFMETADATA1.
+    pub ffmetadata: bool,
+    pub chapters: Vec<ManualChapter>,
+    /// Simple-list lines that had no readable time (line number, text).
+    pub skipped: Vec<(usize, String)>,
+    /// Set when the chosen format could not read the text.
+    pub error: Option<String>,
+}
+
+fn one_line(title: &str) -> String {
+    title.replace("\r\n", " ").replace(['\n', '\r'], " ").trim().to_string()
+}
+
+/// Read chapter text as FFMETADATA1 or as a simple `time title` list.
+/// `simple_lenient` chooses the wizard's forgiving line reader (time anywhere on
+/// the line) instead of the stricter "time first" reader used by Import from text.
+pub fn read_chapter_text(text: &str, format: ChapterTextFormat, simple_lenient: bool) -> ReadChapters {
+    let is_meta = match format {
+        ChapterTextFormat::Auto => looks_like_ffmetadata(text),
+        ChapterTextFormat::Simple => false,
+        ChapterTextFormat::Ffmetadata => true,
+    };
+    if is_meta {
+        if format == ChapterTextFormat::Ffmetadata && !looks_like_ffmetadata(text) && !text.trim().is_empty() {
+            return ReadChapters {
+                ffmetadata: true,
+                error: Some("This doesn't look like an FFmpeg chapter file (FFMETADATA1). It should contain [CHAPTER] blocks with START= and title= lines. Choose Auto-detect or Simple list for a plain timestamp list.".into()),
+                ..Default::default()
+            };
+        }
+        return match parse_ffmetadata(text) {
+            Ok(list) if list.is_empty() => ReadChapters { ffmetadata: true, error: Some("No chapters found in this FFmpeg chapter file (FFMETADATA1).".into()), ..Default::default() },
+            Ok(list) => ReadChapters {
+                ffmetadata: true,
+                chapters: list.into_iter().map(|c| ManualChapter { time: fmt_ms(c.start_ms), title: one_line(&c.title) }).collect(),
+                ..Default::default()
+            },
+            Err(e) => ReadChapters { ffmetadata: true, error: Some(format!("Could not read this FFmpeg chapter file (FFMETADATA1): {e}")), ..Default::default() },
+        };
+    }
+    if simple_lenient {
+        let p = crate::cmd::chapter_text::parse_pasted(text);
+        ReadChapters {
+            ffmetadata: false,
+            chapters: p.chapters.iter().map(|f| ManualChapter { time: fmt_ms(f.ms), title: f.title.clone() }).collect(),
+            skipped: p.skipped,
+            error: None,
+        }
+    } else {
+        match parse_chapter_list(text) {
+            Ok(l) => ReadChapters { chapters: l, ..Default::default() },
+            Err(e) => ReadChapters { error: Some(e), ..Default::default() },
+        }
+    }
+}
+
 /// Parse the chapters of an FFMETADATA1 text (TIMEBASE honoured, times returned in ms).
 /// Used for round-trip checks and to read back chapter files.
 pub fn parse_ffmetadata(text: &str) -> Result<Vec<Chapter>, String> {
-    let text = text.replace("\r\n", "\n");
-    let mut lines = text.split('\n');
-    if lines.next().map(|l| l.trim_end()) != Some(";FFMETADATA1") {
+    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let mut lines = text.split('\n').peekable();
+    // Leading blank lines are fine; the ;FFMETADATA1 header may be missing when
+    // someone pastes only the [CHAPTER] blocks.
+    while lines.peek().map(|l| l.trim().is_empty()).unwrap_or(false) {
+        lines.next();
+    }
+    if lines.peek().map(|l| l.trim_end().trim_start_matches('\u{feff}') == ";FFMETADATA1").unwrap_or(false) {
+        lines.next();
+    } else if !looks_like_ffmetadata(&text) {
         return Err("Missing ;FFMETADATA1 header".into());
     }
     // join escaped newlines (a line ending in an odd number of backslashes continues)
@@ -213,7 +337,7 @@ pub fn parse_ffmetadata(text: &str) -> Result<Vec<Chapter>, String> {
             if d == 0 || n <= 0 {
                 return Err("Invalid TIMEBASE".into());
             }
-            let ms = |v: i64| ((v as i128 * n as i128 * 1000) as f64 / d as f64).round() as i64;
+            let ms = |v: i64| timebase_to_ms(v, n, d);
             out.push(Chapter { start_ms: ms(s), end_ms: ms(e), title: t });
         }
         Ok(())
@@ -251,9 +375,9 @@ pub fn parse_ffmetadata(text: &str) -> Result<Vec<Chapter>, String> {
         let num = |v: &str| v.trim().parse::<i64>().map_err(|_| format!("Not an integer: {v}"));
         match key.as_str() {
             "TIMEBASE" => {
-                let (n, d) = val.split_once('/').ok_or("TIMEBASE must be n/d")?;
-                c.0 = num(n)?;
-                c.1 = num(d)?;
+                let (n, d) = parse_timebase(val)?;
+                c.0 = n;
+                c.1 = d;
             }
             "START" => c.2 = num(val)?,
             "END" => c.3 = num(val)?,
@@ -762,5 +886,75 @@ mod tests {
         let simple = m.iter().map(|c| format!("{} {}\n", c.time, c.title)).collect::<String>();
         let parsed = parse_chapter_list(&simple).unwrap();
         assert_eq!(parsed[1].time, "00:05:01.625");
+    }
+
+    #[test]
+    fn ffmetadata_nanosecond_timebase_no_overflow() {
+        let text = ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000000000\nSTART=4359704000000\nEND=7200000000000\ntitle=Later\n[CHAPTER]\nTIMEBASE=1/1000000000\nSTART=14400000000000\nEND=14400500000000\ntitle=Four hours\n";
+        let c = parse_ffmetadata(text).unwrap();
+        assert_eq!((c[0].start_ms, c[0].end_ms), (4_359_704, 7_200_000));
+        assert_eq!((c[1].start_ms, c[1].end_ms), (14_400_000, 14_400_500));
+    }
+
+    #[test]
+    fn ffmetadata_90000_timebase_and_bare_denominator() {
+        let c = parse_ffmetadata(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/90000\nSTART=90000\nEND=180000\ntitle=x\n").unwrap();
+        assert_eq!((c[0].start_ms, c[0].end_ms), (1000, 2000));
+        let c = parse_ffmetadata(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/24000\nSTART=24000\nEND=48000\ntitle=x\n").unwrap();
+        assert_eq!(c[0].start_ms, 1000);
+        let c = parse_ffmetadata(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1000\nSTART=2500\nEND=3000\ntitle=x\n").unwrap();
+        assert_eq!(c[0].start_ms, 2500);
+        // omitted TIMEBASE defaults to 1/1000
+        let c = parse_ffmetadata("[CHAPTER]\nSTART=1500\nEND=2000\ntitle=x\n").unwrap();
+        assert_eq!(c[0].start_ms, 1500);
+    }
+
+    #[test]
+    fn ffmetadata_title_unescaping() {
+        let c = parse_ffmetadata(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=A\\=B\\; C\\#1 \\\\ end\n").unwrap();
+        assert_eq!(c[0].title, "A=B; C#1 \\ end");
+        let c = parse_ffmetadata(";FFMETADATA1\n[CHAPTER]\nSTART=0\nEND=1\ntitle=Line\\\none\n").unwrap();
+        assert_eq!(c[0].title, "Line\none");
+        let read = read_chapter_text(";FFMETADATA1\n[CHAPTER]\nSTART=0\nEND=1\ntitle=Line\\\none\n", ChapterTextFormat::Auto, true);
+        assert_eq!(read.chapters[0].title, "Line one");
+    }
+
+    #[test]
+    fn partial_chapter_blocks_without_header() {
+        let text = "[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Intro\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Next\n";
+        assert!(looks_like_ffmetadata(text));
+        assert!(looks_like_ffmetadata("\u{feff};FFMETADATA1\n"));
+        assert!(!looks_like_ffmetadata("0:00 Intro\n1:00 Next\n"));
+        let c = parse_ffmetadata(text).unwrap();
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[1].title, "Next");
+        assert!(parse_ffmetadata("[CHAPTER]\n").is_err());
+    }
+
+    #[test]
+    fn format_modes_auto_simple_and_ffmpeg() {
+        let meta = ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=5000\ntitle=Intro\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=5000\nEND=9000\ntitle=Boss\n";
+        let simple = "0:00 Intro\n0:05 Boss fight\n";
+        let auto_meta = read_chapter_text(meta, ChapterTextFormat::Auto, true);
+        assert!(auto_meta.ffmetadata && auto_meta.error.is_none());
+        assert_eq!(auto_meta.chapters.len(), 2);
+        assert_eq!(parse_hms(&auto_meta.chapters[1].time).unwrap(), 5000);
+        let auto_simple = read_chapter_text(simple, ChapterTextFormat::Auto, true);
+        assert!(!auto_simple.ffmetadata && auto_simple.error.is_none());
+        assert_eq!(auto_simple.chapters.len(), 2);
+        let forced_simple = read_chapter_text(simple, ChapterTextFormat::Simple, true);
+        assert!(!forced_simple.ffmetadata);
+        assert_eq!(forced_simple.chapters.len(), 2);
+        let forced_meta = read_chapter_text(meta, ChapterTextFormat::Ffmetadata, true);
+        assert!(forced_meta.ffmetadata && forced_meta.error.is_none());
+        assert_eq!(forced_meta.chapters.len(), 2);
+        let wrong = read_chapter_text(simple, ChapterTextFormat::Ffmetadata, true);
+        assert!(wrong.ffmetadata);
+        let err = wrong.error.unwrap();
+        assert!(err.contains("doesn't look like an FFmpeg chapter file"), "{err}");
+        assert!(wrong.chapters.is_empty());
+        let partial = read_chapter_text("[CHAPTER]\nSTART=0\nEND=1000\ntitle=Intro\n", ChapterTextFormat::Ffmetadata, false);
+        assert!(partial.error.is_none());
+        assert_eq!(partial.chapters.len(), 1);
     }
 }

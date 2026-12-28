@@ -326,7 +326,7 @@ impl ChapterCreator {
 
         ui.add_space(6.0);
         crate::ui::layout::section(ui, &format!("chapters.import:{id}"), egui::CollapsingHeader::new("Import from text"), false, |ui| {
-            hint(ui, "One chapter per line: \"00:12:30 Title\" (also \"00:12:30 - Title\" or YouTube-style \"0:00 Intro\"). Lines starting with # are ignored.");
+            hint(ui, "One chapter per line: \"00:12:30 Title\" (also \"00:12:30 - Title\" or YouTube-style \"0:00 Intro\"). An FFmpeg chapter file (FFMETADATA1), including one exported with Export .txt…, works here too, even if it starts at [CHAPTER]. Lines starting with # are ignored.");
             ui.add(egui::TextEdit::multiline(&mut self.import_text).desired_rows(5).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
             ui.horizontal(|ui| {
                 let mut go = None;
@@ -339,7 +339,7 @@ impl ChapterCreator {
                 if ui.button("Open .txt…").clicked() {
                     if let Some(p) = rfd::FileDialog::new().add_filter("Text", &["txt", "ffmeta"]).add_filter("All files", &["*"]).pick_file() {
                         match std::fs::read_to_string(&p) {
-                            Ok(t) if t.starts_with(";FFMETADATA1") => match chapters::parse_ffmetadata(&t) {
+                            Ok(t) if chapters::looks_like_ffmetadata(&t) => match chapters::parse_ffmetadata(&t) {
                                 Ok(l) => {
                                     self.import_text = l.iter().map(|c| format!("{} {}", chapters::fmt_ms(c.start_ms), c.title.replace('\n', " "))).collect::<Vec<_>>().join("\n");
                                 }
@@ -356,12 +356,10 @@ impl ChapterCreator {
                     self.msg = Some((true, "Copied.".into()));
                 }
                 if let Some(replace) = go {
-                    let parsed = if self.import_text.trim_start_matches('\u{feff}').trim_start().starts_with(";FFMETADATA1") {
-                        chapters::parse_ffmetadata(&self.import_text).map(|l| {
-                            l.iter().map(|c| ManualChapter { time: chapters::fmt_ms(c.start_ms), title: c.title.clone() }).collect::<Vec<_>>()
-                        })
-                    } else {
-                        chapters::parse_chapter_list(&self.import_text)
+                    let read = chapters::read_chapter_text(&self.import_text, chapters::ChapterTextFormat::Auto, false);
+                    let parsed = match read.error {
+                        Some(e) => Err(e),
+                        None => Ok(read.chapters),
                     };
                     match parsed {
                         Ok(l) if l.is_empty() => self.msg = Some((false, "Nothing to import.".into())),
@@ -522,11 +520,17 @@ impl ChapterCreator {
     fn export_shift_ui(&mut self, ui: &mut Ui, spec: &mut Spec, src: &Source) {
         let export = self.export_text(spec, src);
         let have_manual = spec.manual.iter().any(|m| chapters::parse_hms(&m.time).is_ok());
+        let file_chapters = src.info.filter(|i| i.has_chapters()).map(|i| i.chapters.len()).unwrap_or(0);
+        let disabled_tip = if file_chapters > 0 && spec.manual.is_empty() {
+            format!("Click 'Load the file's {file_chapters} chapter(s)' above, or add chapters first.")
+        } else {
+            String::new()
+        };
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Save or copy chapters").strong());
             let ex = ui.add_enabled(export.is_some(), egui::Button::new("Export .txt…"));
-            let ex = if export.is_some() { ex.on_hover_text("Save the chapters as a .txt file in the FFMETADATA1 format shown in the preview. Open it later with Import from text › Open .txt…, or paste its contents into Import from text.") } else { ex.on_disabled_hover_text("Add chapters, or load the file's chapters, to export them.") };
+            let ex = if export.is_some() { ex.on_hover_text("Save the chapters as a .txt file in the FFMETADATA1 format shown in the preview. Open it later with Import from text › Open .txt…, or paste its contents into Import from text.") } else { ex.on_disabled_hover_text(if disabled_tip.is_empty() { "Add chapters, or load the file's chapters, to export them.".to_string() } else { disabled_tip.clone() }) };
             if ex.clicked() {
                 if let Some((text, note)) = &export {
                     let mut dlg = rfd::FileDialog::new().set_title("Export chapters").add_filter("Text files (*.txt)", &["txt"]).set_file_name(Self::export_file_name(src));
@@ -543,7 +547,7 @@ impl ChapterCreator {
                 }
             }
             let cp = ui.add_enabled(export.is_some(), egui::Button::new("Copy"));
-            let cp = if export.is_some() { cp.on_hover_text("Copy the chapters to the clipboard in the FFMETADATA1 format shown in the preview.") } else { cp.on_disabled_hover_text("Add chapters, or load the file's chapters, to copy them.") };
+            let cp = if export.is_some() { cp.on_hover_text("Copy the chapters to the clipboard in the FFMETADATA1 format shown in the preview.") } else { cp.on_disabled_hover_text(if disabled_tip.is_empty() { "Add chapters, or load the file's chapters, to copy them.".to_string() } else { disabled_tip.clone() }) };
             if cp.clicked() {
                 if let Some((text, note)) = &export {
                     ui.ctx().copy_text(text.clone());

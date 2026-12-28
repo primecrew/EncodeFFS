@@ -99,13 +99,34 @@ Ticking **Enable cropping** with nothing set opens the **Set up crop** window. *
 
 **Export .txt…** saves the chapters to a `.txt` file, and **Copy** puts them on the clipboard, in the same FFMETADATA1 format the preview shows. This lets you take the chapters from one version of a movie and use them on another version: load the file again with **Import from text** › **Open .txt…**, or paste its contents into the Import from text box. **Shift all chapters by [ ] seconds**, with **Shift back (-)** and **Shift forward (+)**, moves every chapter in the list earlier or later by whole or decimal seconds, keeping the titles. Chapters that would go before 00:00:00 stay there, and **Undo shift** reverses the last shift.
 
+**Moving chapters from one version of a movie to another** (for example from a UHD MKV to a 1080p copy that has no chapters):
+
+1. Open the version that has the chapters in the **Chapter creator** and click **Load the file's N chapter(s)**.
+2. Click **Export .txt…** to save them, or **Copy** to put them on the clipboard.
+3. Open the other version in the Chapter creator.
+4. Bring the chapters in with the **Chapter wizard** (**Open .txt…**, or paste them), or with **Import from text** (**Open .txt…**, or paste, then **Replace list** or **Append**). Both read the FFmpeg chapter file.
+5. If the second version starts a little earlier or later, use **Shift all chapters** with **Shift back (-)** or **Shift forward (+)** by that many seconds. **Undo shift** reverses the last shift.
+
 ![The Chapter creator on a video with no chapters. Mode choices include No chapters, Automatic every n minutes, Manual chapters only and Automatic + manual, with Add row, the chapter wizard, import from text, a preview, and Save and close.](images/chapter-creator.png)
 
 Your changes are kept as you edit. **Save and close** at the bottom closes the window, and closing it with **×** keeps your changes too.
 
 **Chapter wizard…** (in the form, and above the list inside the Chapter creator) helps when you have a list of times from somewhere else:
 
-1. **Paste your list.** The time can be at the start or the end of a line, or in brackets, as `h:mm:ss` or `mm:ss`. Bullets, numbers, dashes and citation marks such as `[1]` are cleaned off. Lines without a time are listed as skipped. You may still want to tidy a title or two afterwards.
+1. **Paste or open a chapter list.** Two kinds of list work, and the wizard detects which one you used:
+   - **Simple list:** one chapter per line, such as `0:00 Intro` or `12:30 Boss fight`. The time can be at the start or the end of a line, or in brackets, as `h:mm:ss` or `mm:ss`. Bullets, numbers, dashes and citation marks such as `[1]` are cleaned off. Lines without a time are listed as skipped.
+   - **FFmpeg chapter file (FFMETADATA1):** the format FFmpeg and the Chapter creator's **Export .txt…** use. It looks like this:
+     ```
+     ;FFMETADATA1
+     [CHAPTER]
+     TIMEBASE=1/1000
+     START=0
+     END=750000
+     title=Intro
+     ```
+     A paste that starts at `[CHAPTER]`, without the `;FFMETADATA1` line, is recognised too. Other time bases, such as `TIMEBASE=1/1000000000`, are read correctly.
+
+   Above the box, **Format** is **Auto-detect** unless you want to force **Simple list** or **FFmpeg (FFMETADATA1)**. The **(?)** beside it shows an example of both. **Open .txt…** opens a saved list or chapter file, and **Clear** empties the box. Under the box, a line says which format was read and how many chapters were found, for example "Detected FFmpeg chapter file (FFMETADATA1) — found 23 chapters." You may still want to tidy a title or two afterwards.
 2. **Check against the video.** Chapters past the end, times out of order and two chapters at the same time are flagged. **Sort by time** fixes the order. If you set a trim start, a box takes it off every time. These are warnings only.
 3. **Use or save.** **Use these chapters and close** replaces your list, **Add to my list and close** adds to it, and **Save chapter file…** writes an FFmpeg chapter file or a simple list. **Cancel** or **×** closes the wizard without using the chapters, but keeps the pasted text for this session.
 
