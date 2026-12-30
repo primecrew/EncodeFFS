@@ -372,7 +372,8 @@ Re-encode, Custom pipeline (one file or several) and Batch re-encode can write c
   times, trim longer than the input) are shown before you run. **Save and close** at the bottom closes it; changes are
   kept as you edit, so closing with × keeps them too.
 - **Chapter wizard…** (next to **Create chapters…** and **Chapter creator…**) takes a messy pasted list in three steps.
-  1. *Paste or open a chapter list*: a simple timestamp list or an FFmpeg chapter file (FFMETADATA1) is detected automatically.
+  1. *Paste or open a chapter list*: a simple timestamp list, a numbered or table list, an OGM chapter list, Matroska
+     chapter XML or an FFmpeg chapter file (FFMETADATA1) is detected automatically.
      **Format** (Auto-detect / Simple list / FFmpeg (FFMETADATA1)), **(?)**, **Open .txt…** and **Clear** are on one row above the box,
      and a line under the box says which format was read. For a simple list: the time may be at the start, at the end or in brackets (`h:mm:ss` or `mm:ss`, optional `.mmm`);
      bullets, numbering, the dash or bar after the time and citation marks (`[1]`, `[[1]`, `[citation needed]`) are removed.

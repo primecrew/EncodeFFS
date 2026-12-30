@@ -1172,7 +1172,7 @@ mod broader_lists_1514 {
     use super::*;
     use crate::cmd::chapters::{read_chapter_text, ChapterTextFormat};
 
-    const DAVID: &str = "1\tTarget\t00:00:00.000\n2\tNight's Rest\t00:05:37.086\n3\tHijackers\t00:11:33.693\n4\tStay on the Path\t00:18:31.109\n5\tJust a Customer\t00:20:47.454\n6\tLook for a Book\t00:24:09.865\n7\tCalled to Account\t00:27:45.038\n8\tCursed Be the Ground\t00:31:29.262\n9\tWe're the Future\t00:33:24.210\n10\tNot Talking But Sharing\t00:39:14.560\n11\tWhat Kind of Book?\t00:45:21.927\n12\tI Love This Guy\t00:49:05.734\n13\tWorth the Trouble\t00:54:17.337\n14\tSaving Solara\t00:58:39.432\n15\tProtected Somehow\t01:03:00.151\n16\tVoice in My Head\t01:05:52.073\n17\tGeorge and Martha\t01:11:50.889\n18\tHomewreckers\t01:16:41.388\n19\tJust a Man\t01:20:52.639\n20\tSolara Unbound\t01:26:22.010\n21\tWest Coast\t01:30:27.713\n22\tBook Contents\t01:34:55.815\n23\tA Million Miles Away\t01:41:13.025\n24\tI Kept the Faith\t01:44:47.114\n25\tEnd Titles\t01:48:41.598\n";
+    const NUMBERED_TAB_LIST: &str = "1\tTarget\t00:00:00.000\n2\tNight's Rest\t00:05:37.086\n3\tHijackers\t00:11:33.693\n4\tStay on the Path\t00:18:31.109\n5\tJust a Customer\t00:20:47.454\n6\tLook for a Book\t00:24:09.865\n7\tCalled to Account\t00:27:45.038\n8\tCursed Be the Ground\t00:31:29.262\n9\tWe're the Future\t00:33:24.210\n10\tNot Talking But Sharing\t00:39:14.560\n11\tWhat Kind of Book?\t00:45:21.927\n12\tI Love This Guy\t00:49:05.734\n13\tWorth the Trouble\t00:54:17.337\n14\tSaving Solara\t00:58:39.432\n15\tProtected Somehow\t01:03:00.151\n16\tVoice in My Head\t01:05:52.073\n17\tGeorge and Martha\t01:11:50.889\n18\tHomewreckers\t01:16:41.388\n19\tJust a Man\t01:20:52.639\n20\tSolara Unbound\t01:26:22.010\n21\tWest Coast\t01:30:27.713\n22\tBook Contents\t01:34:55.815\n23\tA Million Miles Away\t01:41:13.025\n24\tI Kept the Faith\t01:44:47.114\n25\tEnd Titles\t01:48:41.598\n";
 
     fn rows(text: &str, lenient: bool) -> Vec<(String, String)> {
         let r = read_chapter_text(text, ChapterTextFormat::Auto, lenient);
@@ -1185,9 +1185,9 @@ mod broader_lists_1514 {
     }
 
     #[test]
-    fn davids_numbered_tab_list_both_paths() {
+    fn numbered_tab_list_both_paths() {
         for lenient in [true, false] {
-            let got = rows(DAVID, lenient);
+            let got = rows(NUMBERED_TAB_LIST, lenient);
             assert_eq!(got.len(), 25, "lenient={lenient}");
             assert_eq!(got[0], ("00:00:00".into(), "Target".into()));
             assert_eq!(got[1], ("00:05:37.086".into(), "Night's Rest".into()));
@@ -1196,7 +1196,7 @@ mod broader_lists_1514 {
             assert!(got.iter().all(|(_, t)| !t.chars().next().unwrap().is_ascii_digit()), "{got:?}");
         }
         // CRLF and BOM too
-        let crlf = format!("\u{feff}{}", DAVID.replace('\n', "\r\n"));
+        let crlf = format!("\u{feff}{}", NUMBERED_TAB_LIST.replace('\n', "\r\n"));
         assert_eq!(rows(&crlf, false).len(), 25);
         assert_eq!(rows(&crlf, false)[3].1, "Stay on the Path");
     }
@@ -1293,7 +1293,7 @@ mod broader_lists_1514 {
         let r = read_chapter_text(meta, ChapterTextFormat::Auto, false);
         assert!(r.ffmetadata);
         assert_eq!(r.chapters[0].title, "Intro");
-        let r = read_chapter_text(DAVID, ChapterTextFormat::Simple, false);
+        let r = read_chapter_text(NUMBERED_TAB_LIST, ChapterTextFormat::Simple, false);
         assert!(!r.ffmetadata);
         assert_eq!(r.chapters.len(), 25);
         assert_eq!(r.chapters[0].title, "Target");

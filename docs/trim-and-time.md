@@ -44,13 +44,15 @@ If an entry can't be read (letters, a negative number, minutes or seconds of 60 
 
 ## Chapter times
 
-The chapter creator's **set from timestamp** and **import from text** accept the same forms, plus `1h2m3s`. One chapter per line, for example:
+The chapter creator's **Set from timestamp** and **Import from text** accept the same forms, plus `1h2m3s`. One chapter per line, for example:
 
 ```
 00:00:00 Intro
 00:12:30 Boss fight
 1:02:03.250 - Credits
 ```
+
+**Import from text** and the **Chapter wizard** also read numbered lists, tables, OGM chapter lists, Matroska chapter XML and FFmpeg chapter files (FFMETADATA1). See [Chapter creator and Chapter wizard](single-file-presets.md#chapter-creator-and-chapter-wizard).
 
 Chapter times count from the start of the trimmed output.
 

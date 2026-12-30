@@ -128,7 +128,7 @@ Your changes are kept as you edit. **Save and close** at the bottom closes the w
      ```
      A paste that starts at `[CHAPTER]`, without the `;FFMETADATA1` line, is recognised too. Other time bases, such as `TIMEBASE=1/1000000000`, are read correctly.
 
-   Above the box, **Format** is **Auto-detect** unless you want to force **Simple list** or **FFmpeg (FFMETADATA1)**. The **(?)** beside it shows an example of both. **Open .txt…** opens a saved list or chapter file, and **Clear** empties the box. Under the box, a line says which format was read and how many chapters were found, for example "Detected FFmpeg chapter file (FFMETADATA1) — found 23 chapters." You may still want to tidy a title or two afterwards.
+   Above the box, **Format** is **Auto-detect** unless you want to force **Simple list** or **FFmpeg (FFMETADATA1)**. The **(?)** beside it shows an example of each kind. **Open .txt…** opens a saved list or chapter file, and **Clear** empties the box. Under the box, a line says which format was read and how many chapters were found, for example "Detected FFmpeg chapter file (FFMETADATA1) — found 23 chapters." You may still want to tidy a title or two afterwards.
 2. **Check against the video.** Chapters past the end, times out of order and two chapters at the same time are flagged. **Sort by time** fixes the order. If you set a trim start, a box takes it off every time. These are warnings only.
 3. **Use or save.** **Use these chapters and close** replaces your list, **Add to my list and close** adds to it, and **Save chapter file…** writes an FFmpeg chapter file or a simple list. **Cancel** or **×** closes the wizard without using the chapters, but keeps the pasted text for this session.
 
