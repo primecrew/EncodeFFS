@@ -4,6 +4,13 @@ User-facing history for **Encode FFS** (stable edition, `master`, `Encode FFS.ex
 
 Create Slideshow is part of this stable build (the old **Slideshow** branch is archived as `archive/slideshow`). The **Codecs** edition (optional HEVC / AV1 video and AC3 audio, H.264 + AAC remaining the default) is now also merged into this stable app. The `codecs` branch is kept for history and is tagged `archive/codecs`. The retired **Experimental UI** branch (`ui-experimental`) remains separate.
 
+## 1.5.14 (unreleased, chapter-export-shift test branch)
+
+- **Chapter lists: more kinds are recognised.** The **Chapter wizard** and **Import from text** in the Chapter creator now read the same lists, and accept more of them. Numbered lists copied from a chapter site, such as `1`, tab, `Target`, tab, `00:00:00.000`, load with the row numbers left off the titles. Numbers that belong to a title, such as `12 Monkeys`, `2001: A Space Odyssey` or `Apollo 13 Launch`, stay. Labels such as `Chapter 01 -`, `Ch. 2:`, `Scene 3` and `#4` are left off too; if nothing else is on the line, `Chapter 1` is kept as the title.
+- **Tables and other chapter files.** Lists laid out in columns (tabs, commas, semicolons, `|` or wide spaces) work with the time in any column, and a heading row such as `Number,Title,Start` is ignored. When a line has both a start and an end time, the start is used. OGM chapter lists (`CHAPTER01=00:00:00.000` with `CHAPTER01NAME=Intro`) and Matroska chapter XML are read too. Times can use a comma before the milliseconds (`00:05:37,086`) or look like `1h02m03s`. In the Chapter wizard, the line under the box names an OGM list or Matroska XML when that is what was pasted.
+- **Import from text** no longer stops with an error on a line it cannot read. Lines without a time are left out, and the chapters that were found are imported.
+- Includes the 1.5.13 Chapter wizard format changes, the 1.5.12 Chapter creator export, copy and shift changes, and the 1.5.11 Trim changes.
+
 ## 1.5.13 (unreleased, chapter-export-shift test branch)
 
 - **Chapter wizard reads FFmpeg chapter files.** Step 1 is now **1. Paste or open a chapter list**. A simple timestamp list (such as `0:00 Intro`) and an FFmpeg chapter file (FFMETADATA1, the format **Export .txt…** writes) both work, and the wizard detects which one it is. A compact row above the box has **Format** (**Auto-detect**, **Simple list**, **FFmpeg (FFMETADATA1)**), a **(?)** tip with an example of both, **Open .txt…** and **Clear**. Under the box, a line says which format was used, for example "Detected FFmpeg chapter file (FFMETADATA1) — found 23 chapters." If **FFmpeg (FFMETADATA1)** is chosen and the text is a plain list, a short message says so instead of listing every line as skipped.

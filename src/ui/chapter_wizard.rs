@@ -12,7 +12,7 @@ use super::common::hint;
 const SHIFT_TIP: &str = "Chapter times in the creator count from the start of the trimmed video. A list copied from a web page or a video description usually counts from the start of the original video, so the trim start is taken off every time. Chapters before the trim start are left out.";
 const SORT_TIP: &str = "Puts the chapters in time order. Chapters that are out of order, or share a time, will show in red in the Chapter creator.";
 const START_TIP: &str = "Most players expect the first chapter to start at the very beginning. This adds one called \"Start\" at 00:00:00.";
-const FORMAT_TIP: &str = "Auto-detect reads either kind of list.\n\nSimple list, one chapter per line:\n0:00 Intro\n12:30 Boss fight\n\nFFmpeg chapter file (FFMETADATA1):\n;FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=750000\ntitle=Intro\n\nPick a format only if you want to force one. A file exported from the Chapter creator is an FFmpeg chapter file.";
+const FORMAT_TIP: &str = "Auto-detect reads any of these.\n\nSimple list, one chapter per line:\n0:00 Intro\n12:30 Boss fight\n\nNumbered or table lists, for example:\n1    Intro    00:00:00\n2    Boss fight    00:12:30\nRow numbers are left off the titles.\n\nAlso OGM chapter lists (CHAPTER01=… with CHAPTER01NAME=…) and Matroska chapter XML.\n\nFFmpeg chapter file (FFMETADATA1):\n;FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=750000\ntitle=Intro\n\nPick a format only if you want to force one. A file exported from the Chapter creator is an FFmpeg chapter file.";
 const KIND_TIP: &str = "FFmpeg chapter file (FFMETADATA) is what FFmpeg reads with -i and -map_chapters; it also works in some other tools. Simple list is plain text like \"00:12:30 Boss fight\", handy for pasting back here or into a video description.";
 
 #[derive(Default, Clone, Copy, PartialEq)]
@@ -43,6 +43,7 @@ pub struct ChapterWizard {
 struct Built {
     pasted: ct::Pasted,
     ffmetadata: bool,
+    kind: ct::ListKind,
     error: Option<String>,
     /// Chapters left out because they are before the trim start.
     dropped: usize,
@@ -93,6 +94,7 @@ impl ChapterWizard {
                     .map(|(i, m)| Found { ms: chapters::parse_hms(&m.time).unwrap_or(0), title: m.title.clone(), line: i + 1 })
                     .collect(),
                 skipped: vec![],
+                kind: ct::ListKind::Simple,
             }
         } else {
             ct::parse_pasted(&self.text)
@@ -107,7 +109,7 @@ impl ChapterWizard {
         if self.add_start {
             ct::add_start(&mut list, "Start");
         }
-        Built { pasted, ffmetadata: read.ffmetadata, error: read.error, dropped, unsorted: shifted, lacks_start, list }
+        Built { pasted, ffmetadata: read.ffmetadata, kind: read.kind, error: read.error, dropped, unsorted: shifted, lacks_start, list }
     }
 
     /// Returns a message when the chapters were put in the manual list this frame.
@@ -192,7 +194,7 @@ impl ChapterWizard {
                 .hint_text("0:00 Intro\n12:30 – Boss fight [1]\n• Credits (1:02:03)\n\nor an FFmpeg chapter file:\n;FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\ntitle=Intro"),
         );
         if self.text.trim().is_empty() {
-            hint(ui, "Paste a simple timestamp list or an FFmpeg chapter file (FFMETADATA1), or click Open .txt…. Both kinds are detected automatically.");
+            hint(ui, "Paste a timestamp list, a numbered or table list, an OGM or Matroska XML chapter list, or an FFmpeg chapter file (FFMETADATA1), or click Open .txt…. The kind is detected automatically.");
         } else if let Some(e) = &b.error {
             ui.colored_label(c.warn, e);
         } else {
@@ -202,7 +204,12 @@ impl ChapterWizard {
             let mut line = if b.ffmetadata {
                 format!("{}FFmpeg chapter file (FFMETADATA1) — found {n} chapter{plural}.", if forced { "" } else { "Detected " })
             } else {
-                format!("{}simple chapter list — found {n} chapter{plural}.", if forced { "" } else { "Detected " })
+                let kind = match b.kind {
+                    ct::ListKind::Ogm => "OGM chapter list (CHAPTER01=)",
+                    ct::ListKind::MatroskaXml => "Matroska chapter XML",
+                    ct::ListKind::Simple => "simple chapter list",
+                };
+                format!("{}{kind} — found {n} chapter{plural}.", if forced { "" } else { "Detected " })
             };
             if !b.pasted.skipped.is_empty() {
                 line.push_str(&format!(" {} line{} skipped (no time).", b.pasted.skipped.len(), if b.pasted.skipped.len() == 1 { "" } else { "s" }));

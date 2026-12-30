@@ -113,8 +113,10 @@ Your changes are kept as you edit. **Save and close** at the bottom closes the w
 
 **Chapter wizard…** (in the form, and above the list inside the Chapter creator) helps when you have a list of times from somewhere else:
 
-1. **Paste or open a chapter list.** Two kinds of list work, and the wizard detects which one you used:
-   - **Simple list:** one chapter per line, such as `0:00 Intro` or `12:30 Boss fight`. The time can be at the start or the end of a line, or in brackets, as `h:mm:ss` or `mm:ss`. Bullets, numbers, dashes and citation marks such as `[1]` are cleaned off. Lines without a time are listed as skipped.
+1. **Paste or open a chapter list.** Several kinds of list work, and the wizard detects which one you used:
+   - **Simple list:** one chapter per line, such as `0:00 Intro` or `12:30 Boss fight`. The time can be at the start or the end of a line, or in brackets, as `h:mm:ss` or `mm:ss`. Bullets, numbers, dashes and citation marks such as `[1]` are cleaned off. Lines without a time are listed as skipped. Numbered lists copied from a chapter site (such as `1`, tab, `Target`, tab, `00:00:00.000`) work too: the row numbers are left off the titles, while numbers that belong to a title, like `12 Monkeys`, stay. Tables separated by tabs, commas, semicolons, `|` or wide spaces work, with the time in any column, and a heading row is ignored. When a line has a start and an end time, the start is used. Times can also use a comma before the milliseconds (`00:05:37,086`) or look like `1h02m03s`.
+   - **OGM chapter lists and Matroska chapter XML:** lists with `CHAPTER01=00:00:00.000` and `CHAPTER01NAME=Intro` lines, and chapter XML files from MKVToolNix, are read as well.
+   - **Import from text** in the Chapter creator reads all of the same lists.
    - **FFmpeg chapter file (FFMETADATA1):** the format FFmpeg and the Chapter creator's **Export .txt…** use. It looks like this:
      ```
      ;FFMETADATA1

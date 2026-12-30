@@ -326,7 +326,7 @@ impl ChapterCreator {
 
         ui.add_space(6.0);
         crate::ui::layout::section(ui, &format!("chapters.import:{id}"), egui::CollapsingHeader::new("Import from text"), false, |ui| {
-            hint(ui, "One chapter per line: \"00:12:30 Title\" (also \"00:12:30 - Title\" or YouTube-style \"0:00 Intro\"). An FFmpeg chapter file (FFMETADATA1), including one exported with Export .txt…, works here too, even if it starts at [CHAPTER]. Lines starting with # are ignored.");
+            hint(ui, "Paste a chapter list: one chapter per line, such as \"00:12:30 Title\" or YouTube-style \"0:00 Intro\". Numbered lists, tables (tabs, commas or |), OGM chapter lists (CHAPTER01=…) and Matroska chapter XML work too, and so does an FFmpeg chapter file (FFMETADATA1), even if it starts at [CHAPTER]. Lines without a time are left out.");
             ui.add(egui::TextEdit::multiline(&mut self.import_text).desired_rows(5).desired_width(f32::INFINITY).font(egui::TextStyle::Monospace));
             ui.horizontal(|ui| {
                 let mut go = None;

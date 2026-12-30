@@ -30,7 +30,7 @@ impl ChapterMode {
             ChapterMode::Auto => "Automatic every n minutes",
             ChapterMode::Manual => "Manual chapters only",
             ChapterMode::Both => "Automatic + manual",
-        }
+	}
     }
     pub fn auto(self) -> bool {
         matches!(self, ChapterMode::Auto | ChapterMode::Both)
@@ -93,7 +93,7 @@ pub fn build_chapters(
         while t < output_duration_s && (t == 0.0 || output_duration_s - t >= 1.0) {
             list.push(((t * 1000.0).round() as i64, String::new(), false));
             t += interval_s;
-        }
+	}
     }
     if mode.manual() {
         for (i, mc) in manual.iter().enumerate() {
@@ -113,7 +113,7 @@ pub fn build_chapters(
                 ));
             }
             list.push((ms, title, true));
-        }
+	}
     }
     // Sort by time, manual first on ties, then keep the first per time.
     list.sort_by(|a, b| a.0.cmp(&b.0).then(b.2.cmp(&a.2)));
@@ -125,7 +125,7 @@ pub fn build_chapters(
         let end = if i + 1 < list.len() { list[i + 1].0 } else { end_total };
         if start >= end {
             return Err(format!("Invalid chapter: START={start}, END={end}, Title={}", list[i].1));
-        }
+	}
         // untitled chapters are numbered by their final position
         let title = if list[i].1.is_empty() { format!("Chapter {}", i + 1) } else { list[i].1.clone() };
         out.push(Chapter { start_ms: start, end_ms: end, title });
@@ -141,7 +141,7 @@ pub fn escape_meta(s: &str) -> String {
     for c in s.chars() {
         if matches!(c, '=' | ';' | '#' | '\\' | '\n') {
             o.push('\\');
-        }
+	}
         o.push(c);
     }
     o
@@ -163,7 +163,7 @@ pub fn ffmetadata_with(chapters: &[Chapter], crlf: bool) -> String {
         for line in ["[CHAPTER]".to_string(), "TIMEBASE=1/1000".into(), format!("START={}", c.start_ms), format!("END={}", c.end_ms), format!("title={}", escape_meta(&c.title))] {
             s.push_str(&line);
             s.push_str(nl);
-        }
+	}
     }
     s
 }
@@ -179,7 +179,7 @@ pub fn unescape_meta(s: &str) -> String {
             }
         } else {
             o.push(c);
-        }
+	}
     }
     o
 }
@@ -201,7 +201,7 @@ pub fn looks_like_ffmetadata(text: &str) -> bool {
             seen_chapter = true;
         } else if seen_chapter && l.starts_with("START=") {
             return true;
-        }
+	}
     }
     false
 }
@@ -247,6 +247,8 @@ pub enum ChapterTextFormat {
 pub struct ReadChapters {
     /// True when the text was read as FFmpeg FFMETADATA1.
     pub ffmetadata: bool,
+    /// Which kind of list a non-FFMETADATA text was (simple, OGM, Matroska XML).
+    pub kind: crate::cmd::chapter_text::ListKind,
     pub chapters: Vec<ManualChapter>,
     /// Simple-list lines that had no readable time (line number, text).
     pub skipped: Vec<(usize, String)>,
@@ -258,9 +260,10 @@ fn one_line(title: &str) -> String {
     title.replace("\r\n", " ").replace(['\n', '\r'], " ").trim().to_string()
 }
 
-/// Read chapter text as FFMETADATA1 or as a simple `time title` list.
-/// `simple_lenient` chooses the wizard's forgiving line reader (time anywhere on
-/// the line) instead of the stricter "time first" reader used by Import from text.
+/// Read chapter text as FFMETADATA1 or as a chapter list (simple lines, numbered or
+/// column layouts, OGM lists, Matroska chapter XML). Since 1.5.14 both the Chapter
+/// wizard and Import from text use the forgiving reader; `simple_lenient` is kept so
+/// callers stay the same and no longer changes the result.
 pub fn read_chapter_text(text: &str, format: ChapterTextFormat, simple_lenient: bool) -> ReadChapters {
     let is_meta = match format {
         ChapterTextFormat::Auto => looks_like_ffmetadata(text),
@@ -274,7 +277,7 @@ pub fn read_chapter_text(text: &str, format: ChapterTextFormat, simple_lenient: 
                 error: Some("This doesn't look like an FFmpeg chapter file (FFMETADATA1). It should contain [CHAPTER] blocks with START= and title= lines. Choose Auto-detect or Simple list for a plain timestamp list.".into()),
                 ..Default::default()
             };
-        }
+	}
         return match parse_ffmetadata(text) {
             Ok(list) if list.is_empty() => ReadChapters { ffmetadata: true, error: Some("No chapters found in this FFmpeg chapter file (FFMETADATA1).".into()), ..Default::default() },
             Ok(list) => ReadChapters {
@@ -285,19 +288,15 @@ pub fn read_chapter_text(text: &str, format: ChapterTextFormat, simple_lenient: 
             Err(e) => ReadChapters { ffmetadata: true, error: Some(format!("Could not read this FFmpeg chapter file (FFMETADATA1): {e}")), ..Default::default() },
         };
     }
-    if simple_lenient {
-        let p = crate::cmd::chapter_text::parse_pasted(text);
-        ReadChapters {
-            ffmetadata: false,
-            chapters: p.chapters.iter().map(|f| ManualChapter { time: fmt_ms(f.ms), title: f.title.clone() }).collect(),
-            skipped: p.skipped,
-            error: None,
-        }
-    } else {
-        match parse_chapter_list(text) {
-            Ok(l) => ReadChapters { chapters: l, ..Default::default() },
-            Err(e) => ReadChapters { error: Some(e), ..Default::default() },
-        }
+    // Both the Chapter wizard and Import from text use the forgiving reader.
+    let _ = simple_lenient;
+    let p = crate::cmd::chapter_text::parse_pasted(text);
+    ReadChapters {
+        ffmetadata: false,
+        kind: p.kind,
+        chapters: p.chapters.iter().map(|f| ManualChapter { time: fmt_ms(f.ms), title: f.title.clone() }).collect(),
+        skipped: p.skipped,
+        error: None,
     }
 }
 
@@ -326,7 +325,7 @@ pub fn parse_ffmetadata(text: &str) -> Result<Vec<Chapter>, String> {
             last.push_str(l);
         } else {
             logical.push(l.to_string());
-        }
+	}
         let trailing = logical.last().unwrap().chars().rev().take_while(|c| *c == '\\').count();
         cont = trailing % 2 == 1;
     }
@@ -339,20 +338,20 @@ pub fn parse_ffmetadata(text: &str) -> Result<Vec<Chapter>, String> {
             }
             let ms = |v: i64| timebase_to_ms(v, n, d);
             out.push(Chapter { start_ms: ms(s), end_ms: ms(e), title: t });
-        }
+	}
         Ok(())
     };
     for l in logical {
         if l.is_empty() || l.starts_with(';') || l.starts_with('#') {
             continue;
-        }
+	}
         if l.starts_with('[') {
             finish(&mut cur, &mut out)?;
             if l.trim_end() == "[CHAPTER]" {
                 cur = Some((1, 1000, 0, 0, String::new()));
             }
             continue;
-        }
+	}
         let Some(c) = cur.as_mut() else { continue };
         // split on the first unescaped '='
         let mut key = String::new();
@@ -370,7 +369,7 @@ pub fn parse_ffmetadata(text: &str) -> Result<Vec<Chapter>, String> {
             } else {
                 key.push(ch);
             }
-        }
+	}
         let Some(val) = rest else { return Err(format!("Line without '=': {l}")) };
         let num = |v: &str| v.trim().parse::<i64>().map_err(|_| format!("Not an integer: {v}"));
         match key.as_str() {
@@ -383,7 +382,7 @@ pub fn parse_ffmetadata(text: &str) -> Result<Vec<Chapter>, String> {
             "END" => c.3 = num(val)?,
             "title" => c.4 = unescape_meta(val),
             _ => {}
-        }
+	}
     }
     finish(&mut cur, &mut out)?;
     Ok(out)
@@ -396,21 +395,21 @@ pub fn validate(chapters: &[Chapter], output_duration_s: f64) -> Result<(), Stri
     for (i, c) in chapters.iter().enumerate() {
         if c.start_ms < 0 || c.end_ms <= c.start_ms {
             return Err(format!("Chapter {} has zero or negative length", i + 1));
-        }
+	}
         if i > 0 && c.start_ms <= chapters[i - 1].start_ms {
             return Err(format!("Chapter {} does not start after chapter {}", i + 1, i));
-        }
+	}
         if i + 1 < chapters.len() && c.end_ms != chapters[i + 1].start_ms {
             return Err(format!("Chapter {} does not end where chapter {} starts", i + 1, i + 2));
-        }
+	}
         if c.end_ms > end_total {
             return Err(format!("Chapter {} ends after the output duration", i + 1));
-        }
+	}
     }
     if let Some(l) = chapters.last() {
         if l.end_ms != end_total {
             return Err("The last chapter must end at the output duration".into());
-        }
+	}
     }
     Ok(())
 }
@@ -448,11 +447,11 @@ pub fn cleanup_stale(dir: &Path, max_age: std::time::Duration) -> usize {
             || (name.starts_with(super::frameserve::TEMP_PREFIX) && name.ends_with(".avs"));
         if !ours {
             continue;
-        }
+	}
         let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok()).map(|a| a >= max_age).unwrap_or(false);
         if old && std::fs::remove_file(e.path()).is_ok() {
             n += 1;
-        }
+	}
     }
     n
 }
@@ -484,7 +483,7 @@ pub fn parse_timestamp(s: &str) -> Result<i64, String> {
             }
             ' ' => {}
             _ => return Err(format!("Invalid timestamp: {s}")),
-        }
+	}
     }
     if !num.is_empty() || !any {
         return Err(format!("Invalid timestamp: {s}"));
@@ -511,7 +510,7 @@ pub fn parse_chapter_list(text: &str) -> Result<Vec<ManualChapter>, String> {
         let l = line.trim().trim_start_matches('\u{feff}');
         if l.is_empty() || l.starts_with('#') {
             continue;
-        }
+	}
         let (time, title) = match l.find(|c: char| c.is_whitespace()) {
             Some(i) => (&l[..i], l[i..].trim()),
             None => (l, ""),
@@ -581,7 +580,7 @@ pub fn shift_manual(manual: &mut [ManualChapter], delta_ms: i64, output_duration
     for m in manual.iter_mut() {
         if m.time.trim().is_empty() {
             continue;
-        }
+	}
         let Ok(ms) = parse_hms(&m.time) else {
             r.invalid += 1;
             continue;
@@ -590,14 +589,14 @@ pub fn shift_manual(manual: &mut [ManualChapter], delta_ms: i64, output_duration
         if new < 0 {
             new = 0;
             r.clamped += 1;
-        }
+	}
         if end_total.is_some_and(|e| new >= e) {
             r.past_end += 1;
-        }
+	}
         if new != ms {
             r.moved += 1;
             m.time = fmt_ms(new);
-        }
+	}
     }
     r
 }
@@ -613,11 +612,11 @@ pub fn manual_ffmetadata(manual: &[ManualChapter], crlf: bool) -> (String, usize
     for m in manual {
         if m.time.trim().is_empty() {
             continue;
-        }
+	}
         match parse_hms(&m.time) {
             Ok(ms) => rows.push((ms, m.title.trim().to_string())),
             Err(_) => skipped += 1,
-        }
+	}
     }
     rows.sort_by_key(|r| r.0);
     let list: Vec<Chapter> = rows
@@ -744,7 +743,7 @@ mod tests {
         let text = ffmetadata(&c);
         for l in text.lines().filter(|l| l.starts_with("START=") || l.starts_with("END=")) {
             assert!(l.split('=').nth(1).unwrap().chars().all(|c| c.is_ascii_digit()), "{l}");
-        }
+	}
     }
 
     #[test]
@@ -804,7 +803,7 @@ mod tests {
         let list = format!("{}9.txt", super::super::join::LIST_PREFIX);
         for f in ["ffenc_chapters_1.ffmeta", list.as_str(), "ffenc_frameserve_3.avs", "other.ffmeta", "my clip_ffenc.avs"] {
             std::fs::write(d.join(f), "x").unwrap();
-        }
+	}
         assert_eq!(cleanup_stale(&d, std::time::Duration::from_secs(3600)), 0, "fresh files kept");
         assert_eq!(cleanup_stale(&d, std::time::Duration::ZERO), 3);
         assert!(d.join("other.ffmeta").exists());
@@ -827,7 +826,7 @@ mod tests {
         assert_eq!(parse_shift_seconds("0.0004").unwrap(), 0);
         for bad in ["", "abc", "1.2.3", "-", "1s", "1:02"] {
             assert!(parse_shift_seconds(bad).is_err(), "{bad}");
-        }
+	}
     }
 
     #[test]
